@@ -35,6 +35,29 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   const propPane = h("div", { class: "pane props" });
   const fontList = h("datalist", { id: "le-fonts" });
 
+  // real dropdown: uploaded fonts first (shown in their own face), then generic families,
+  // plus "Andere…" for any CSS font name; unknown current values are kept as an option.
+  const fontSelect = (l, onCh) => {
+    const own = [...new Set(app.data.fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b, "de"));
+    const cur = l.font_family || "sans-serif";
+    const opt = (v, label, fam) => h("option", { value: v, style: fam ? { fontFamily: `"${fam}", sans-serif`, fontSize: "16px" } : null }, label);
+    const el = h("select", { style: { width: "100%" } },
+      own.length ? h("optgroup", { label: "Eigene Schriften" }, own.map((f) => opt(f, f, f))) : null,
+      h("optgroup", { label: "Standard" }, GENERIC_FONTS.map((f) => opt(f, f))),
+      (!own.includes(cur) && !GENERIC_FONTS.includes(cur)) ? opt(cur, `${cur} (nicht hochgeladen)`) : null,
+      opt("__custom__", "Andere…"));
+    el.value = cur;
+    el.onchange = () => {
+      if (el.value === "__custom__") {
+        const v = prompt("Schriftname (CSS font-family):", cur);
+        if (!v) { el.value = l.font_family || "sans-serif"; return; }
+        l.font_family = v.trim();
+      } else l.font_family = el.value;
+      onCh();
+    };
+    return el;
+  };
+
   const selected = () => lay.layers.find((l) => l.id === selId) || null;
   const markDirty = () => { dirty = true; saveBtn.textContent = "Speichern *"; };
 
@@ -301,7 +324,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         h("h4", null, "Text"),
         field("Inhalt (Platzhalter in {geschweiften Klammern})", ta), ins,
         h("div", { class: "two", style: { marginTop: "8px" } },
-          field("Schriftart", text(l, "font_family", { list: "le-fonts", onChange: onCh })),
+          field("Schriftart", fontSelect(l, onCh)),
           field("Größe px", num(l, "font_size", { onChange: onCh }))),
         h("div", { class: "two" },
           field("Stärke", sel(l, "font_weight", [["100", "100 Thin"], ["300", "300 Light"], ["400", "400 Normal"], ["500", "500 Medium"], ["600", "600 Semibold"], ["700", "700 Bold"], ["800", "800 Extra"], ["900", "900 Black"]], { onChange: onCh })),
