@@ -1,0 +1,74 @@
+reload_players:
+show_message:
+  fields:
+    message:
+      example: "Die Küche schließt heute um 21:30 Uhr"
+      selector:
+        text:
+    duration:
+      example: 600
+      selector:
+        number:
+          min: 0
+          max: 86400
+          unit_of_measurement: s
+    groups:
+      selector:
+        text:
+          multiple: true
+set_item:
+  fields:
+    item:
+      required: true
+      example: "Pizza Margherita"
+      selector:
+        text:
+    active:
+      selector:
+        boolean:
+    price:
+      selector:
+        number:
+          min: 0
+          max: 10000
+          step: 0.1
+          mode: box
+    price2:
+      selector:
+        number:
+          min: 0
+          max: 10000
+          step: 0.1
+          mode: box
+    name:
+      selector:
+        text:
+    description:
+      selector:
+        text:
+    badge:
+      selector:
+        text:
+set_presentation:
+  fields:
+    group:
+      example: "Gastraum"
+      selector:
+        text:
+    display:
+      selector:
+        text:
+    presentation:
+      example: "Standard"
+      selector:
+        text:
+set_power:
+  fields:
+    group:
+      selector:
+        text:
+    power:
+      required: true
+      selector:
+        boolean:
+apply_schedule:

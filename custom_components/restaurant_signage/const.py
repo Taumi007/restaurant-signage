@@ -1,0 +1,34 @@
+"""Constants for Restaurant Signage."""
+
+DOMAIN = "restaurant_signage"
+VERSION = "1.1.1"
+
+STORAGE_KEY = f"{DOMAIN}.data"
+STORAGE_VERSION = 1
+
+MEDIA_DIR = "restaurant_signage"  # below /config
+URL_STATIC = "/restaurant_signage_static"
+URL_MEDIA = "/restaurant_signage_media"
+URL_ORIGINAL = "/restaurant_signage_original"
+URL_API = "/api/restaurant_signage"
+URL_PLAYER = "/signage"
+PANEL_URL = "restaurant-signage"
+
+COLLECTIONS = (
+    "displays",
+    "groups",
+    "items",
+    "categories",
+    "layouts",
+    "presentations",
+    "events",
+    "media",
+    "fonts",
+)
+
+AUTO = "auto"
+BLANK = "blank"
+CAMERA_PREFIX = "camera:"
+
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+FONT_EXT = {".ttf", ".otf", ".woff", ".woff2"}

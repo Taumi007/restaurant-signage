@@ -1,0 +1,157 @@
+"""Restaurant Signage – digital menu boards for Home Assistant."""
+
+from __future__ import annotations
+
+import logging
+import os
+
+import voluptuous as vol
+
+from homeassistant.components import panel_custom
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
+import homeassistant.helpers.config_validation as cv
+
+from . import websocket
+from .api import register_views
+from .const import DOMAIN, PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC, VERSION
+from .core import Signage
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.CALENDAR, Platform.CAMERA, Platform.SELECT,
+             Platform.SENSOR, Platform.SWITCH]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+type SignageConfigEntry = ConfigEntry[Signage]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> bool:
+    """Set up Restaurant Signage from a config entry."""
+    sig = Signage(hass)
+    await sig.async_setup()
+    hass.data[DOMAIN] = sig
+    entry.runtime_data = sig
+
+    if not hass.data.get(f"{DOMAIN}_http"):
+        # views and static paths cannot be unregistered -> only once per HA run
+        register_views(hass)
+        websocket.async_register(hass)
+        await hass.http.async_register_static_paths([
+            StaticPathConfig(URL_STATIC, os.path.join(os.path.dirname(__file__), "frontend"), False),
+            StaticPathConfig(URL_MEDIA, sig.media_dir, True),
+            StaticPathConfig(URL_ORIGINAL, sig.original_dir, True),
+        ])
+        hass.data[f"{DOMAIN}_http"] = True
+
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL,
+        webcomponent_name="restaurant-signage-panel",
+        module_url=f"{URL_STATIC}/panel.js?v={VERSION}",
+        sidebar_title="Signage",
+        sidebar_icon="mdi:television-play",
+        require_admin=True,
+        config={},
+    )
+
+    _register_services(hass)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> bool:
+    """Unload a config entry."""
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:
+        from homeassistant.components import frontend
+
+        frontend.async_remove_panel(hass, PANEL_URL)
+        await entry.runtime_data.async_unload()
+        for service in hass.services.async_services_for_domain(DOMAIN):
+            hass.services.async_remove(DOMAIN, service)
+    return ok
+
+
+def _sig(hass: HomeAssistant) -> Signage:
+    sig = hass.data.get(DOMAIN)
+    if sig is None:
+        raise ServiceValidationError("Restaurant Signage ist nicht eingerichtet")
+    return sig
+
+
+def _find(sig: Signage, coll: str, ref: str) -> dict:
+    """Find object by id or (case-insensitive) name."""
+    obj = sig.store.get(coll, ref)
+    if obj is None:
+        obj = next((o for o in sig.data[coll] if str(o.get("name", "")).lower() == str(ref).lower()), None)
+    if obj is None:
+        raise ServiceValidationError(f"'{ref}' nicht gefunden ({coll})")
+    return obj
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    async def reload_players(call: ServiceCall) -> None:
+        _sig(hass).reload_players()
+
+    async def show_message(call: ServiceCall) -> None:
+        _sig(hass).show_message(call.data.get("message", ""), call.data.get("duration"), call.data.get("groups"))
+
+    async def set_item(call: ServiceCall) -> None:
+        sig = _sig(hass)
+        item = _find(sig, "items", call.data["item"])
+        for key in ("active", "price", "price2", "name", "description", "badge"):
+            if key in call.data:
+                item[key] = call.data[key]
+        sig.store.save()
+
+    async def set_presentation(call: ServiceCall) -> None:
+        sig = _sig(hass)
+        value = call.data.get("presentation") or "auto"
+        if value not in ("auto", "blank") and not value.startswith("camera:"):
+            value = _find(sig, "presentations", value)["id"]
+        coll = "displays" if call.data.get("display") else "groups"
+        target = _find(sig, coll, call.data.get("display") or call.data.get("group"))
+        target["select_override"] = value
+        sig.store.save()
+
+    async def set_power(call: ServiceCall) -> None:
+        sig = _sig(hass)
+        on = bool(call.data["power"])
+        if call.data.get("group"):
+            await sig.async_set_group_power(_find(sig, "groups", call.data["group"])["id"], on)
+        else:
+            await sig.async_set_all_power(on)
+
+    async def apply_schedule(call: ServiceCall) -> None:
+        await _sig(hass).async_apply_schedule()
+
+    hass.services.async_register(DOMAIN, "reload_players", reload_players)
+    hass.services.async_register(DOMAIN, "show_message", show_message, vol.Schema({
+        vol.Optional("message", default=""): cv.string,
+        vol.Optional("duration"): vol.Coerce(float),
+        vol.Optional("groups"): vol.All(cv.ensure_list, [cv.string]),
+    }))
+    hass.services.async_register(DOMAIN, "set_item", set_item, vol.Schema({
+        vol.Required("item"): cv.string,
+        vol.Optional("active"): cv.boolean,
+        vol.Optional("price"): vol.Coerce(float),
+        vol.Optional("price2"): vol.Coerce(float),
+        vol.Optional("name"): cv.string,
+        vol.Optional("description"): cv.string,
+        vol.Optional("badge"): cv.string,
+    }))
+    hass.services.async_register(DOMAIN, "set_presentation", set_presentation, vol.Schema({
+        vol.Optional("group"): cv.string,
+        vol.Optional("display"): cv.string,
+        vol.Optional("presentation", default="auto"): cv.string,
+    }))
+    hass.services.async_register(DOMAIN, "set_power", set_power, vol.Schema({
+        vol.Optional("group"): cv.string,
+        vol.Required("power"): cv.boolean,
+    }))
+    hass.services.async_register(DOMAIN, "apply_schedule", apply_schedule)

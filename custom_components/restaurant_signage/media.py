@@ -1,0 +1,125 @@
+"""Image handling (runs in executor threads)."""
+
+from __future__ import annotations
+
+import io
+import os
+import uuid
+from typing import Any
+
+from PIL import Image, ImageEnhance, ImageOps
+
+
+def _open(path: str) -> Image.Image:
+    img = Image.open(path)
+    img = ImageOps.exif_transpose(img)
+    return img
+
+
+def image_size(path: str) -> tuple[int, int]:
+    """Return size of an image after EXIF rotation."""
+    with Image.open(path) as img:
+        img = ImageOps.exif_transpose(img)
+        return img.size
+
+
+def _to_rgb(img: Image.Image) -> Image.Image:
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        return img.convert("RGBA")
+    if img.mode != "RGB":
+        return img.convert("RGB")
+    return img
+
+
+def process_image(
+    src: str,
+    dest_dir: str,
+    opts: dict[str, Any] | None = None,
+    max_long_edge: int = 3840,
+    quality: int = 82,
+) -> dict[str, Any]:
+    """Crop / rotate / enhance / resize an image and save as WebP.
+
+    opts:
+      rotate: 0/90/180/270 (clockwise), flip_h, flip_v
+      crop: {x, y, w, h} in pixel coordinates of the rotated original
+      width / height: target output size (optional, keeps crop aspect if only one)
+      brightness / contrast / saturation / sharpness: factors (1.0 = unchanged)
+      quality, max_long_edge, format ("webp" | "jpeg" | "png")
+    """
+    opts = opts or {}
+    img = _to_rgb(_open(src))
+    rotate = int(opts.get("rotate") or 0) % 360
+    if rotate:
+        img = img.rotate(-rotate, expand=True)
+    if opts.get("flip_h"):
+        img = ImageOps.mirror(img)
+    if opts.get("flip_v"):
+        img = ImageOps.flip(img)
+
+    crop = opts.get("crop")
+    if crop:
+        x = max(0, int(round(float(crop.get("x", 0)))))
+        y = max(0, int(round(float(crop.get("y", 0)))))
+        w = int(round(float(crop.get("w", img.width))))
+        h = int(round(float(crop.get("h", img.height))))
+        x2, y2 = min(img.width, x + w), min(img.height, y + h)
+        if x2 - x > 4 and y2 - y > 4:
+            img = img.crop((x, y, x2, y2))
+
+    for key, enhancer in (
+        ("brightness", ImageEnhance.Brightness),
+        ("contrast", ImageEnhance.Contrast),
+        ("saturation", ImageEnhance.Color),
+        ("sharpness", ImageEnhance.Sharpness),
+    ):
+        factor = opts.get(key)
+        if factor is not None and abs(float(factor) - 1.0) > 0.01:
+            if img.mode == "RGBA":
+                alpha = img.getchannel("A")
+                img = enhancer(img.convert("RGB")).enhance(float(factor)).convert("RGBA")
+                img.putalpha(alpha)
+            else:
+                img = enhancer(img).enhance(float(factor))
+
+    target_w, target_h = opts.get("width"), opts.get("height")
+    if target_w and target_h:
+        img = ImageOps.fit(img, (int(target_w), int(target_h)), Image.Resampling.LANCZOS)
+    else:
+        limit = int(opts.get("max_long_edge") or max_long_edge)
+        if max(img.size) > limit:
+            img.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+
+    fmt = (opts.get("format") or "webp").lower()
+    quality = int(opts.get("quality") or quality)
+    ext = {"webp": "webp", "jpeg": "jpg", "jpg": "jpg", "png": "png"}.get(fmt, "webp")
+    name = f"{uuid.uuid4().hex[:12]}.{ext}"
+    path = os.path.join(dest_dir, name)
+    buf = io.BytesIO()
+    if ext == "webp":
+        img.save(buf, "WEBP", quality=quality, method=5)
+    elif ext == "jpg":
+        img.convert("RGB").save(buf, "JPEG", quality=quality, optimize=True, progressive=True)
+    else:
+        img.save(buf, "PNG", optimize=True)
+    with open(path, "wb") as fh:
+        fh.write(buf.getvalue())
+    return {"file": name, "width": img.width, "height": img.height, "bytes": buf.tell()}
+
+
+def write_file(path: str, content: bytes) -> None:
+    """Write bytes to disk."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(content)
+
+
+def remove_files(directory: str, names: list[str]) -> None:
+    """Delete files, ignoring missing ones."""
+    for name in names:
+        if not name or "/" in name or "\\" in name:
+            continue
+        try:
+            os.remove(os.path.join(directory, name))
+        except FileNotFoundError:
+            pass

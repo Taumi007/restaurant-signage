@@ -1,0 +1,107 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Restaurant Signage",
+        "description": "Sets up signage management. All settings are made in the 'Signage' sidebar panel."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured."
+    }
+  },
+  "services": {
+    "reload_players": {
+      "name": "Player neu laden",
+      "description": "Lädt die Seite auf allen Fernsehern neu."
+    },
+    "show_message": {
+      "name": "Laufschrift anzeigen",
+      "description": "Zeigt eine Laufschrift auf den Fernsehern (leer = entfernen).",
+      "fields": {
+        "message": {
+          "name": "Text",
+          "description": "Anzuzeigender Text"
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Sekunden, leer = unbegrenzt"
+        },
+        "groups": {
+          "name": "Gruppen",
+          "description": "Gruppen-IDs oder leer für alle"
+        }
+      }
+    },
+    "set_item": {
+      "name": "Produkt ändern",
+      "description": "Ändert Preis/Verfügbarkeit eines Produkts (z. B. ausverkauft).",
+      "fields": {
+        "item": {
+          "name": "Produkt",
+          "description": "ID oder Name"
+        },
+        "active": {
+          "name": "Aktiv",
+          "description": "Wird angezeigt"
+        },
+        "price": {
+          "name": "Preis",
+          "description": "Preis"
+        },
+        "price2": {
+          "name": "Preis 2",
+          "description": "Zweiter Preis"
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name"
+        },
+        "description": {
+          "name": "Beschreibung",
+          "description": "Beschreibung"
+        },
+        "badge": {
+          "name": "Badge",
+          "description": "Badge-Text"
+        }
+      }
+    },
+    "set_presentation": {
+      "name": "Präsentation setzen",
+      "description": "Setzt die Präsentation einer Gruppe oder eines Fernsehers (auto = Zeitplan, blank = schwarz, camera:camera.x = Kamera).",
+      "fields": {
+        "group": {
+          "name": "Gruppe",
+          "description": "ID oder Name"
+        },
+        "display": {
+          "name": "Fernseher",
+          "description": "ID oder Name"
+        },
+        "presentation": {
+          "name": "Präsentation",
+          "description": "ID, Name, auto, blank oder camera:<entity>"
+        }
+      }
+    },
+    "set_power": {
+      "name": "Fernseher schalten",
+      "description": "Schaltet eine Gruppe oder alle Fernseher.",
+      "fields": {
+        "group": {
+          "name": "Gruppe",
+          "description": "ID oder Name, leer = alle"
+        },
+        "power": {
+          "name": "Ein",
+          "description": "Ein- oder ausschalten"
+        }
+      }
+    },
+    "apply_schedule": {
+      "name": "Zeitplan anwenden",
+      "description": "Setzt alle Gruppen sofort auf den Zustand laut Zeitplan."
+    }
+  }
+}

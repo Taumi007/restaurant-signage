@@ -1,0 +1,314 @@
+// Signage player – runs on the UniFi Display Cast (or any browser).
+import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage } from "./render.js";
+
+const API = window.SIGNAGE_API;
+const params = new URLSearchParams(location.search);
+const PREVIEW = params.get("preview") === "1";
+const DEBUG = params.get("debug") === "1";
+const CACHE_KEY = "signage_playlist_" + window.SIGNAGE_TOKEN;
+
+let playlist = null;
+let signature = null;
+let needsReload = false;
+let index = -1;
+let lastLayout = null;
+let timer = null;
+let stage, front, back, camBox, ticker, blank, debugBox;
+let renderScale = 1;
+let stateTimer = null;
+
+const css = `
+#stage{position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#000}
+#stage canvas{position:absolute;left:0;top:0;width:100%;height:100%;will-change:opacity,transform;backface-visibility:hidden}
+#cam{position:absolute;inset:0;display:none;background:#000;gap:8px;opacity:0;transition:opacity 1s}
+#cam img{width:100%;height:100%;object-fit:cover;background:#111}
+#cam .lbl{position:absolute;left:24px;bottom:16px;color:#fff;font:600 40px sans-serif;text-shadow:0 2px 6px #000}
+#cam .cell{position:relative;overflow:hidden}
+#ticker{position:absolute;left:0;right:0;bottom:0;display:none;overflow:hidden;white-space:nowrap;z-index:10}
+#ticker span{display:inline-block;padding-left:100%;animation:tick linear infinite}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+#blank{position:absolute;inset:0;background:#000;z-index:20;display:none}
+#dbg{position:fixed;left:8px;top:8px;z-index:99;background:#000a;color:#0f0;font:14px monospace;padding:6px 10px;white-space:pre}
+`;
+
+function setup() {
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.appendChild(style);
+  stage = document.createElement("div");
+  stage.id = "stage";
+  front = document.createElement("canvas");
+  back = document.createElement("canvas");
+  camBox = document.createElement("div");
+  camBox.id = "cam";
+  ticker = document.createElement("div");
+  ticker.id = "ticker";
+  blank = document.createElement("div");
+  blank.id = "blank";
+  stage.append(back, front, camBox, ticker, blank);
+  document.body.appendChild(stage);
+  if (DEBUG) {
+    debugBox = document.createElement("div");
+    debugBox.id = "dbg";
+    document.body.appendChild(debugBox);
+  }
+  window.addEventListener("resize", () => { if (playlist) fitStage(); });
+}
+
+function fitStage() {
+  const d = playlist.display;
+  const W = d.width, H = d.height, rot = ((d.rotation || 0) % 360 + 360) % 360;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const rotated = rot === 90 || rot === 270;
+  const scale = Math.min(vw / (rotated ? H : W), vh / (rotated ? W : H));
+  stage.style.width = W + "px";
+  stage.style.height = H + "px";
+  stage.style.transform = `translate(-50%,-50%) rotate(${rot}deg) scale(${scale})`;
+  const dpr = window.devicePixelRatio || 1;
+  const newScale = Math.min(1, scale * dpr);
+  if (Math.abs(newScale - renderScale) > 0.001 || front.width !== Math.round(W * newScale)) {
+    renderScale = newScale;
+    for (const c of [front, back]) {
+      c.width = Math.round(W * renderScale);
+      c.height = Math.round(H * renderScale);
+    }
+  }
+}
+
+async function fetchJSON(url) {
+  const sep = url.includes("?") ? "&" : "?";
+  const r = await fetch(url + sep + (PREVIEW ? "preview=1&" : "") + "t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+async function loadPlaylist() {
+  try {
+    const pl = await fetchJSON(API + "/playlist");
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(pl)); } catch (e) { /* quota */ }
+    return pl;
+  } catch (e) {
+    console.warn("playlist fetch failed, using cache", e);
+    try { return JSON.parse(localStorage.getItem(CACHE_KEY)); } catch (e2) { return null; }
+  }
+}
+
+function applyMessage(msg) {
+  if (!msg || !msg.text) { ticker.style.display = "none"; ticker.innerHTML = ""; return; }
+  const st = (playlist && playlist.settings && playlist.settings.ticker_style) || {};
+  const size = st.size || 64;
+  if (ticker.dataset.text === msg.text) return;
+  ticker.dataset.text = msg.text;
+  ticker.style.display = "block";
+  ticker.style.background = st.background || "#000000cc";
+  ticker.style.color = st.color || "#fff";
+  ticker.style.font = `600 ${size}px sans-serif`;
+  ticker.style.padding = `${size * 0.3}px 0`;
+  const span = document.createElement("span");
+  span.textContent = msg.text;
+  const seconds = Math.max(12, msg.text.length * 0.25 + 10);
+  span.style.animationDuration = seconds + "s";
+  ticker.innerHTML = "";
+  ticker.appendChild(span);
+}
+
+async function pollState() {
+  try {
+    const slide = playlist && playlist.slides[index] ? (playlist.slides[index].item_id || playlist.slides[index].kind) : "";
+    const st = await fetchJSON(
+      `${API}/state?screen=${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio || 1}&slide=${encodeURIComponent(slide)}`
+    );
+    if (signature && st.signature !== signature) needsReload = true;
+    applyMessage(st.message);
+    if (needsReload && (!playlist || playlist.blank || playlist.camera || !playlist.slides.length)) {
+      start();
+    }
+  } catch (e) { /* offline – keep playing */ }
+  const interval = ((playlist && playlist.settings && playlist.settings.poll_interval) || 20) * 1000;
+  stateTimer = setTimeout(pollState, interval);
+}
+
+function debug(text) { if (debugBox) debugBox.textContent = text; }
+
+function showCamera(entities, fadeMs) {
+  camBox.innerHTML = "";
+  const n = entities.length;
+  const cols = Math.ceil(Math.sqrt(n));
+  const rows = Math.ceil(n / cols);
+  camBox.style.display = "grid";
+  camBox.style.gridTemplateColumns = `repeat(${cols},1fr)`;
+  camBox.style.gridTemplateRows = `repeat(${rows},1fr)`;
+  camBox.style.transition = `opacity ${fadeMs}ms`;
+  for (const ent of entities) {
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    const img = document.createElement("img");
+    img.src = `${API}/camera/${encodeURIComponent(ent)}`;
+    img.onerror = () => {
+      // fall back to snapshots if MJPEG is not available
+      if (img.dataset.snap) return;
+      img.dataset.snap = "1";
+      const refresh = () => {
+        if (!img.isConnected) return;
+        img.src = `${API}/camera/${encodeURIComponent(ent)}?mode=snapshot&t=${Date.now()}`;
+        setTimeout(refresh, 1000);
+      };
+      refresh();
+    };
+    cell.appendChild(img);
+    camBox.appendChild(cell);
+  }
+  requestAnimationFrame(() => (camBox.style.opacity = "1"));
+}
+
+function hideCamera() {
+  if (camBox.style.display === "none") return;
+  camBox.style.opacity = "0";
+  setTimeout(() => {
+    for (const img of camBox.querySelectorAll("img")) img.src = "";
+    camBox.innerHTML = "";
+    camBox.style.display = "none";
+  }, 1000);
+}
+
+function pickLayout(slide) {
+  const ids = slide.layouts || [];
+  if (!ids.length) return null;
+  const unique = [...new Set(ids)];
+  let pool = ids;
+  if (unique.length > 1 && lastLayout) pool = ids.filter((i) => i !== lastLayout);
+  const id = pool[Math.floor(Math.random() * pool.length)];
+  lastLayout = id;
+  return playlist.layouts[id];
+}
+
+async function drawSlide(canvas, slide) {
+  const ctx = canvas.getContext("2d");
+  const W = playlist.display.width, H = playlist.display.height;
+  ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+  if (slide.kind === "media") {
+    await renderMedia(ctx, W, H, slide.url, slide.fit, slide.background);
+    return;
+  }
+  const layout = pickLayout(slide);
+  if (!layout) { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H); return; }
+  // scale layout into display if sizes differ (contain)
+  const s = Math.min(W / layout.width, H / layout.height);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, W, H);
+  ctx.translate((W - layout.width * s) / 2, (H - layout.height * s) / 2);
+  ctx.scale(s, s);
+  await renderLayout(ctx, layout, slide.data, playlist.media || {});
+}
+
+function transitionTo(type, ms) {
+  const prev = front;
+  const next = back;
+  const initial = {
+    fade: ["0", "none"], zoom: ["0", "scale(1.06)"], slide: ["1", "translateX(100%)"],
+    slideup: ["1", "translateY(100%)"], kenburns: ["0", "scale(1)"], cut: ["1", "none"], none: ["1", "none"],
+  }[type] || ["0", "none"];
+  next.style.transition = "none";
+  next.style.opacity = initial[0];
+  next.style.transform = initial[1];
+  next.style.zIndex = "2";
+  prev.style.zIndex = "1";
+  void next.offsetWidth; // reflow
+  const dur = type === "cut" || type === "none" ? 0 : ms;
+  next.style.transition = `opacity ${dur}ms ease, transform ${dur}ms ease`;
+  next.style.opacity = "1";
+  next.style.transform = "none";
+  if (type === "slide") { prev.style.transition = `transform ${dur}ms ease`; prev.style.transform = "translateX(-100%)"; }
+  if (type === "slideup") { prev.style.transition = `transform ${dur}ms ease`; prev.style.transform = "translateY(-100%)"; }
+  front = next;
+  back = prev;
+  setTimeout(() => {
+    prev.style.transition = "none";
+    prev.style.opacity = "0";
+    prev.style.transform = "none";
+  }, dur + 50);
+  return next;
+}
+
+function kenburns(canvas, seconds) {
+  // slow zoom while the slide is visible
+  canvas.style.transition = `opacity 1s ease, transform ${seconds}s linear`;
+  requestAnimationFrame(() => (canvas.style.transform = "scale(1.06)"));
+}
+
+async function next() {
+  clearTimeout(timer);
+  if (needsReload) return start();
+  if (!playlist || !playlist.slides.length) {
+    timer = setTimeout(start, 15000);
+    return;
+  }
+  index++;
+  if (index >= playlist.slides.length) {
+    // refresh each loop (shuffle, new items, calendar)
+    const pl = await loadPlaylist();
+    if (pl) { playlist = pl; signature = pl.signature; }
+    index = 0;
+    if (!playlist.slides.length) return start();
+  }
+  const slide = playlist.slides[index];
+  const ms = ((playlist.settings && playlist.settings.transition_duration) || 1.2) * 1000;
+  try {
+    if (slide.kind === "camera") {
+      showCamera(slide.entities, ms);
+    } else {
+      // preload next slide images in the background
+      await drawSlide(back, slide);
+      const shown = transitionTo(slide.transition, ms);
+      if (slide.transition === "kenburns") kenburns(shown, slide.duration);
+      hideCamera();
+    }
+  } catch (e) {
+    console.error("slide failed", e);
+  }
+  debug(`${playlist.presentation.name} (${playlist.presentation.source})\n` +
+        `Folie ${index + 1}/${playlist.slides.length}: ${slide.kind} ${slide.data ? slide.data.name : slide.title || ""}`);
+  prefetch(index + 1);
+  timer = setTimeout(next, Math.max(2, slide.duration) * 1000);
+}
+
+function prefetch(i) {
+  const s = playlist.slides[i % playlist.slides.length];
+  if (!s) return;
+  if (s.kind === "media") loadImage(s.url);
+  else if (s.kind === "item") for (const id of s.layouts || []) {
+    const lay = playlist.layouts[id];
+    if (lay) preloadSlide(lay, s.data, playlist.media || {});
+  }
+}
+
+async function start() {
+  clearTimeout(timer);
+  needsReload = false;
+  const pl = await loadPlaylist();
+  if (!pl) { timer = setTimeout(start, 10000); return; }
+  playlist = pl;
+  signature = pl.signature;
+  fitStage();
+  await loadFonts(pl.fonts);
+  applyMessage(pl.message);
+  blank.style.display = pl.blank ? "block" : "none";
+  index = -1;
+  if (pl.blank) { hideCamera(); debug("Schwarz / aus"); return; }
+  if (pl.camera) {
+    showCamera(pl.camera.entities, 800);
+    debug("Kamera: " + pl.camera.entities.join(", "));
+    return;
+  }
+  hideCamera();
+  next();
+}
+
+setup();
+start().then(() => pollState());
+
+// safety net: full reload once a day at ~04:00 to avoid memory creep on the device
+setInterval(() => {
+  const d = new Date();
+  if (d.getHours() === 4 && d.getMinutes() === 0 && !PREVIEW) location.reload();
+}, 60000);

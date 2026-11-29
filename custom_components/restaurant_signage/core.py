@@ -1,0 +1,327 @@
+"""Runtime object: storage, power control, scheduling, player state."""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from datetime import timedelta
+from typing import Any
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt as dt_util
+
+from . import engine
+from .const import MEDIA_DIR, URL_MEDIA, URL_PLAYER
+from .storage import SignageStore
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class Signage:
+    """Everything the integration needs at runtime."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self.store = SignageStore(hass)
+        self.base_dir = hass.config.path(MEDIA_DIR)
+        self.media_dir = os.path.join(self.base_dir, "media")
+        self.original_dir = os.path.join(self.base_dir, "originals")
+        self.font_dir = os.path.join(self.media_dir, "fonts")
+        self.last_seen: dict[str, float] = {}
+        self.player_info: dict[str, dict[str, Any]] = {}
+        self.reload_counter = 0
+        self.message: dict[str, Any] | None = None
+        self._desired: dict[str, bool | None] = {}
+        self._unsub_tick = None
+        self.preview_image: bytes | None = None
+        self.preview_entity_id = "camera.restaurant_signage_vorschau"
+
+    # ------------------------------------------------------------------ setup
+    async def async_setup(self) -> None:
+        """Load data and start scheduler."""
+        await self.store.async_load()
+        self.message = self.data["runtime"].get("message")
+
+        def _mkdirs() -> None:
+            for directory in (self.media_dir, self.original_dir, self.font_dir):
+                os.makedirs(directory, exist_ok=True)
+
+        await self.hass.async_add_executor_job(_mkdirs)
+        now = dt_util.now()
+        for group in self.data["groups"]:
+            desired = engine.group_desired_power(self.data, group, now)
+            self._desired[group["id"]] = desired
+            power = self.data["runtime"]["power"]
+            if group["id"] not in power:
+                power[group["id"]] = bool(desired) if desired is not None else True
+        self._unsub_tick = async_track_time_interval(self.hass, self._async_tick, timedelta(seconds=30))
+
+    async def async_unload(self) -> None:
+        """Stop timers and persist data."""
+        if self._unsub_tick:
+            self._unsub_tick()
+        await self.store.async_save_now()
+
+    @property
+    def data(self) -> dict[str, Any]:
+        """Shortcut to the stored data."""
+        return self.store.data
+
+    @callback
+    def add_listener(self, cb):
+        """Subscribe to changes."""
+        return self.store.add_listener(cb)
+
+    # ------------------------------------------------------------------ helpers
+    def display_by_token(self, token: str) -> dict[str, Any] | None:
+        """Find display by its secret token."""
+        return next((d for d in self.data["displays"] if d.get("token") == token), None)
+
+    def display_url(self, display: dict[str, Any]) -> str:
+        """Public player URL of a display."""
+        base = (self.data["settings"].get("base_url") or "").rstrip("/")
+        if not base:
+            try:
+                from homeassistant.helpers.network import get_url
+
+                base = get_url(self.hass, prefer_external=False, allow_cloud=False)
+            except Exception:  # noqa: BLE001
+                base = ""
+        return f"{base}{URL_PLAYER}/{display['token']}"
+
+    def group_power(self, group_id: str | None) -> bool:
+        """Current (logical) power state of a group."""
+        if not group_id:
+            return True
+        return bool(self.data["runtime"]["power"].get(group_id, True))
+
+    def is_online(self, display_id: str) -> bool:
+        """Player polled recently."""
+        interval = float(self.data["settings"].get("poll_interval", 20))
+        last = self.last_seen.get(display_id)
+        return last is not None and time.time() - last < max(90, interval * 4)
+
+    def playlist(self, display: dict[str, Any]) -> dict[str, Any]:
+        """Resolve playlist for a display right now."""
+        result = engine.build_playlist(
+            self.data, display, dt_util.now(), URL_MEDIA, power_on=self.group_power(display.get("group_id"))
+        )
+        result["fonts"] = [
+            {"family": f.get("family"), "url": f"{URL_MEDIA}/fonts/{f.get('file')}",
+             "weight": f.get("weight", "normal"), "style": f.get("style", "normal")}
+            for f in self.data["fonts"]
+        ]
+        settings = self.data["settings"]
+        result["settings"] = {
+            "transition_duration": settings.get("transition_duration", 1.2),
+            "poll_interval": settings.get("poll_interval", 20),
+            "ticker_style": settings.get("ticker_style"),
+            "restaurant_name": settings.get("restaurant_name"),
+        }
+        result["signature"] = self.signature(display)
+        return result
+
+    def signature(self, display: dict[str, Any]) -> str:
+        """Signature to detect playlist changes."""
+        extra = f"{self.reload_counter}|{self.group_power(display.get('group_id'))}"
+        return engine.playlist_signature(self.data, display, dt_util.now(), extra)
+
+    def current_message(self, display: dict[str, Any]) -> dict[str, Any] | None:
+        """Active ticker message for this display."""
+        msg = self.message
+        if not msg:
+            return None
+        if msg.get("until") and time.time() > msg["until"]:
+            self.message = None
+            return None
+        groups = msg.get("groups") or []
+        if groups and display.get("group_id") not in groups:
+            return None
+        return {"text": msg.get("text", ""), "style": msg.get("style")}
+
+    @callback
+    def touch(self, display: dict[str, Any], info: dict[str, Any] | None = None) -> None:
+        """Remember that a player has been seen."""
+        was_online = self.is_online(display["id"])
+        self.last_seen[display["id"]] = time.time()
+        if info:
+            self.player_info[display["id"]] = info
+        if not was_online:
+            self.store.notify()
+
+    @callback
+    def set_preview(self, data: bytes) -> None:
+        """Set the image shown by the preview camera."""
+        self.preview_image = data
+        self.store.notify()
+
+    # ------------------------------------------------------------------ media
+    async def async_add_media(
+        self, content: bytes, filename: str, name: str, kind: str = "image", tags: str = "", save: bool = True
+    ) -> dict[str, Any]:
+        """Store an image as original + optimized WebP and create a media entry."""
+        from . import media as media_util
+        from .storage import new_id
+
+        ext = os.path.splitext(filename)[1].lower() or ".png"
+        original = f"{new_id()}{ext}"
+        orig_path = os.path.join(self.original_dir, original)
+        await self.hass.async_add_executor_job(media_util.write_file, orig_path, content)
+        settings = self.data["settings"]
+        try:
+            orig_w, orig_h = await self.hass.async_add_executor_job(media_util.image_size, orig_path)
+            res = await self.hass.async_add_executor_job(
+                media_util.process_image, orig_path, self.media_dir, {},
+                int(settings.get("image_max_long_edge", 3840)), int(settings.get("image_quality", 82)),
+            )
+        except Exception as err:  # noqa: BLE001
+            await self.hass.async_add_executor_job(media_util.remove_files, self.original_dir, [original])
+            raise ValueError(f"Bild konnte nicht gelesen werden ({filename}): {err}") from err
+        return self.store.upsert("media", {
+            "name": name, "kind": kind, "filename": filename, "original": original,
+            "orig_width": orig_w, "orig_height": orig_h, "orig_bytes": len(content),
+            "optimized": res["file"], "width": res["width"], "height": res["height"],
+            "bytes": res["bytes"], "edit": {}, "tags": tags,
+        }, save=save)
+
+    # ------------------------------------------------------------------ actions
+    @callback
+    def reload_players(self) -> None:
+        """Force all players to reload."""
+        self.reload_counter += 1
+        self.store.notify()
+
+    @callback
+    def show_message(self, text: str, duration: float | None = None, groups: list[str] | None = None) -> None:
+        """Show (or clear) a ticker message."""
+        if not text:
+            self.message = None
+        else:
+            self.message = {
+                "text": text,
+                "until": time.time() + float(duration) if duration else None,
+                "groups": groups or [],
+            }
+        self.data["runtime"]["message"] = self.message
+        self.store.save(bump=False)
+
+    async def async_set_group_power(self, group_id: str, on: bool, source: str = "manual") -> None:
+        """Switch all TVs of a group."""
+        self.data["runtime"]["power"][group_id] = on
+        _LOGGER.debug("Group %s power %s (%s)", group_id, on, source)
+        for display in self.data["displays"]:
+            if display.get("group_id") == group_id:
+                await self.async_set_display_power(display, on)
+        self.store.save(bump=False)
+
+    async def async_set_all_power(self, on: bool) -> None:
+        """Switch all groups."""
+        for group in self.data["groups"]:
+            await self.async_set_group_power(group["id"], on)
+
+    async def async_set_display_power(self, display: dict[str, Any], on: bool) -> None:
+        """Switch a single TV via the configured entities/scripts."""
+        variables = {"display": display.get("name"), "url": self.display_url(display), "power": on}
+        entity = display.get("power_entity")
+        try:
+            if entity:
+                domain = entity.split(".")[0]
+                if domain == "button":
+                    if on:
+                        await self.hass.services.async_call("button", "press", {"entity_id": entity})
+                else:
+                    await self.hass.services.async_call(
+                        "homeassistant", "turn_on" if on else "turn_off", {"entity_id": entity}
+                    )
+            script = display.get("on_script" if on else "off_script")
+            if script:
+                await self.hass.services.async_call(
+                    "script", "turn_on", {"entity_id": script, "variables": variables}
+                )
+            if on and self.data["settings"].get("send_url_on_power_on") and display.get("url_script"):
+                await self.async_send_url(display)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Could not switch %s: %s", display.get("name"), err)
+
+    async def async_send_url(self, display: dict[str, Any]) -> None:
+        """Run the 'send URL' script of a display (e.g. to set the Display Cast web source)."""
+        script = display.get("url_script")
+        if not script:
+            return
+        await self.hass.services.async_call(
+            "script", "turn_on",
+            {"entity_id": script, "variables": {"url": self.display_url(display), "display": display.get("name")}},
+        )
+
+    async def async_apply_schedule(self) -> None:
+        """Force the scheduled power state for all groups now."""
+        now = dt_util.now()
+        for group in self.data["groups"]:
+            desired = engine.group_desired_power(self.data, group, now)
+            self._desired[group["id"]] = desired
+            if desired is not None:
+                await self.async_set_group_power(group["id"], desired, "schedule")
+
+    async def _async_tick(self, _now=None) -> None:
+        """Periodic scheduler: switch TVs on schedule transitions only.
+
+        Manual changes therefore persist until the next scheduled transition.
+        """
+        now = dt_util.now()
+        for group in list(self.data["groups"]):
+            desired = engine.group_desired_power(self.data, group, now)
+            previous = self._desired.get(group["id"], "unset")
+            self._desired[group["id"]] = desired
+            if previous == "unset":
+                continue
+            if desired is not None and desired != previous:
+                await self.async_set_group_power(group["id"], desired, "schedule")
+        if self.message and self.message.get("until") and time.time() > self.message["until"]:
+            self.message = None
+        # refresh online sensors / current presentation sensors
+        self.store.notify()
+
+    # ------------------------------------------------------------------ status
+    def status(self) -> dict[str, Any]:
+        """Overview for the admin panel."""
+        now = dt_util.now()
+        displays = []
+        for display in self.data["displays"]:
+            pl = engine.build_playlist(
+                self.data, display, now, URL_MEDIA, power_on=self.group_power(display.get("group_id"))
+            )
+            displays.append({
+                "id": display["id"],
+                "url": self.display_url(display),
+                "online": self.is_online(display["id"]),
+                "last_seen": self.last_seen.get(display["id"]),
+                "presentation": pl["presentation"],
+                "slides": len(pl["slides"]),
+                "blank": pl["blank"],
+                "events": pl["events"],
+                "player": self.player_info.get(display["id"]),
+            })
+        groups = []
+        for group in self.data["groups"]:
+            groups.append({
+                "id": group["id"],
+                "power": self.group_power(group["id"]),
+                "desired": engine.group_desired_power(self.data, group, now),
+            })
+        settings = self.data["settings"]
+        return {
+            "now": now.isoformat(),
+            "open": engine.is_open(settings, now),
+            "open_with_runtime": engine.is_open(
+                settings, now, int(settings.get("pre_run_min", 0)), int(settings.get("post_run_min", 0))
+            ),
+            "today": engine.opening_text(settings, now.date()),
+            "displays": displays,
+            "groups": groups,
+            "message": self.message,
+            "active_events": [
+                e.get("id") for e in self.data["events"] if engine.event_active(e, now)
+            ],
+        }

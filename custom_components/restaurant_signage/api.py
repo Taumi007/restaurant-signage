@@ -1,0 +1,469 @@
+"""HTTP views for the admin panel and the players."""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import zipfile
+from http import HTTPStatus
+from typing import Any
+
+from aiohttp import web
+
+from homeassistant.components.http import HomeAssistantView
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import Unauthorized
+
+from . import media as media_util
+from .const import COLLECTIONS, DOMAIN, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, URL_STATIC, VERSION
+from .core import Signage
+from .storage import new_id
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _sig(hass: HomeAssistant) -> Signage:
+    return hass.data[DOMAIN]
+
+
+def _require_admin(request: web.Request) -> None:
+    user = request.get("hass_user")
+    if user is None or not user.is_admin:
+        raise Unauthorized()
+
+
+def register_views(hass: HomeAssistant) -> None:
+    """Register all HTTP views."""
+    for view in (
+        DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
+        ActionView, ExportView, ImportView, StatusView,
+        PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView,
+    ):
+        hass.http.register_view(view())
+
+
+# ====================================================================== admin
+class DataView(HomeAssistantView):
+    """Complete dataset."""
+
+    url = f"{URL_API}/data"
+    name = f"api:{DOMAIN}:data"
+
+    async def get(self, request: web.Request) -> web.Response:
+        sig = _sig(request.app["hass"])
+        return self.json({"data": sig.data, "status": sig.status(), "version": VERSION})
+
+
+class CollectionView(HomeAssistantView):
+    """Create/update objects (single object or list) or replace a collection."""
+
+    url = URL_API + "/c/{coll}"
+    name = f"api:{DOMAIN}:collection"
+
+    async def post(self, request: web.Request, coll: str) -> web.Response:
+        _require_admin(request)
+        if coll not in COLLECTIONS:
+            return self.json_message("unknown collection", HTTPStatus.NOT_FOUND)
+        sig = _sig(request.app["hass"])
+        body = await request.json()
+        if isinstance(body, list):
+            result = [sig.store.upsert(coll, obj, save=False) for obj in body]
+            sig.store.save()
+            return self.json(result)
+        return self.json(sig.store.upsert(coll, body))
+
+    async def put(self, request: web.Request, coll: str) -> web.Response:
+        """Replace the full collection (used for re-ordering)."""
+        _require_admin(request)
+        if coll not in COLLECTIONS:
+            return self.json_message("unknown collection", HTTPStatus.NOT_FOUND)
+        sig = _sig(request.app["hass"])
+        body = await request.json()
+        if not isinstance(body, list):
+            return self.json_message("list expected", HTTPStatus.BAD_REQUEST)
+        sig.data[coll] = body
+        sig.store.save()
+        return self.json(body)
+
+
+class CollectionItemView(HomeAssistantView):
+    """Delete an object."""
+
+    url = URL_API + "/c/{coll}/{obj_id}"
+    name = f"api:{DOMAIN}:collection_item"
+
+    async def delete(self, request: web.Request, coll: str, obj_id: str) -> web.Response:
+        _require_admin(request)
+        if coll not in COLLECTIONS:
+            return self.json_message("unknown collection", HTTPStatus.NOT_FOUND)
+        sig = _sig(request.app["hass"])
+        obj = sig.store.get(coll, obj_id)
+        if obj is None:
+            return self.json_message("not found", HTTPStatus.NOT_FOUND)
+        if coll == "media":
+            await request.app["hass"].async_add_executor_job(
+                media_util.remove_files, sig.media_dir, [obj.get("optimized"), *obj.get("history", [])]
+            )
+            await request.app["hass"].async_add_executor_job(
+                media_util.remove_files, sig.original_dir, [obj.get("original")]
+            )
+        if coll == "fonts":
+            await request.app["hass"].async_add_executor_job(
+                media_util.remove_files, sig.font_dir, [obj.get("file")]
+            )
+        sig.store.delete(coll, obj_id)
+        return self.json({"deleted": obj_id})
+
+
+class SettingsView(HomeAssistantView):
+    """Update settings (merge)."""
+
+    url = f"{URL_API}/settings"
+    name = f"api:{DOMAIN}:settings"
+
+    async def put(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        sig = _sig(request.app["hass"])
+        body = await request.json()
+        sig.data["settings"].update(body)
+        sig.store.save()
+        return self.json(sig.data["settings"])
+
+
+class UploadView(HomeAssistantView):
+    """Upload images or fonts."""
+
+    url = f"{URL_API}/upload"
+    name = f"api:{DOMAIN}:upload"
+
+    async def post(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        reader = await request.multipart()
+        fields: dict[str, Any] = {}
+        content = b""
+        filename = ""
+        while (part := await reader.next()) is not None:
+            if part.name == "file":
+                filename = os.path.basename(part.filename or "upload")
+                content = await part.read(decode=False)
+            else:
+                fields[part.name] = (await part.read(decode=True)).decode()
+        if not content:
+            return self.json_message("no file", HTTPStatus.BAD_REQUEST)
+        ext = os.path.splitext(filename)[1].lower()
+        kind = fields.get("kind", "image")
+
+        if ext in FONT_EXT:
+            name = f"{new_id()}{ext}"
+            await hass.async_add_executor_job(
+                media_util.write_file, os.path.join(sig.font_dir, name), content
+            )
+            family = fields.get("family") or os.path.splitext(filename)[0]
+            font = sig.store.upsert("fonts", {
+                "family": family, "file": name, "weight": fields.get("weight", "normal"),
+                "style": fields.get("style", "normal"), "filename": filename,
+            })
+            return self.json(font)
+
+        if ext not in IMAGE_EXT:
+            return self.json_message(f"Dateityp {ext} nicht unterstützt", HTTPStatus.BAD_REQUEST)
+
+        try:
+            entry = await sig.async_add_media(
+                content, filename, fields.get("name") or os.path.splitext(filename)[0], kind, fields.get("tags", "")
+            )
+        except ValueError as err:
+            return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
+        return self.json(entry)
+
+
+class ProcessView(HomeAssistantView):
+    """Re-render the optimized version of an image (crop, rotate, enhance)."""
+
+    url = URL_API + "/media/{media_id}/process"
+    name = f"api:{DOMAIN}:media_process"
+
+    async def post(self, request: web.Request, media_id: str) -> web.Response:
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        entry = sig.store.get("media", media_id)
+        if entry is None:
+            return self.json_message("not found", HTTPStatus.NOT_FOUND)
+        opts = await request.json()
+        settings = sig.data["settings"]
+        src = os.path.join(sig.original_dir, entry["original"])
+        try:
+            res = await hass.async_add_executor_job(
+                media_util.process_image, src, sig.media_dir, opts,
+                int(settings.get("image_max_long_edge", 3840)), int(settings.get("image_quality", 82)),
+            )
+        except Exception as err:  # noqa: BLE001
+            return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
+        old = entry.get("optimized")
+        entry.update({
+            "optimized": res["file"], "width": res["width"], "height": res["height"],
+            "bytes": res["bytes"], "edit": opts,
+        })
+        await hass.async_add_executor_job(media_util.remove_files, sig.media_dir, [old])
+        sig.store.save()
+        return self.json(entry)
+
+
+class ActionView(HomeAssistantView):
+    """Quick actions from the panel."""
+
+    url = f"{URL_API}/action"
+    name = f"api:{DOMAIN}:action"
+
+    async def post(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        sig = _sig(request.app["hass"])
+        body = await request.json()
+        action = body.get("action")
+        if action == "group_power":
+            await sig.async_set_group_power(body["group_id"], bool(body.get("on")))
+        elif action == "all_power":
+            await sig.async_set_all_power(bool(body.get("on")))
+        elif action == "display_power":
+            display = sig.store.get("displays", body.get("display_id"))
+            if display:
+                await sig.async_set_display_power(display, bool(body.get("on")))
+        elif action == "send_url":
+            display = sig.store.get("displays", body.get("display_id"))
+            if display:
+                await sig.async_send_url(display)
+        elif action == "reload":
+            sig.reload_players()
+        elif action == "apply_schedule":
+            await sig.async_apply_schedule()
+        elif action == "message":
+            sig.show_message(body.get("text", ""), body.get("duration"), body.get("groups"))
+        elif action == "select":
+            target = sig.store.get(body.get("target", "groups"), body.get("id"))
+            if target is not None:
+                target["select_override"] = body.get("value") or "auto"
+                sig.store.save()
+        elif action == "new_token":
+            display = sig.store.get("displays", body.get("display_id"))
+            if display:
+                from .storage import new_token
+
+                display["token"] = new_token()
+                sig.store.save()
+        else:
+            return self.json_message("unknown action", HTTPStatus.BAD_REQUEST)
+        return self.json({"ok": True, "status": sig.status()})
+
+
+class StatusView(HomeAssistantView):
+    """Runtime status."""
+
+    url = f"{URL_API}/status"
+    name = f"api:{DOMAIN}:status"
+
+    async def get(self, request: web.Request) -> web.Response:
+        return self.json(_sig(request.app["hass"]).status())
+
+
+def _build_export(sig: Signage, include_media: bool) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        data = dict(sig.data)
+        zf.writestr("data.json", json.dumps(data, ensure_ascii=False, indent=1))
+        if include_media:
+            for sub, directory in (("media", sig.media_dir), ("originals", sig.original_dir), ("fonts", sig.font_dir)):
+                if not os.path.isdir(directory):
+                    continue
+                for name in os.listdir(directory):
+                    path = os.path.join(directory, name)
+                    if os.path.isfile(path):
+                        zf.write(path, f"{sub}/{name}", compress_type=zipfile.ZIP_STORED)
+    return buf.getvalue()
+
+
+class ExportView(HomeAssistantView):
+    """Export configuration (zip with media, or JSON only)."""
+
+    url = f"{URL_API}/export"
+    name = f"api:{DOMAIN}:export"
+
+    async def get(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        if request.query.get("format") == "json":
+            return web.Response(
+                body=json.dumps(sig.data, ensure_ascii=False, indent=1).encode(),
+                content_type="application/json",
+                headers={"Content-Disposition": 'attachment; filename="signage-config.json"'},
+            )
+        include_media = request.query.get("media", "1") != "0"
+        body = await hass.async_add_executor_job(_build_export, sig, include_media)
+        return web.Response(
+            body=body, content_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="signage-export.zip"'},
+        )
+
+
+def _read_import(sig: Signage, content: bytes) -> dict[str, Any]:
+    if content[:2] != b"PK":
+        return json.loads(content.decode("utf-8"))
+    with zipfile.ZipFile(io.BytesIO(content)) as zf:
+        data = json.loads(zf.read("data.json").decode("utf-8"))
+        targets = {"media": sig.media_dir, "originals": sig.original_dir, "fonts": sig.font_dir}
+        for info in zf.infolist():
+            parts = info.filename.split("/")
+            if len(parts) != 2 or parts[0] not in targets or not parts[1] or info.is_dir():
+                continue
+            name = os.path.basename(parts[1])
+            if name.startswith("."):
+                continue
+            media_util.write_file(os.path.join(targets[parts[0]], name), zf.read(info))
+    return data
+
+
+class ImportView(HomeAssistantView):
+    """Import a configuration export (replaces everything)."""
+
+    url = f"{URL_API}/import"
+    name = f"api:{DOMAIN}:import"
+
+    async def post(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        reader = await request.multipart()
+        content = b""
+        while (part := await reader.next()) is not None:
+            if part.name == "file":
+                content = await part.read(decode=False)
+        if not content:
+            return self.json_message("no file", HTTPStatus.BAD_REQUEST)
+        try:
+            data = await hass.async_add_executor_job(_read_import, sig, content)
+        except Exception as err:  # noqa: BLE001
+            return self.json_message(f"Import fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+        if not isinstance(data, dict) or "settings" not in data:
+            return self.json_message("Ungültige Datei", HTTPStatus.BAD_REQUEST)
+        sig.store.replace_all(data)
+        await sig.store.async_save_now()
+        sig.reload_players()
+        return self.json({"ok": True})
+
+
+# ====================================================================== player (public)
+PLAYER_HTML = """<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signage</title>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden;width:100%;height:100%;cursor:none}</style>
+</head><body>
+<script>window.SIGNAGE_TOKEN=__TOKEN__;window.SIGNAGE_API=__API__;</script>
+<script type="module" src="__STATIC__/player.js?v=__VERSION__"></script>
+</body></html>"""
+
+
+class PlayerPageView(HomeAssistantView):
+    """HTML page loaded by the Display Cast (no login)."""
+
+    url = URL_PLAYER + "/{token}"
+    name = f"{DOMAIN}:player"
+    requires_auth = False
+
+    async def get(self, request: web.Request, token: str) -> web.Response:
+        sig = _sig(request.app["hass"])
+        if sig.display_by_token(token) is None:
+            return web.Response(text="Unbekanntes Display", status=404)
+        html = (
+            PLAYER_HTML.replace("__TOKEN__", json.dumps(token))
+            .replace("__API__", json.dumps(f"{URL_API}/play/{token}"))
+            .replace("__STATIC__", URL_STATIC)
+            .replace("__VERSION__", VERSION)
+        )
+        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+class PlayerPlaylistView(HomeAssistantView):
+    """Resolved playlist."""
+
+    url = URL_API + "/play/{token}/playlist"
+    name = f"api:{DOMAIN}:play_playlist"
+    requires_auth = False
+
+    async def get(self, request: web.Request, token: str) -> web.Response:
+        sig = _sig(request.app["hass"])
+        display = sig.display_by_token(token)
+        if display is None:
+            return self.json_message("unknown display", HTTPStatus.NOT_FOUND)
+        if request.query.get("preview") != "1":
+            sig.touch(display)
+        result = sig.playlist(display)
+        result["message"] = sig.current_message(display)
+        return self.json(result, headers={"Cache-Control": "no-store"})
+
+
+class PlayerStateView(HomeAssistantView):
+    """Lightweight poll: has anything changed?"""
+
+    url = URL_API + "/play/{token}/state"
+    name = f"api:{DOMAIN}:play_state"
+    requires_auth = False
+
+    async def get(self, request: web.Request, token: str) -> web.Response:
+        sig = _sig(request.app["hass"])
+        display = sig.display_by_token(token)
+        if display is None:
+            return self.json_message("unknown display", HTTPStatus.NOT_FOUND)
+        if request.query.get("preview") != "1":
+            info = {
+                "screen": request.query.get("screen"),
+                "slide": request.query.get("slide"),
+                "ua": request.headers.get("User-Agent", "")[:200],
+                "ip": request.remote,
+            }
+            sig.touch(display, info)
+        return self.json(
+            {"signature": sig.signature(display), "message": sig.current_message(display)},
+            headers={"Cache-Control": "no-store"},
+        )
+
+
+class PlayerCameraView(HomeAssistantView):
+    """MJPEG / snapshot proxy for cameras referenced by the signage."""
+
+    url = URL_API + "/play/{token}/camera/{entity_id}"
+    name = f"api:{DOMAIN}:play_camera"
+    requires_auth = False
+
+    async def get(self, request: web.Request, token: str, entity_id: str) -> web.StreamResponse:
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        if sig.display_by_token(token) is None:
+            return web.Response(status=404)
+        allowed = {c.get("entity_id") for c in sig.data["settings"].get("cameras", [])}
+        for pres in sig.data["presentations"]:
+            for slide in pres.get("slides", []):
+                allowed.update(slide.get("camera_entities") or [])
+        if entity_id not in allowed or not entity_id.startswith("camera."):
+            return web.Response(status=403, text="Kamera nicht freigegeben")
+        from homeassistant.components import camera  # lazy, camera pulls heavy deps
+
+        if request.query.get("mode") == "snapshot":
+            try:
+                image = await camera.async_get_image(hass, entity_id)
+            except Exception as err:  # noqa: BLE001
+                return web.Response(status=502, text=str(err))
+            return web.Response(body=image.content, content_type=image.content_type,
+                                headers={"Cache-Control": "no-store"})
+        try:
+            stream = await camera.async_get_mjpeg_stream(hass, request, entity_id)
+        except Exception as err:  # noqa: BLE001
+            return web.Response(status=502, text=str(err))
+        if stream is None:
+            return web.Response(status=502, text="Kein MJPEG-Stream")
+        return stream

@@ -1,0 +1,393 @@
+// Shared canvas renderer for layouts (editor, player, PNG export).
+
+const imageCache = new Map();
+const loadedFonts = new Set();
+
+export function loadImage(url) {
+  if (!url) return Promise.resolve(null);
+  if (!imageCache.has(url)) {
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.decoding = "async";
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    imageCache.set(url, p);
+    if (imageCache.size > 200) imageCache.delete(imageCache.keys().next().value);
+  }
+  return imageCache.get(url);
+}
+
+export async function loadFonts(fonts) {
+  const jobs = [];
+  for (const f of fonts || []) {
+    const key = `${f.family}|${f.url}|${f.weight}|${f.style}`;
+    if (loadedFonts.has(key) || !window.FontFace) continue;
+    loadedFonts.add(key);
+    const face = new FontFace(f.family, `url(${f.url})`, {
+      weight: String(f.weight || "normal"),
+      style: f.style || "normal",
+    });
+    jobs.push(face.load().then((ff) => document.fonts.add(ff)).catch((e) => console.warn("Font", f.family, e)));
+  }
+  await Promise.all(jobs);
+}
+
+const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+
+export function fillTemplate(text, data) {
+  if (!text) return "";
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const builtin = {
+    time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+    date: `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`,
+    weekday: WEEKDAYS[now.getDay()],
+  };
+  return String(text).replace(/\{(\w+)\}/g, (_, k) => {
+    const v = data && data[k] !== undefined && data[k] !== null ? data[k] : builtin[k];
+    return v === undefined || v === null ? "" : String(v);
+  });
+}
+
+export function layerVisible(layer, data) {
+  if (layer.visible === false) return false;
+  const d = data || {};
+  switch (layer.show_if || "") {
+    case "highlighted": return !!d.highlighted;
+    case "not_highlighted": return !d.highlighted;
+    case "has_image": return !!d.image;
+    case "no_image": return !d.image;
+    case "has_description": return !!d.description;
+    case "has_price2": return !!d.price2;
+    case "has_badge": return !!d.badge;
+    case "has_allergens": return !!d.allergens;
+    default: return true;
+  }
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r || 0, Math.abs(w) / 2, Math.abs(h) / 2));
+  ctx.beginPath();
+  if (!r) { ctx.rect(x, y, w, h); return; }
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// Accept #rgb, #rrggbb, #rrggbbaa
+export function cssColor(c) {
+  if (!c) return "transparent";
+  const m = /^#([0-9a-f]{8})$/i.exec(c);
+  if (m) {
+    const n = m[1];
+    const a = parseInt(n.slice(6, 8), 16) / 255;
+    return `rgba(${parseInt(n.slice(0, 2), 16)},${parseInt(n.slice(2, 4), 16)},${parseInt(n.slice(4, 6), 16)},${a.toFixed(3)})`;
+  }
+  return c;
+}
+
+function drawImageFit(ctx, img, x, y, w, h, fit, focus) {
+  if (!img || !img.width) return;
+  const ir = img.width / img.height;
+  const br = w / h;
+  if (fit === "contain") {
+    let dw = w, dh = h;
+    if (ir > br) dh = w / ir; else dw = h * ir;
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    return;
+  }
+  if (fit === "stretch") { ctx.drawImage(img, x, y, w, h); return; }
+  // cover with focal point (0..1)
+  const fx = focus && focus.x !== undefined ? focus.x : 0.5;
+  const fy = focus && focus.y !== undefined ? focus.y : 0.5;
+  let sw = img.width, sh = img.height;
+  if (ir > br) sw = img.height * br; else sh = img.width / br;
+  const sx = Math.max(0, Math.min(img.width - sw, img.width * fx - sw / 2));
+  const sy = Math.max(0, Math.min(img.height - sh, img.height * fy - sh / 2));
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+function fontString(l, size) {
+  const fam = l.font_family || "sans-serif";
+  const generic = ["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"];
+  const family = generic.includes(fam) ? fam : `"${fam}", sans-serif`;
+  return `${l.font_style || "normal"} ${l.font_weight || "400"} ${size}px ${family}`;
+}
+
+function wrapLines(ctx, text, maxWidth) {
+  const out = [];
+  for (const para of String(text).split(/\n/)) {
+    const words = para.split(/\s+/).filter((w) => w.length);
+    if (!words.length) { out.push(""); continue; }
+    let line = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const test = line + " " + words[i];
+      if (ctx.measureText(test).width <= maxWidth) line = test;
+      else { out.push(line); line = words[i]; }
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+function layoutText(ctx, l, text, size) {
+  ctx.font = fontString(l, size);
+  if ("letterSpacing" in ctx) ctx.letterSpacing = `${(l.letter_spacing || 0) * size / (l.font_size || size)}px`;
+  let lines = wrapLines(ctx, text, l.w);
+  const maxLines = parseInt(l.max_lines || 0, 10);
+  let truncated = false;
+  if (maxLines > 0 && lines.length > maxLines) { lines = lines.slice(0, maxLines); truncated = true; }
+  const lh = size * (l.line_height || 1.2);
+  const widest = Math.max(0, ...lines.map((s) => ctx.measureText(s).width));
+  return { lines, lh, height: lines.length * lh, widest, truncated };
+}
+
+function drawText(ctx, l, data) {
+  let text = fillTemplate(l.text, data);
+  if (l.uppercase) text = text.toUpperCase();
+  if (!text.trim()) return;
+  let size = l.font_size || 60;
+  let res = layoutText(ctx, l, text, size);
+  if (l.auto_shrink) {
+    let guard = 0;
+    while ((res.height > l.h || res.widest > l.w * 1.001 || res.truncated) && size > 8 && guard++ < 60) {
+      size *= 0.94;
+      res = layoutText(ctx, l, text, size);
+    }
+  }
+  if (res.truncated && res.lines.length) {
+    let last = res.lines[res.lines.length - 1];
+    while (last.length > 1 && ctx.measureText(last + "…").width > l.w) last = last.slice(0, -1);
+    res.lines[res.lines.length - 1] = last.replace(/[\s,.;:-]+$/, "") + "…";
+  }
+  ctx.fillStyle = cssColor(l.color || "#ffffff");
+  ctx.textBaseline = "alphabetic";
+  const align = l.align || "left";
+  ctx.textAlign = align === "center" ? "center" : align === "right" ? "right" : "left";
+  const ax = align === "center" ? l.x + l.w / 2 : align === "right" ? l.x + l.w : l.x;
+  let y0 = l.y;
+  if (l.valign === "middle") y0 = l.y + (l.h - res.height) / 2;
+  else if (l.valign === "bottom") y0 = l.y + l.h - res.height;
+  if (l.shadow) {
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = size * 0.25;
+    ctx.shadowOffsetY = size * 0.05;
+  }
+  if (l.text_bg) {
+    ctx.save();
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = cssColor(l.text_bg);
+    const pad = size * 0.25;
+    let bx = ax;
+    if (align === "center") bx = ax - res.widest / 2; else if (align === "right") bx = ax - res.widest;
+    roundRectPath(ctx, bx - pad, y0 - pad * 0.5, res.widest + pad * 2, res.height + pad, pad);
+    ctx.fill();
+    ctx.restore();
+  }
+  // ascent offset ~0.8em inside each line box
+  res.lines.forEach((line, i) => {
+    const baseline = y0 + i * res.lh + (res.lh - size) / 2 + size * 0.82;
+    ctx.fillText(line, ax, baseline);
+  });
+}
+
+function gradientFill(ctx, l) {
+  if (!l.gradient || l.gradient === "none" || !l.fill2) return cssColor(l.fill);
+  let g;
+  if (l.gradient === "horizontal") g = ctx.createLinearGradient(l.x, 0, l.x + l.w, 0);
+  else if (l.gradient === "radial") {
+    const cx = l.x + l.w / 2, cy = l.y + l.h / 2;
+    g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(l.w, l.h) / 2);
+  } else g = ctx.createLinearGradient(0, l.y, 0, l.y + l.h);
+  g.addColorStop(0, cssColor(l.fill));
+  g.addColorStop(1, cssColor(l.fill2));
+  return g;
+}
+
+/**
+ * Preload all images used by a slide.
+ * ctx: {media: {media_id: url}}
+ */
+export async function preloadSlide(layout, data, media) {
+  const urls = [];
+  if (layout.background_media_id && media[layout.background_media_id]) urls.push(media[layout.background_media_id]);
+  for (const l of layout.layers || []) {
+    if (l.type !== "image" || !layerVisible(l, data)) continue;
+    if (l.source === "media" && media[l.media_id]) urls.push(media[l.media_id]);
+    else if ((l.source || "item") === "item" && data && data.image) urls.push(data.image);
+  }
+  return Promise.all(urls.map(loadImage));
+}
+
+/**
+ * Render a layout onto a 2D context. The context should already be scaled so that
+ * 1 unit == 1 layout pixel.
+ */
+export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
+  await preloadSlide(layout, data, media);
+  const W = layout.width, H = layout.height;
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = cssColor(layout.background || "#000");
+  ctx.fillRect(0, 0, W, H);
+  if (layout.background_media_id && media[layout.background_media_id]) {
+    const bg = await loadImage(media[layout.background_media_id]);
+    drawImageFit(ctx, bg, 0, 0, W, H, "cover");
+  }
+  for (const l of layout.layers || []) {
+    if (!opts.showHidden && !layerVisible(l, data)) continue;
+    ctx.save();
+    ctx.globalAlpha = l.opacity === undefined || l.opacity === null ? 1 : Number(l.opacity);
+    if (l.rotation) {
+      const cx = l.x + l.w / 2, cy = l.y + l.h / 2;
+      ctx.translate(cx, cy);
+      ctx.rotate((l.rotation * Math.PI) / 180);
+      ctx.translate(-cx, -cy);
+    }
+    try {
+      switch (l.type) {
+        case "rect":
+          roundRectPath(ctx, l.x, l.y, l.w, l.h, l.radius);
+          if (l.fill) { ctx.fillStyle = gradientFill(ctx, l); ctx.fill(); }
+          if (l.stroke && l.stroke_width) {
+            ctx.strokeStyle = cssColor(l.stroke); ctx.lineWidth = l.stroke_width; ctx.stroke();
+          }
+          break;
+        case "ellipse":
+          ctx.beginPath();
+          ctx.ellipse(l.x + l.w / 2, l.y + l.h / 2, Math.abs(l.w / 2), Math.abs(l.h / 2), 0, 0, Math.PI * 2);
+          if (l.fill) { ctx.fillStyle = gradientFill(ctx, l); ctx.fill(); }
+          if (l.stroke && l.stroke_width) {
+            ctx.strokeStyle = cssColor(l.stroke); ctx.lineWidth = l.stroke_width; ctx.stroke();
+          }
+          break;
+        case "line":
+          ctx.beginPath();
+          ctx.moveTo(l.x, l.y);
+          ctx.lineTo(l.x + l.w, l.y + l.h);
+          ctx.strokeStyle = cssColor(l.stroke || "#fff");
+          ctx.lineWidth = l.stroke_width || 4;
+          ctx.lineCap = l.line_cap || "round";
+          if (l.dash) ctx.setLineDash([l.dash, l.dash]);
+          ctx.stroke();
+          break;
+        case "image": {
+          const url = l.source === "media" ? media[l.media_id] : data && data.image;
+          const img = await loadImage(url);
+          if (!img) {
+            if (opts.placeholders) {
+              ctx.fillStyle = "rgba(128,128,128,0.35)";
+              ctx.fillRect(l.x, l.y, l.w, l.h);
+              ctx.fillStyle = "rgba(255,255,255,0.7)";
+              ctx.font = `${Math.min(l.w, l.h) / 6}px sans-serif`;
+              ctx.textAlign = "center"; ctx.textBaseline = "middle";
+              ctx.fillText("Foto", l.x + l.w / 2, l.y + l.h / 2);
+            }
+            break;
+          }
+          ctx.save();
+          roundRectPath(ctx, l.x, l.y, l.w, l.h, l.radius);
+          ctx.clip();
+          if (l.fit === "contain" && l.fill) { ctx.fillStyle = cssColor(l.fill); ctx.fillRect(l.x, l.y, l.w, l.h); }
+          drawImageFit(ctx, img, l.x, l.y, l.w, l.h, l.fit || "cover", { x: l.focus_x, y: l.focus_y });
+          ctx.restore();
+          if (l.stroke && l.stroke_width) {
+            roundRectPath(ctx, l.x, l.y, l.w, l.h, l.radius);
+            ctx.strokeStyle = cssColor(l.stroke); ctx.lineWidth = l.stroke_width; ctx.stroke();
+          }
+          break;
+        }
+        case "text":
+          drawText(ctx, l, data);
+          break;
+      }
+    } catch (e) {
+      console.warn("layer", l, e);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** Render to a new canvas of given pixel scale and return it. */
+export async function renderToCanvas(layout, data, media, scale = 1, opts = {}) {
+  const c = document.createElement("canvas");
+  c.width = Math.round(layout.width * scale);
+  c.height = Math.round(layout.height * scale);
+  const ctx = c.getContext("2d");
+  ctx.scale(scale, scale);
+  await renderLayout(ctx, layout, data, media, opts);
+  return c;
+}
+
+/** Draw a poster image (media slide) to a canvas. */
+export async function renderMedia(ctx, W, H, url, fit = "contain", background = "#000") {
+  const img = await loadImage(url);
+  ctx.fillStyle = cssColor(background);
+  ctx.fillRect(0, 0, W, H);
+  if (!img) return;
+  if (fit === "contain" && background === "blur") {
+    ctx.save();
+    ctx.filter = "blur(60px) brightness(0.6)";
+    drawImageFit(ctx, img, -100, -100, W + 200, H + 200, "cover");
+    ctx.restore();
+  }
+  drawImageFit(ctx, img, 0, 0, W, H, fit);
+}
+
+export const FIELDS = [
+  ["name", "Name"], ["description", "Beschreibung"], ["price", "Preis"], ["price_label", "Preis-Einheit"],
+  ["price2", "Preis 2"], ["price2_label", "Preis-2-Einheit"], ["category", "Kategorie"], ["type", "Typ"],
+  ["allergens", "Allergene"], ["tags", "Tags"], ["badge", "Badge"], ["highlight_label", "Aktions-Text"],
+  ["restaurant", "Restaurantname"], ["time", "Uhrzeit"], ["date", "Datum"], ["weekday", "Wochentag"],
+];
+
+// --- minimal ZIP writer (store only) for bulk PNG export -------------------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+export function makeZip(files) {
+  // files: [{name, data: Uint8Array}]
+  const enc = new TextEncoder();
+  const chunks = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const crc = crc32(f.data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint16(8, 0, true); h.setUint32(14, crc, true);
+    h.setUint32(18, f.data.length, true); h.setUint32(22, f.data.length, true);
+    h.setUint16(26, name.length, true);
+    chunks.push(new Uint8Array(h.buffer), name, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true);
+    c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true);
+    c.setUint32(20, f.data.length, true); c.setUint32(24, f.data.length, true);
+    c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), name);
+    offset += 30 + name.length + f.data.length;
+  }
+  const csize = central.reduce((s, a) => s + a.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, csize, true); e.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, new Uint8Array(e.buffer)], { type: "application/zip" });
+}

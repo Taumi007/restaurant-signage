@@ -1,0 +1,496 @@
+"""Pure scheduling / playlist logic (no Home Assistant imports, unit-testable)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+from datetime import date, datetime, timedelta
+from typing import Any
+
+AUTO = "auto"
+BLANK = "blank"
+CAMERA_PREFIX = "camera:"
+
+TYPE_LABELS = {"food": "Speisen", "drink": "Getränke"}
+WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+
+
+# ---------------------------------------------------------------------- helpers
+def parse_hm(value: str | None) -> int | None:
+    """'HH:MM' -> minutes since midnight."""
+    if not value:
+        return None
+    try:
+        hours, minutes = str(value).split(":")[:2]
+        return int(hours) * 60 + int(minutes)
+    except (ValueError, TypeError):
+        return None
+
+
+def _at(day: date, minutes: int, tzinfo) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=tzinfo) + timedelta(minutes=minutes)
+
+
+def _by_id(coll: list[dict[str, Any]], obj_id: str | None) -> dict[str, Any] | None:
+    if not obj_id:
+        return None
+    return next((o for o in coll if o.get("id") == obj_id), None)
+
+
+def format_price(value: Any, settings: dict[str, Any]) -> str:
+    """Format a price according to settings."""
+    if value is None or value == "":
+        return ""
+    try:
+        num = float(str(value).replace(",", "."))
+    except ValueError:
+        return str(value)
+    decimals = int(settings.get("decimals", 2))
+    txt = f"{num:.{decimals}f}"
+    if settings.get("decimal_separator", ",") == ",":
+        txt = txt.replace(".", ",")
+    cur = settings.get("currency", "€")
+    if not cur:
+        return txt
+    if settings.get("currency_position", "after") == "before":
+        return f"{cur} {txt}"
+    return f"{txt} {cur}"
+
+
+# ---------------------------------------------------------------------- opening hours
+def day_intervals(settings: dict[str, Any], day: date) -> list[tuple[int, int]]:
+    """Opening intervals of a calendar day in minutes (close may exceed 1440)."""
+    iso = day.isoformat()
+    entries: list[dict[str, Any]] | None = None
+    for special in settings.get("special_days", []):
+        if special.get("date") == iso:
+            if special.get("closed"):
+                return []
+            entries = [{"open": special.get("open"), "close": special.get("close")}]
+            break
+    if entries is None:
+        entries = (settings.get("opening_hours") or {}).get(str(day.weekday()), [])
+    result = []
+    for entry in entries or []:
+        start, end = parse_hm(entry.get("open")), parse_hm(entry.get("close"))
+        if start is None or end is None:
+            continue
+        if end <= start:
+            end += 1440  # past midnight
+        result.append((start, end))
+    return result
+
+
+def is_open(settings: dict[str, Any], now: datetime, pre: int = 0, post: int = 0) -> bool:
+    """True when now lies within opening hours extended by pre/post minutes."""
+    for offset in (-1, 0, 1):
+        day = now.date() + timedelta(days=offset)
+        for start, end in day_intervals(settings, day):
+            if _at(day, start - pre, now.tzinfo) <= now < _at(day, end + post, now.tzinfo):
+                return True
+    return False
+
+
+def opening_text(settings: dict[str, Any], day: date) -> str:
+    """Human readable opening hours of a day ('11:00–14:30, 17:00–22:30')."""
+    parts = []
+    for start, end in day_intervals(settings, day):
+        parts.append(f"{start // 60:02d}:{start % 60:02d}–{(end % 1440) // 60:02d}:{end % 60:02d}")
+    return ", ".join(parts) if parts else "geschlossen"
+
+
+# ---------------------------------------------------------------------- calendar events
+def event_occurs_on(event: dict[str, Any], day: date) -> bool:
+    """Whether the event's date/weekday rule includes a calendar day."""
+    iso = day.isoformat()
+    if event.get("date_from") and iso < event["date_from"]:
+        return False
+    if event.get("date_to") and iso > event["date_to"]:
+        return False
+    weekdays = event.get("weekdays") or []
+    if weekdays and day.weekday() not in [int(w) for w in weekdays]:
+        return False
+    return True
+
+
+def event_active(event: dict[str, Any], now: datetime, group_id: str | None = None) -> bool:
+    """Check whether a calendar event is active at `now` (optionally for a group)."""
+    if not event.get("enabled", True):
+        return False
+    groups = event.get("groups") or []
+    if group_id is not None and groups and group_id not in groups:
+        return False
+    minutes = now.hour * 60 + now.minute
+    t_from, t_to = parse_hm(event.get("time_from")), parse_hm(event.get("time_to"))
+    day = now.date()
+    if t_from is None and t_to is None:
+        return event_occurs_on(event, day)
+    t_from = 0 if t_from is None else t_from
+    t_to = 1440 if t_to is None else t_to
+    if t_from < t_to:
+        return t_from <= minutes < t_to and event_occurs_on(event, day)
+    # window across midnight, e.g. 18:00-02:00
+    if minutes >= t_from:
+        return event_occurs_on(event, day)
+    if minutes < t_to:
+        return event_occurs_on(event, day - timedelta(days=1))
+    return False
+
+
+def active_events(data: dict[str, Any], now: datetime, group_id: str | None) -> list[dict[str, Any]]:
+    """All active events for a group."""
+    return [e for e in data.get("events", []) if event_active(e, now, group_id)]
+
+
+def event_occurrences(event: dict[str, Any], start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
+    """Expand an event into concrete (start, end) datetimes within a range."""
+    result: list[tuple[datetime, datetime]] = []
+    t_from, t_to = parse_hm(event.get("time_from")), parse_hm(event.get("time_to"))
+    day = (start - timedelta(days=1)).date()
+    last = end.date()
+    tz = start.tzinfo
+    count = 0
+    while day <= last and count < 500:
+        if event_occurs_on(event, day):
+            s_min = 0 if t_from is None else t_from
+            e_min = 1440 if t_to is None else t_to
+            if e_min <= s_min:
+                e_min += 1440
+            occ_start, occ_end = _at(day, s_min, tz), _at(day, e_min, tz)
+            if occ_end > start and occ_start < end:
+                result.append((occ_start, occ_end))
+                count += 1
+        day += timedelta(days=1)
+    return result
+
+
+# ---------------------------------------------------------------------- power
+def group_desired_power(data: dict[str, Any], group: dict[str, Any], now: datetime) -> bool | None:
+    """Desired power state of a group according to schedule (None = manual)."""
+    settings = data["settings"]
+    mode = group.get("power_mode", "opening_hours")
+    if mode == "manual":
+        return None
+    if mode == "always":
+        return True
+    if mode == "schedule":
+        desired = False
+        minutes = now.hour * 60 + now.minute
+        for entry in group.get("schedule", []):
+            on, off = parse_hm(entry.get("on")), parse_hm(entry.get("off"))
+            if on is None or off is None:
+                continue
+            days = [int(d) for d in entry.get("days") or range(7)]
+            if on < off:
+                if now.weekday() in days and on <= minutes < off:
+                    desired = True
+            else:  # across midnight
+                if (now.weekday() in days and minutes >= on) or (
+                    (now.weekday() - 1) % 7 in days and minutes < off
+                ):
+                    desired = True
+    else:
+        desired = is_open(
+            settings, now, int(settings.get("pre_run_min", 0)), int(settings.get("post_run_min", 0))
+        )
+    for event in active_events(data, now, group["id"]):
+        if event.get("power_on"):
+            desired = True
+    return desired
+
+
+# ---------------------------------------------------------------------- playlist
+def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str) -> dict[str, Any]:
+    """Data fields of an item as used by layout templates."""
+    settings = data["settings"]
+    cat = _by_id(data.get("categories", []), item.get("category"))
+    img = _by_id(data.get("media", []), item.get("image_id"))
+    image = ""
+    if img:
+        image = f"{media_url}/{img.get('optimized') or img.get('original')}"
+    return {
+        "id": item.get("id"),
+        "name": item.get("name", ""),
+        "description": item.get("description", ""),
+        "type": TYPE_LABELS.get(item.get("type", ""), item.get("type", "")),
+        "category": cat.get("name", "") if cat else "",
+        "price": format_price(item.get("price"), settings),
+        "price_raw": item.get("price"),
+        "price_label": item.get("price_label", ""),
+        "price2": format_price(item.get("price2"), settings),
+        "price2_label": item.get("price2_label", ""),
+        "allergens": item.get("allergens", ""),
+        "tags": item.get("tags", ""),
+        "badge": item.get("badge", ""),
+        "image": image,
+        "restaurant": settings.get("restaurant_name", ""),
+        "highlight_label": "",
+        "highlighted": False,
+    }
+
+
+def _aspect(width: float, height: float) -> float:
+    return (width or 1) / (height or 1)
+
+
+def layout_candidates(
+    data: dict[str, Any], item: dict[str, Any], width: int, height: int, purpose: str = "item"
+) -> list[str]:
+    """Layout ids that may be used for an item on a display of the given size."""
+    target = _aspect(width, height)
+    layouts = [
+        lay for lay in data.get("layouts", [])
+        if lay.get("enabled", True) and lay.get("purpose", "item") == purpose
+    ]
+    same_shape = [lay for lay in layouts if abs(_aspect(lay["width"], lay["height"]) - target) < 0.15]
+    pool = same_shape or layouts
+
+    def matches(lay: dict[str, Any]) -> bool:
+        rule = lay.get("applies_to") or {}
+        types, cats = rule.get("types") or [], rule.get("categories") or []
+        if types and item.get("type") not in types:
+            return False
+        if cats and item.get("category") not in cats:
+            return False
+        return True
+
+    matching = [lay for lay in pool if matches(lay)]
+    result: list[str] = []
+    for lay in matching or pool:
+        result.extend([lay["id"]] * max(1, int(lay.get("weight", 1) or 1)))
+    return result
+
+
+def resolve_presentation(
+    data: dict[str, Any], display: dict[str, Any], group: dict[str, Any] | None, events: list[dict[str, Any]]
+) -> tuple[str, str]:
+    """Return (presentation_id or special value, source description)."""
+    d_sel = display.get("select_override") or AUTO
+    if d_sel != AUTO:
+        return d_sel, "Manuell (Display)"
+    g_sel = (group or {}).get("select_override") or AUTO
+    if g_sel != AUTO:
+        return g_sel, "Manuell (Gruppe)"
+    overrides = [e for e in events if e.get("mode") == "override" and e.get("presentation_id")]
+    if overrides:
+        overrides.sort(key=lambda e: int(e.get("priority", 0) or 0), reverse=True)
+        return overrides[0]["presentation_id"], f"Kalender: {overrides[0].get('title', '')}"
+    if display.get("presentation_id"):
+        return display["presentation_id"], "Display-Standard"
+    if group and group.get("presentation_id"):
+        return group["presentation_id"], "Gruppen-Standard"
+    return data["settings"].get("default_presentation_id", ""), "Globaler Standard"
+
+
+def _media_slide(media: dict[str, Any], media_url: str, base: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "kind": "media",
+        "url": f"{media_url}/{media.get('optimized') or media.get('original')}",
+        "fit": base.get("fit") or media.get("fit") or "contain",
+        "background": base.get("background") or "#000000",
+        "duration": base.get("duration"),
+        "transition": base.get("transition") or "",
+        "title": media.get("name", ""),
+    }
+
+
+def build_playlist(
+    data: dict[str, Any],
+    display: dict[str, Any],
+    now: datetime,
+    media_url: str,
+    rng: random.Random | None = None,
+    power_on: bool | None = True,
+) -> dict[str, Any]:
+    """Resolve the complete playlist for a display."""
+    rng = rng or random.Random()
+    settings = data["settings"]
+    group = _by_id(data.get("groups", []), display.get("group_id"))
+    group_id = group["id"] if group else None
+    events = active_events(data, now, group_id)
+    pres_id, source = resolve_presentation(data, display, group, events)
+    width, height = int(display.get("width") or 3840), int(display.get("height") or 2160)
+
+    result: dict[str, Any] = {
+        "display": {
+            "id": display.get("id"), "name": display.get("name"), "width": width, "height": height,
+            "rotation": int(display.get("rotation") or 0),
+        },
+        "presentation": {"id": pres_id, "name": "", "source": source},
+        "events": [{"id": e.get("id"), "title": e.get("title"), "mode": e.get("mode")} for e in events],
+        "slides": [],
+        "layouts": {},
+        "blank": False,
+        "camera": None,
+    }
+
+    if pres_id == BLANK or (power_on is False and settings.get("blank_when_off", True)):
+        result["blank"] = True
+        result["presentation"]["name"] = "Schwarz"
+        return result
+
+    if pres_id.startswith(CAMERA_PREFIX):
+        entities = pres_id[len(CAMERA_PREFIX):].split(",")
+        result["camera"] = {"entities": entities}
+        result["presentation"]["name"] = "Kamera"
+        return result
+
+    pres = _by_id(data.get("presentations", []), pres_id)
+    if pres is None and data.get("presentations"):
+        pres = data["presentations"][0]
+        result["presentation"]["source"] += " (Fallback)"
+    if pres is None:
+        return result
+    result["presentation"]["id"] = pres["id"]
+    result["presentation"]["name"] = pres.get("name", "")
+
+    default_duration = pres.get("default_duration") or settings.get("default_duration", 10)
+    default_transition = pres.get("default_transition") or settings.get("default_transition", "fade")
+    items_by_id = {i["id"]: i for i in data.get("items", [])}
+
+    highlight: dict[str, dict[str, Any]] = {}
+    for ev in events:
+        if ev.get("mode") == "highlight":
+            for item_id in ev.get("item_ids") or []:
+                highlight.setdefault(item_id, ev)
+
+    def item_slide(item: dict[str, Any], base: dict[str, Any], force_layout: str = "") -> dict[str, Any]:
+        fields = item_fields(item, data, media_url)
+        hl = highlight.get(item["id"])
+        layouts: list[str]
+        if force_layout:
+            layouts = [force_layout]
+        elif hl and hl.get("layout_id"):
+            layouts = [hl["layout_id"]]
+        elif base.get("layout_id"):
+            layouts = [base["layout_id"]]
+        else:
+            layouts = []
+            if hl:
+                layouts = layout_candidates(data, item, width, height, "highlight")
+            if not layouts:
+                layouts = layout_candidates(data, item, width, height, "item")
+        if hl:
+            fields["highlighted"] = True
+            fields["highlight_label"] = hl.get("label") or hl.get("title", "")
+        return {
+            "kind": "item",
+            "item_id": item["id"],
+            "data": fields,
+            "layouts": layouts,
+            "duration": base.get("duration"),
+            "transition": base.get("transition") or "",
+        }
+
+    base_slides: list[dict[str, Any]] = []
+    for slide in pres.get("slides", []):
+        if slide.get("enabled") is False:
+            continue
+        kind = slide.get("kind", "item")
+        if kind == "item":
+            item = items_by_id.get(slide.get("item_id"))
+            if item and item.get("active", True):
+                base_slides.append(item_slide(item, slide))
+        elif kind == "category":
+            members = [
+                i for i in data.get("items", [])
+                if i.get("active", True)
+                and (i.get("category") == slide.get("category") or (
+                    not slide.get("category") and slide.get("item_type") in (None, "", i.get("type"))
+                ))
+            ]
+            members.sort(key=lambda i: (i.get("sort", 0) or 0, i.get("name", "")))
+            base_slides.extend(item_slide(i, slide) for i in members)
+        elif kind == "media":
+            media = _by_id(data.get("media", []), slide.get("media_id"))
+            if media:
+                base_slides.append(_media_slide(media, media_url, slide))
+        elif kind == "camera":
+            entities = [e for e in slide.get("camera_entities") or [] if e]
+            if entities:
+                base_slides.append({
+                    "kind": "camera", "entities": entities, "duration": slide.get("duration"),
+                    "transition": slide.get("transition") or "",
+                })
+        elif kind == "layout":
+            # static layout without item (e.g. "Happy hour" poster built in the editor)
+            base_slides.append({
+                "kind": "item", "item_id": "", "layouts": [slide.get("layout_id")],
+                "data": {"restaurant": settings.get("restaurant_name", ""), "name": "", "description": "",
+                         "price": "", "image": "", "highlighted": False, "highlight_label": ""},
+                "duration": slide.get("duration"), "transition": slide.get("transition") or "",
+            })
+
+    if pres.get("shuffle"):
+        rng.shuffle(base_slides)
+
+    # insertion rules from calendar: posters and highlighted items
+    rules: list[tuple[int, list[dict[str, Any]]]] = []
+    for ev in events:
+        every = int(ev.get("every_n") or 0)
+        if ev.get("mode") == "poster":
+            media_ids = ev.get("media_ids") or ([ev["media_id"]] if ev.get("media_id") else [])
+            posters = []
+            for mid in media_ids:
+                media = _by_id(data.get("media", []), mid)
+                if media:
+                    posters.append(_media_slide(media, media_url, {
+                        "duration": ev.get("duration"), "fit": ev.get("fit"), "transition": ev.get("transition"),
+                    }))
+            if posters:
+                rules.append((every, posters))
+        elif ev.get("mode") == "highlight" and every > 0:
+            hl_slides = []
+            for item_id in ev.get("item_ids") or []:
+                item = items_by_id.get(item_id)
+                if item and item.get("active", True):
+                    hl_slides.append(item_slide(item, {"duration": ev.get("duration")}))
+            if hl_slides:
+                rules.append((every, hl_slides))
+
+    slides: list[dict[str, Any]] = []
+    cursors = [0] * len(rules)
+    if not base_slides:
+        for _, extra in rules:
+            slides.extend(extra)
+    else:
+        for index, slide in enumerate(base_slides):
+            slides.append(slide)
+            for r_index, (every, extra) in enumerate(rules):
+                if every > 0 and (index + 1) % every == 0:
+                    slides.append(extra[cursors[r_index] % len(extra)])
+                    cursors[r_index] += 1
+        for every, extra in rules:
+            if every <= 0:  # once per loop at the end
+                slides.extend(extra)
+
+    for slide in slides:
+        slide["duration"] = float(slide.get("duration") or default_duration)
+        slide["transition"] = slide.get("transition") or default_transition
+        for lay_id in slide.get("layouts", []):
+            lay = _by_id(data.get("layouts", []), lay_id)
+            if lay:
+                result["layouts"][lay_id] = lay
+        slide["layouts"] = [lid for lid in slide.get("layouts", []) if lid in result["layouts"]]
+
+    # media referenced as layer image / background
+    media_map = {}
+    for lay in result["layouts"].values():
+        refs = [lay.get("background_media_id")] + [l.get("media_id") for l in lay.get("layers", [])]
+        for mid in refs:
+            media = _by_id(data.get("media", []), mid)
+            if media:
+                media_map[mid] = f"{media_url}/{media.get('optimized') or media.get('original')}"
+    result["media"] = media_map
+    result["slides"] = slides
+    return result
+
+
+def playlist_signature(data: dict[str, Any], display: dict[str, Any], now: datetime, extra: str = "") -> str:
+    """Cheap signature that changes whenever the resolved playlist would change."""
+    group = _by_id(data.get("groups", []), display.get("group_id"))
+    events = active_events(data, now, group["id"] if group else None)
+    pres_id, _ = resolve_presentation(data, display, group, events)
+    raw = json.dumps([data.get("version"), pres_id, sorted(e.get("id", "") for e in events), extra])
+    return hashlib.sha1(raw.encode()).hexdigest()[:12]

@@ -1,0 +1,1253 @@
+// Restaurant Signage – admin panel (Home Assistant custom panel).
+import {
+  h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE,
+} from "./ui.js";
+import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip } from "./render.js";
+import { layoutEditor } from "./layout-editor.js";
+import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
+
+const API = "/api/restaurant_signage";
+const MEDIA_URL = "/restaurant_signage_media";
+const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const WEEKDAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schieben ←"], ["slideup", "Schieben ↑"], ["zoom", "Zoom"], ["kenburns", "Ken Burns (langsamer Zoom)"], ["cut", "Harter Schnitt"]];
+const MODES = [["poster", "Plakat einblenden"], ["highlight", "Produkte hervorheben"], ["override", "Präsentation ersetzen"]];
+const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
+const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
+const TABS = [
+  ["overview", "Übersicht"], ["items", "Speisen & Getränke"], ["media", "Medien"], ["layouts", "Layouts"],
+  ["presentations", "Präsentationen"], ["calendar", "Kalender"], ["hours", "Öffnungszeiten"],
+  ["displays", "Fernseher"], ["settings", "Einstellungen"],
+];
+
+class SignagePanel extends HTMLElement {
+  constructor() {
+    super();
+    this.root = this.attachShadow({ mode: "open" });
+    this.tab = localStorage.getItem("signage_tab") || "overview";
+    this.data = null;
+    this.status = null;
+    this.editor = null;
+    this.calMonth = new Date();
+    this.itemFilter = { q: "", type: "", category: "" };
+    this.mediaFilter = "";
+    this.presId = null;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._started) {
+      this._started = true;
+      this.init();
+    }
+  }
+  set narrow(v) { this._narrow = v; }
+  set panel(v) { this._panel = v; }
+
+  // ------------------------------------------------------------------ infrastructure
+  async api(method, path, body, isForm = false) {
+    const init = { method };
+    if (body !== undefined) {
+      init.body = isForm ? body : JSON.stringify(body);
+      if (!isForm) init.headers = { "Content-Type": "application/json" };
+    }
+    const r = await this._hass.fetchWithAuth(API + path, init);
+    if (!r.ok) {
+      let msg = r.status + " " + r.statusText;
+      try { const j = await r.json(); msg = j.message || msg; } catch (e) { /* ignore */ }
+      throw new Error(msg);
+    }
+    const ct = r.headers.get("content-type") || "";
+    return ct.includes("json") ? r.json() : r.blob();
+  }
+
+  toast(msg, err) { toast(this.root, msg, err); }
+
+  download(blob, name) {
+    const a = h("a", { href: URL.createObjectURL(blob), download: name });
+    this.root.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+
+  mediaUrl(m) { return m ? `${MEDIA_URL}/${m.optimized || m.original}` : ""; }
+  mediaById(id) { return this.data.media.find((m) => m.id === id); }
+  mediaMap() {
+    const map = {};
+    for (const m of this.data.media) map[m.id] = this.mediaUrl(m);
+    return map;
+  }
+  fontList() {
+    return this.data.fonts.map((f) => ({ family: f.family, url: `${MEDIA_URL}/fonts/${f.file}`, weight: f.weight, style: f.style }));
+  }
+  catName(id) { return (this.data.categories.find((c) => c.id === id) || {}).name || ""; }
+
+  formatPrice(v) {
+    const s = this.data.settings;
+    if (v === null || v === undefined || v === "") return "";
+    const n = Number(String(v).replace(",", "."));
+    if (isNaN(n)) return String(v);
+    let t = n.toFixed(Number(s.decimals ?? 2));
+    if ((s.decimal_separator || ",") === ",") t = t.replace(".", ",");
+    if (!s.currency) return t;
+    return s.currency_position === "before" ? `${s.currency} ${t}` : `${t} ${s.currency}`;
+  }
+
+  itemFields(item) {
+    const img = this.mediaById(item.image_id);
+    return {
+      id: item.id, name: item.name || "", description: item.description || "",
+      type: { food: "Speisen", drink: "Getränke" }[item.type] || item.type || "",
+      category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
+      price_label: item.price_label || "", price2: this.formatPrice(item.price2), price2_label: item.price2_label || "",
+      allergens: item.allergens || "", tags: item.tags || "", badge: item.badge || "",
+      image: img ? this.mediaUrl(img) : "", restaurant: this.data.settings.restaurant_name || "",
+      highlighted: false, highlight_label: "",
+    };
+  }
+
+  async save(coll, obj) {
+    try {
+      const res = await this.api("POST", `/c/${coll}`, obj);
+      await this.refresh(false);
+      this.toast("Gespeichert");
+      return res;
+    } catch (e) { this.toast("Fehler: " + e.message, true); throw e; }
+  }
+
+  async remove(coll, id, label) {
+    if (!(await confirmBox(this.root, `„${label}“ wirklich löschen?`))) return false;
+    await this.api("DELETE", `/c/${coll}/${id}`);
+    await this.refresh();
+    this.toast("Gelöscht");
+    return true;
+  }
+
+  async action(body) {
+    try {
+      const res = await this.api("POST", "/action", body);
+      this.status = res.status;
+      this.render();
+      return res;
+    } catch (e) { this.toast(e.message, true); }
+  }
+
+  async upload(files, kind = "image", extra = {}) {
+    const out = [];
+    for (const f of files) {
+      const fd = new FormData();
+      fd.append("kind", kind);
+      for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+      fd.append("file", f, f.name);
+      try {
+        out.push(await this.api("POST", "/upload", fd, true));
+      } catch (e) { this.toast(`${f.name}: ${e.message}`, true); }
+    }
+    await this.refresh(false);
+    if (out.length) this.toast(`${out.length} Datei(en) hochgeladen`);
+    return out;
+  }
+
+  async refresh(rerender = true) {
+    const res = await this.api("GET", "/data");
+    this.data = res.data;
+    this.status = res.status;
+    this.version = res.version;
+    if (rerender && !this.editor) this.render();
+  }
+
+  async init() {
+    const style = h("style", null, STYLE);
+    this.main = h("main");
+    this.nav = h("nav");
+    this.root.append(style, h("div", { class: "app" },
+      h("header", null,
+        h("button", { class: "menu", onclick: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) }, "☰"),
+        h("h1", null, "Restaurant Signage")),
+      this.nav, this.main));
+    try {
+      await this.refresh();
+      await loadFonts(this.fontList());
+    } catch (e) {
+      this.main.textContent = "Fehler beim Laden: " + e.message;
+    }
+    this._poll = setInterval(async () => {
+      if (this.tab !== "overview" || this.editor || this.root.querySelector(".modal-back")) return;
+      try { this.status = await this.api("GET", "/status"); this.render(); } catch (e) { /* ignore */ }
+    }, 10000);
+  }
+
+  disconnectedCallback() { clearInterval(this._poll); }
+
+  setTab(t) {
+    if (this.editor && !confirm("Editor verlassen? Ungespeicherte Änderungen gehen verloren.")) return;
+    this.closeEditor();
+    this.tab = t;
+    localStorage.setItem("signage_tab", t);
+    this.render();
+    this.main.scrollTop = 0;
+  }
+
+  closeEditor() {
+    if (this.editor && this.editor.cleanup) this.editor.cleanup();
+    this.editor = null;
+  }
+
+  render() {
+    if (!this.data) return;
+    this.nav.innerHTML = "";
+    for (const [k, l] of TABS) this.nav.appendChild(h("button", { class: this.tab === k ? "on" : "", onclick: () => this.setTab(k) }, l));
+    if (this.editor) return;
+    const scroll = this.main.scrollTop;
+    this.main.innerHTML = "";
+    const fn = this["tab_" + this.tab] || this.tab_overview;
+    try {
+      this.main.appendChild(fn.call(this));
+    } catch (e) {
+      console.error(e);
+      this.main.appendChild(h("pre", null, String(e.stack || e)));
+    }
+    this.main.scrollTop = scroll;
+  }
+
+  entityOptions(domains) {
+    const ids = Object.keys(this._hass.states || {}).filter((e) => domains.includes(e.split(".")[0])).sort();
+    const id = "dl-" + domains.join("-");
+    let dl = this.root.getElementById(id);
+    if (!dl) {
+      dl = h("datalist", { id });
+      this.root.appendChild(dl);
+    }
+    dl.innerHTML = "";
+    for (const e of ids) dl.appendChild(h("option", { value: e }, this._hass.states[e].attributes.friendly_name || e));
+    return id;
+  }
+
+  presentationOptions(withEmpty = "– Standard –") {
+    const opts = this.data.presentations.map((p) => [p.id, p.name]);
+    return withEmpty ? [["", withEmpty], ...opts] : opts;
+  }
+
+  selectOptions() {
+    return [["auto", "Automatisch (Zeitplan)"], ...this.data.presentations.map((p) => [p.id, p.name]),
+      ...(this.data.settings.cameras || []).map((c) => ["camera:" + c.entity_id, "Kamera: " + (c.name || c.entity_id)]),
+      ["blank", "Schwarz"]];
+  }
+
+  // ================================================================== OVERVIEW
+  tab_overview() {
+    const st = this.status || { displays: [], groups: [] };
+    const msg = { text: (st.message && st.message.text) || "", duration: 600 };
+    const wrap = h("div");
+    wrap.append(
+      h("div", { class: "card" },
+        h("div", { class: "row" },
+          h("h2", { class: "grow", style: { margin: 0 } }, st.open ? "🟢 Geöffnet" : "🔴 Geschlossen",
+            h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || ""))),
+          btn("Player neu laden", () => this.action({ action: "reload" })),
+          btn("Alle ein", () => this.action({ action: "all_power", on: true })),
+          btn("Alle aus", () => this.action({ action: "all_power", on: false })),
+          btn("Zeitplan anwenden", () => this.action({ action: "apply_schedule" }))),
+        h("div", { class: "row", style: { marginTop: "12px" } },
+          h("span", { class: "muted" }, "Laufschrift:"),
+          h("span", { class: "grow" }, text(msg, "text", { placeholder: "z. B. Heute Live-Musik ab 20 Uhr!" })),
+          num(msg, "duration", { width: "90px" }), h("span", { class: "muted" }, "s"),
+          btn("Anzeigen", () => this.action({ action: "message", text: msg.text, duration: msg.duration || null }), "primary"),
+          btn("Entfernen", () => this.action({ action: "message", text: "" })))),
+    );
+    for (const g of this.data.groups) {
+      const gs = st.groups.find((x) => x.id === g.id) || {};
+      const gsel = { v: g.select_override || "auto" };
+      const card = h("div", { class: "card" },
+        h("div", { class: "row" },
+          h("h2", { class: "grow", style: { margin: 0 } }, g.name),
+          h("span", { class: "muted" }, gs.desired === null || gs.desired === undefined ? "manuell" : `Zeitplan: ${gs.desired ? "an" : "aus"}`),
+          h("span", { class: "muted" }, "Präsentation:"),
+          sel(gsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "groups", id: g.id, value: v }) }),
+          h("button", { class: "btn " + (gs.power ? "primary" : ""), onclick: () => this.action({ action: "group_power", group_id: g.id, on: !gs.power }) },
+            gs.power ? "⏻ Ein" : "⏻ Aus")),
+        h("div", { class: "grid", style: { marginTop: "12px" } },
+          this.data.displays.filter((d) => d.group_id === g.id).map((d) => this.displayCard(d, st))));
+      wrap.appendChild(card);
+    }
+    const loose = this.data.displays.filter((d) => !this.data.groups.some((g) => g.id === d.group_id));
+    if (loose.length) wrap.appendChild(h("div", { class: "card" }, h("h2", null, "Ohne Gruppe"), h("div", { class: "grid" }, loose.map((d) => this.displayCard(d, st)))));
+    if (!this.data.displays.length) wrap.appendChild(h("div", { class: "card" }, "Noch keine Fernseher angelegt – siehe Reiter „Fernseher“."));
+    return wrap;
+  }
+
+  displayCard(d, st) {
+    const ds = st.displays.find((x) => x.id === d.id) || {};
+    const dsel = { v: d.select_override || "auto" };
+    return h("div", { class: "card", style: { margin: 0, background: "var(--bg)" } },
+      h("div", { class: "row" }, h("span", { class: "dot " + (ds.online ? "on" : "off"), title: ds.online ? "online" : "offline" }),
+        h("b", { class: "grow" }, d.name), h("span", { class: "pill" }, `${d.width}×${d.height}${d.rotation ? " ⟳" + d.rotation + "°" : ""}`)),
+      h("div", { style: { margin: "8px 0", fontSize: "13px" } },
+        ds.blank ? "⬛ Schwarz" : `▶ ${(ds.presentation && ds.presentation.name) || "–"} `,
+        h("span", { class: "muted" }, ds.presentation ? `(${ds.presentation.source}) · ${ds.slides} Folien` : ""),
+        (ds.events || []).length ? h("div", null, ds.events.map((e) => h("span", { class: "pill acc" }, e.title))) : null),
+      sel(dsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "displays", id: d.id, value: v }) }),
+      h("div", { class: "row", style: { marginTop: "8px" } },
+        btn("Vorschau", () => this.previewDisplay(d), "small"),
+        btn("Öffnen", () => window.open(`/signage/${d.token}?debug=1&preview=1`, "_blank"), "small"),
+        iconBtn(I.copy, "URL kopieren", () => this.copy(ds.url || ""))),
+      ds.last_seen ? h("small", { class: "muted" }, "Zuletzt gesehen: " + new Date(ds.last_seen * 1000).toLocaleString()) : h("small", { class: "muted" }, "Noch nie verbunden"));
+  }
+
+  copy(t) {
+    navigator.clipboard?.writeText(t).then(() => this.toast("Kopiert: " + t), () => prompt("URL:", t));
+  }
+
+  previewDisplay(d) {
+    const portrait = d.height > d.width !== (d.rotation % 180 !== 0);
+    const w = portrait ? 400 : 960;
+    const frame = h("iframe", { src: `/signage/${d.token}?preview=1&debug=1`, style: { width: w + "px", aspectRatio: portrait ? "9/16" : "16/9", border: 0, background: "#000", maxWidth: "100%" } });
+    modal(this.root, "Vorschau: " + d.name, h("div", { style: { textAlign: "center" } }, frame), [], { wide: !portrait });
+  }
+
+  // ================================================================== ITEMS
+  tab_items() {
+    const f = this.itemFilter;
+    const listBox = h("div");
+    const renderList = () => {
+      listBox.innerHTML = "";
+      const q = f.q.toLowerCase();
+      const items = this.data.items
+        .filter((i) => (!f.type || i.type === f.type) && (!f.category || i.category === f.category))
+        .filter((i) => !q || `${i.name} ${i.description}`.toLowerCase().includes(q))
+        .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name));
+      listBox.appendChild(h("table", null,
+        h("tr", null, ["", "Name", "Kategorie", "Preis", "Aktiv", ""].map((t) => h("th", null, t))),
+        items.map((i) => {
+          const m = this.mediaById(i.image_id);
+          return h("tr", { class: i.active === false ? "inactive" : "" },
+            h("td", null, m ? h("img", { class: "thumb", src: this.mediaUrl(m), loading: "lazy" }) : h("div", { class: "thumb" })),
+            h("td", null, h("b", null, i.name), h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))),
+            h("td", null, this.catName(i.category), h("div", { class: "muted", style: { fontSize: "12px" } }, i.type === "drink" ? "Getränk" : "Speise")),
+            h("td", null, this.formatPrice(i.price), i.price_label ? ` (${i.price_label})` : "",
+              i.price2 ? h("div", { class: "muted" }, this.formatPrice(i.price2), i.price2_label ? ` (${i.price2_label})` : "") : null),
+            h("td", null, h("input", { type: "checkbox", checked: i.active !== false, onchange: (e) => this.save("items", { id: i.id, active: e.target.checked }) })),
+            h("td", { style: { whiteSpace: "nowrap" } },
+              iconBtn(I.edit, "Bearbeiten", () => this.editItem(i)),
+              iconBtn(I.copy, "Duplizieren", () => this.editItem({ ...clone(i), id: undefined, name: i.name + " (Kopie)" })),
+              iconBtn(I.download, "Plakat als PNG", () => this.exportItemPng(i)),
+              iconBtn(I.del, "Löschen", () => this.remove("items", i.id, i.name), "danger")));
+        })));
+      if (!items.length) listBox.appendChild(h("p", { class: "muted" }, "Keine Einträge."));
+    };
+    const cats = [["", "Alle Kategorien"], ...this.data.categories.map((c) => [c.id, c.name])];
+    const wrap = h("div",
+      null,
+      h("div", { class: "card" },
+        h("div", { class: "row" },
+          h("h2", { class: "grow", style: { margin: 0 } }, "Speisen & Getränke"),
+          btn("CSV exportieren", () => this.exportCsv()),
+          btn("CSV importieren", () => this.importCsv()),
+          btn("+ Neu", () => this.editItem({ type: "food", active: true, category: f.category || "" }), "primary")),
+        h("div", { class: "row", style: { margin: "12px 0" } },
+          h("span", { class: "grow" }, text(f, "q", { placeholder: "Suchen…", onChange: renderList })),
+          sel(f, "type", [["", "Alle Typen"], ["food", "Speisen"], ["drink", "Getränke"]], { onChange: renderList }),
+          sel(f, "category", cats, { onChange: renderList })),
+        listBox),
+      this.categoriesCard());
+    renderList();
+    return wrap;
+  }
+
+  catSort(id) { const c = this.data.categories.find((x) => x.id === id); return c ? (c.sort || 0) : 9999; }
+
+  categoriesCard() {
+    const cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+    return h("div", { class: "card" },
+      h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Kategorien"),
+        btn("+ Kategorie", () => this.editCategory({ type: "food", sort: (cats.length + 1) * 10 }))),
+      h("table", { style: { marginTop: "8px" } },
+        h("tr", null, ["Name", "Typ", "Sortierung", "Produkte", ""].map((t) => h("th", null, t))),
+        cats.map((c) => h("tr", null, h("td", null, c.name), h("td", null, c.type === "drink" ? "Getränke" : "Speisen"),
+          h("td", null, c.sort || 0), h("td", null, this.data.items.filter((i) => i.category === c.id).length),
+          h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editCategory(clone(c))),
+            iconBtn(I.del, "Löschen", () => this.remove("categories", c.id, c.name), "danger"))))));
+  }
+
+  editCategory(c) {
+    modal(this.root, c.id ? "Kategorie bearbeiten" : "Neue Kategorie", h("div", { class: "grid2" },
+      field("Name", text(c, "name")), field("Typ", sel(c, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
+      field("Sortierung", num(c, "sort"))), [
+      ["Abbrechen", (close) => close()],
+      ["Speichern", async (close) => { await this.save("categories", c); close(); this.render(); }, "primary"],
+    ]);
+  }
+
+  editItem(item) {
+    const it = clone(item);
+    const imgBox = h("div");
+    const renderImg = () => {
+      imgBox.innerHTML = "";
+      const m = this.mediaById(it.image_id);
+      imgBox.append(
+        m ? h("img", { src: this.mediaUrl(m) + "?t=" + (m.optimized || ""), style: { maxWidth: "100%", maxHeight: "220px", borderRadius: "6px", display: "block" } })
+          : h("div", { class: "drop" }, "Kein Foto"),
+        h("div", { class: "row", style: { marginTop: "8px" } },
+          btn("Foto wählen / hochladen", async () => {
+            const sel_ = await this.pickMedia("image");
+            if (sel_) { it.image_id = sel_.id; renderImg(); }
+          }, "small"),
+          m ? btn("Zuschneiden / bearbeiten", async () => {
+            const res = await openPhotoEditor(this, m);
+            if (res) { await this.refresh(false); renderImg(); }
+          }, "small") : null,
+          m ? btn("Entfernen", () => { it.image_id = ""; renderImg(); }, "small danger") : null),
+        m ? h("small", { class: "muted" }, `${m.width}×${m.height} · ${fmtBytes(m.bytes)} (Original ${fmtBytes(m.orig_bytes)})`) : null);
+    };
+    renderImg();
+    const catOpts = [["", "– keine –"], ...this.data.categories.map((c) => [c.id, `${c.name} (${c.type === "drink" ? "Getränke" : "Speisen"})`])];
+    const content = h("div", { class: "grid2" },
+      h("div", null,
+        field("Name", text(it, "name")),
+        field("Beschreibung", text(it, "description", { multiline: true, rows: 3 })),
+        h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
+          field("Typ", sel(it, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
+          field("Kategorie", sel(it, "category", catOpts)),
+          field("Preis", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })),
+          field("Preis 2", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })),
+          field("Allergene", text(it, "allergens", { placeholder: "A, C, G" })), field("Tags", text(it, "tags", { placeholder: "vegan, scharf" })),
+          field("Badge", text(it, "badge", { placeholder: "NEU" })), field("Sortierung", num(it, "sort"))),
+        check(it, "active", "Aktiv (wird angezeigt)", { invert: false })),
+      h("div", null, h("div", { class: "field" }, h("span", { class: "lbl" }, "Foto")), imgBox));
+    if (it.active === undefined) it.active = true;
+    modal(this.root, it.id ? "Produkt bearbeiten" : "Neues Produkt", content, [
+      ["Abbrechen", (close) => close()],
+      ["Speichern", async (close) => {
+        if (!it.name) { this.toast("Name fehlt", true); return; }
+        await this.save("items", it); close(); this.render();
+      }, "primary"],
+    ], { wide: true });
+  }
+
+  async exportItemPng(item) {
+    const layouts = this.data.layouts.filter((l) => l.purpose !== "static");
+    if (!layouts.length) { this.toast("Kein Layout vorhanden", true); return; }
+    const st = { layout: layouts[0].id };
+    modal(this.root, "Plakat als PNG", field("Layout", sel(st, "layout", layouts.map((l) => [l.id, `${l.name} (${l.width}×${l.height})`]))), [
+      ["Abbrechen", (c) => c()],
+      ["Exportieren", async (c) => {
+        const lay = this.data.layouts.find((l) => l.id === st.layout);
+        const cv = await renderToCanvas(lay, this.itemFields(item), this.mediaMap(), 1);
+        cv.toBlob((b) => this.download(b, `${item.name}.png`), "image/png");
+        c();
+      }, "primary"],
+    ]);
+  }
+
+  exportCsv() {
+    const cols = ["id", "name", "description", "type", "category", "price", "price_label", "price2", "price2_label", "allergens", "tags", "badge", "active", "sort"];
+    const esc = (v) => { const s = v === null || v === undefined ? "" : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const lines = [cols.join(";")];
+    for (const i of this.data.items) lines.push(cols.map((c) => esc(c === "category" ? this.catName(i.category) : i[c])).join(";"));
+    this.download(new Blob(["﻿" + lines.join("\n")], { type: "text/csv" }), "speisekarte.csv");
+  }
+
+  importCsv() {
+    const input = h("input", { type: "file", accept: ".csv,text/csv" });
+    input.onchange = async () => {
+      const txt = await input.files[0].text();
+      const rows = parseCsv(txt.replace(/^﻿/, ""));
+      if (rows.length < 2) { this.toast("Leere Datei", true); return; }
+      const head = rows[0].map((x) => x.trim().toLowerCase());
+      const catByName = Object.fromEntries(this.data.categories.map((c) => [c.name.toLowerCase(), c.id]));
+      const newCats = [];
+      const items = [];
+      for (const r of rows.slice(1)) {
+        if (!r.some((x) => x.trim())) continue;
+        const o = {};
+        head.forEach((k, i) => (o[k] = r[i] !== undefined ? r[i].trim() : ""));
+        const it = { ...o };
+        if (!it.id) delete it.id;
+        for (const k of ["price", "price2", "sort"]) it[k] = o[k] === "" || o[k] === undefined ? null : Number(String(o[k]).replace(",", "."));
+        it.active = !["0", "false", "nein", "no"].includes(String(o.active || "").toLowerCase());
+        it.type = ["drink", "getränk", "getränke"].includes(String(o.type || "").toLowerCase()) ? "drink" : "food";
+        const cn = String(o.category || "").trim();
+        if (cn) {
+          let cid = catByName[cn.toLowerCase()];
+          if (!cid) {
+            cid = "cat_" + Math.random().toString(36).slice(2, 8);
+            catByName[cn.toLowerCase()] = cid;
+            newCats.push({ id: cid, name: cn, type: it.type, sort: 100 + newCats.length * 10 });
+          }
+          it.category = cid;
+        }
+        items.push(it);
+      }
+      if (!(await confirmBox(this.root, `${items.length} Produkte importieren/aktualisieren (${newCats.length} neue Kategorien)? Bestehende Produkte mit gleicher ID werden aktualisiert.`))) return;
+      if (newCats.length) await this.api("POST", "/c/categories", newCats);
+      await this.api("POST", "/c/items", items);
+      await this.refresh();
+      this.toast("Import abgeschlossen");
+    };
+    input.click();
+  }
+
+  // ================================================================== MEDIA
+  pickMedia(kind) {
+    return new Promise((resolve) => {
+      let dlg;
+      const grid = h("div", { class: "media-grid" });
+      const st = { kind: kind || "" };
+      const fill = () => {
+        grid.innerHTML = "";
+        const list = this.data.media.filter((m) => !st.kind || (m.kind || "image") === st.kind).slice().reverse();
+        for (const m of list) {
+          grid.appendChild(h("div", { class: "media-card", style: { cursor: "pointer" }, onclick: () => { dlg.close(); resolve(m); } },
+            h("img", { src: this.mediaUrl(m), loading: "lazy" }), h("div", { class: "info" }, m.name)));
+        }
+        if (!list.length) grid.appendChild(h("p", { class: "muted" }, "Noch keine Bilder dieser Art."));
+      };
+      const drop = this.dropZone(async (files) => {
+        const res = await this.upload(files, st.kind || "image");
+        if (res.length === 1) { dlg.close(); resolve(this.mediaById(res[0].id) || res[0]); return; }
+        fill();
+      }, true);
+      dlg = modal(this.root, "Bild auswählen", h("div", null,
+        h("div", { class: "row", style: { marginBottom: "12px" } }, h("span", { class: "muted" }, "Art:"),
+          sel(st, "kind", [["", "Alle"], ...MEDIA_KINDS], { onChange: fill })),
+        drop, h("div", { style: { height: "12px" } }), grid), [["Abbrechen", (c) => { c(); resolve(null); }]], { wide: true });
+      fill();
+    });
+  }
+
+  dropZone(onFiles, multiple = true, accept = "image/*") {
+    const input = h("input", { type: "file", accept, multiple, style: { display: "none" }, onchange: () => { onFiles([...input.files]); input.value = ""; } });
+    const z = h("div", { class: "drop", onclick: () => input.click() }, "Dateien hierher ziehen oder klicken zum Hochladen (JPG, PNG, WebP … werden automatisch optimiert)", input);
+    z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("over"); });
+    z.addEventListener("dragleave", () => z.classList.remove("over"));
+    z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("over"); onFiles([...e.dataTransfer.files]); });
+    return z;
+  }
+
+  tab_media() {
+    const st = { kind: this.mediaFilter, upKind: this.mediaFilter || "image" };
+    const grid = h("div", { class: "media-grid" });
+    const list = this.data.media.filter((m) => !st.kind || (m.kind || "image") === st.kind).slice().reverse();
+    let totalOrig = 0, totalOpt = 0;
+    for (const m of list) {
+      totalOrig += m.orig_bytes || 0; totalOpt += m.bytes || 0;
+      const used = this.mediaUsage(m.id);
+      const saving = m.orig_bytes ? Math.round((1 - m.bytes / m.orig_bytes) * 100) : 0;
+      grid.appendChild(h("div", { class: "media-card" },
+        h("img", { src: this.mediaUrl(m), loading: "lazy", title: m.filename || "" }),
+        h("div", { class: "info" },
+          h("b", null, m.name), h("br"),
+          h("span", { class: "muted" }, `${m.width}×${m.height} · ${fmtBytes(m.bytes)}`, saving > 0 ? ` (−${saving}%)` : ""), h("br"),
+          h("span", { class: "pill" }, (MEDIA_KINDS.find(([k]) => k === (m.kind || "image")) || [0, m.kind])[1]),
+          used ? h("span", { class: "pill acc", title: used }, "verwendet") : null,
+          h("div", { class: "row", style: { gap: "0", marginTop: "4px" } },
+            iconBtn(I.edit, "Zuschneiden / bearbeiten", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }),
+            iconBtn("M3 17.25V21h18v-2H5.5l-2.5-1.75M14 3l7 7-9 9H5v-7l9-9z", "Umbenennen / Art", () => this.editMediaMeta(m)),
+            h("a", { href: `${ORIGINAL_URL}/${m.original}`, download: m.filename || m.original, target: "_blank", class: "iconbtn", title: "Original herunterladen" }, iconSvg(I.download)),
+            iconBtn(I.del, "Löschen", () => this.remove("media", m.id, m.name + (used ? " (wird verwendet!)" : "")), "danger")))));
+    }
+    return h("div", null,
+      h("div", { class: "card" },
+        h("div", { class: "row", style: { marginBottom: "12px" } },
+          h("h2", { class: "grow", style: { margin: 0 } }, "Medien"),
+          h("span", { class: "muted" }, `${list.length} Dateien · Original ${fmtBytes(totalOrig)} → optimiert ${fmtBytes(totalOpt)}`),
+          sel(st, "kind", [["", "Alle"], ...MEDIA_KINDS], { onChange: (v) => { this.mediaFilter = v; this.render(); } }),
+          btn("Alle neu optimieren", () => this.reoptimizeAll(list))),
+        h("div", { class: "row", style: { marginBottom: "8px" } }, h("span", { class: "muted" }, "Hochladen als:"), sel(st, "upKind", MEDIA_KINDS)),
+        this.dropZone(async (files) => { await this.upload(files, st.upKind); this.render(); }),
+        h("div", { style: { height: "16px" } }), grid),
+      this.fontsCard());
+  }
+
+  mediaUsage(id) {
+    const uses = [];
+    for (const i of this.data.items) if (i.image_id === id) uses.push("Produkt " + i.name);
+    for (const l of this.data.layouts) if (l.background_media_id === id || (l.layers || []).some((x) => x.media_id === id)) uses.push("Layout " + l.name);
+    for (const p of this.data.presentations) if ((p.slides || []).some((s) => s.media_id === id)) uses.push("Präsentation " + p.name);
+    for (const e of this.data.events) if ((e.media_ids || []).includes(id) || e.media_id === id) uses.push("Event " + e.title);
+    return uses.join(", ");
+  }
+
+  editMediaMeta(m) {
+    const o = { id: m.id, name: m.name, kind: m.kind || "image" };
+    modal(this.root, "Medium", h("div", { class: "grid2" }, field("Name", text(o, "name")), field("Art", sel(o, "kind", MEDIA_KINDS))), [
+      ["Abbrechen", (c) => c()], ["Speichern", async (c) => { await this.save("media", o); c(); this.render(); }, "primary"],
+    ]);
+  }
+
+  async reoptimizeAll(list) {
+    if (!(await confirmBox(this.root, `${list.length} Bilder mit den aktuellen Qualitätseinstellungen (${this.data.settings.image_quality}, max. ${this.data.settings.image_max_long_edge}px) neu optimieren? Zuschnitte bleiben erhalten.`))) return;
+    let n = 0;
+    for (const m of list) {
+      const opts = { ...(m.edit || {}) };
+      delete opts.quality; delete opts.max_long_edge;
+      try { await this.api("POST", `/media/${m.id}/process`, opts); n++; } catch (e) { this.toast(m.name + ": " + e.message, true); }
+    }
+    await this.refresh();
+    this.toast(`${n} Bilder optimiert`);
+  }
+
+  fontsCard() {
+    const st = { family: "", weight: "normal", style: "normal" };
+    const input = h("input", { type: "file", accept: ".ttf,.otf,.woff,.woff2" });
+    return h("div", { class: "card" },
+      h("h2", null, "Schriftarten (selbst gehostet)"),
+      h("p", { class: "muted" }, "TTF/OTF/WOFF/WOFF2 hochladen. Für fett/kursiv einfach die jeweilige Datei mit gleichem Familiennamen und passender Stärke hochladen."),
+      h("div", { class: "row" },
+        field("Familienname", text(st, "family", { placeholder: "z. B. Playfair Display" })),
+        field("Stärke", sel(st, "weight", [["normal", "Normal (400)"], ["100", "100"], ["300", "300"], ["500", "500"], ["600", "600"], ["bold", "Bold (700)"], ["800", "800"], ["900", "900"]])),
+        field("Stil", sel(st, "style", [["normal", "Normal"], ["italic", "Kursiv"]])),
+        field("Datei", input),
+        btn("Hochladen", async () => {
+          if (!input.files[0]) { this.toast("Datei wählen", true); return; }
+          const fam = st.family || input.files[0].name.replace(/\.[^.]+$/, "").replace(/[-_](regular|bold|italic|light|medium)$/i, "");
+          await this.upload([input.files[0]], "font", { family: fam, weight: st.weight, style: st.style });
+          await loadFonts(this.fontList());
+          this.render();
+        }, "primary")),
+      h("table", { style: { marginTop: "12px" } },
+        h("tr", null, ["Familie", "Stärke", "Stil", "Vorschau", ""].map((t) => h("th", null, t))),
+        this.data.fonts.map((f) => h("tr", null, h("td", null, f.family), h("td", null, f.weight), h("td", null, f.style),
+          h("td", { style: { fontFamily: `"${f.family}"`, fontWeight: f.weight, fontStyle: f.style, fontSize: "20px" } }, "Pizza Margherita 12,90 €"),
+          h("td", null, iconBtn(I.del, "Löschen", () => this.remove("fonts", f.id, f.family), "danger"))))));
+  }
+
+  // ================================================================== LAYOUTS
+  tab_layouts() {
+    const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" } });
+    const sample = this.data.items.find((i) => i.image_id) || this.data.items[0];
+    for (const lay of this.data.layouts) {
+      const cv = h("canvas", { style: { width: "100%", borderRadius: "6px", background: "#000", aspectRatio: `${lay.width}/${lay.height}`, maxHeight: "300px", objectFit: "contain" } });
+      this.thumb(cv, lay, sample ? this.itemFields(sample) : {}, 300);
+      grid.appendChild(h("div", { class: "card", style: { margin: 0 } }, cv,
+        h("div", { class: "row", style: { marginTop: "8px" } },
+          h("div", { class: "grow" }, h("b", null, lay.name), h("br"),
+            h("span", { class: "muted", style: { fontSize: "12px" } }, `${lay.width}×${lay.height} · ${{ item: "Produkt", highlight: "Aktion", static: "Statisch" }[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`)),
+          iconBtn(I.edit, "Bearbeiten", () => this.openLayout(lay)),
+          iconBtn(I.copy, "Duplizieren", async () => { const c = clone(lay); delete c.id; c.name += " (Kopie)"; await this.save("layouts", c); this.render(); }),
+          iconBtn(I.del, "Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"))));
+    }
+    return h("div", { class: "card" },
+      h("div", { class: "row", style: { marginBottom: "12px" } },
+        h("h2", { class: "grow", style: { margin: 0 } }, "Layouts"),
+        h("span", { class: "muted" }, "Aktive Produkt-Layouts wechseln sich zufällig ab."),
+        btn("+ Querformat", () => this.openLayout({ name: "Neues Layout", width: 3840, height: 2160, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
+        btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }))),
+      grid);
+  }
+
+  async thumb(canvas, layout, data, width) {
+    const scale = width / layout.width;
+    canvas.width = Math.round(layout.width * scale);
+    canvas.height = Math.round(layout.height * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+    await renderLayout(ctx, layout, data, this.mediaMap(), { placeholders: true });
+  }
+
+  openLayout(lay) {
+    this.closeEditor();
+    this.main.innerHTML = "";
+    this.editor = layoutEditor(this, lay, {
+      onSave: async (l) => { const res = await this.save("layouts", l); l.id = res.id; },
+      onClose: () => { this.closeEditor(); this.render(); },
+    });
+    this.main.appendChild(this.editor);
+  }
+
+  // ================================================================== PRESENTATIONS
+  tab_presentations() {
+    const list = h("div", { class: "card", style: { minWidth: "240px" } },
+      h("div", { class: "row", style: { marginBottom: "8px" } }, h("h2", { class: "grow", style: { margin: 0 } }, "Präsentationen"),
+        btn("+ Neu", async () => {
+          const p = await this.save("presentations", { name: "Neue Präsentation", shuffle: false, default_duration: this.data.settings.default_duration, default_transition: "", slides: [] });
+          this.presId = p.id; this.render();
+        }, "primary small")),
+      this.data.presentations.map((p) => h("div", { class: "layer", style: { padding: "8px", borderRadius: "6px", cursor: "pointer", background: p.id === this.presId ? "rgba(3,169,244,.15)" : "" }, onclick: () => { this.presId = p.id; this.render(); } },
+        h("b", null, p.name), " ", h("span", { class: "muted" }, `· ${(p.slides || []).length} Einträge`),
+        p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null)));
+    const pres = this.data.presentations.find((p) => p.id === this.presId) || this.data.presentations[0];
+    if (pres) this.presId = pres.id;
+    return h("div", { style: { display: "grid", gridTemplateColumns: "minmax(220px,280px) 1fr", gap: "16px", alignItems: "start" } },
+      list, pres ? this.presentationEditor(clone(pres)) : h("div", { class: "card" }, "Lege eine Präsentation an."));
+  }
+
+  presentationEditor(p) {
+    p.slides = p.slides || [];
+    const slidesBox = h("div", { class: "slides" });
+    const saveBtn = btn("Speichern", async () => { await this.save("presentations", p); saveBtn.textContent = "Speichern"; this.render(); }, "primary");
+    const dirty = () => { saveBtn.textContent = "Speichern *"; };
+    const firstItemLayout = this.data.layouts.find((l) => l.enabled !== false && (l.purpose || "item") === "item" && l.width >= l.height) || this.data.layouts[0];
+
+    const describe = (s) => {
+      if (s.kind === "item") { const i = this.data.items.find((x) => x.id === s.item_id); return i ? ["Produkt", i.name + (i.active === false ? " (inaktiv)" : "")] : ["Produkt", "⚠ gelöscht"]; }
+      if (s.kind === "category") {
+        const n = this.data.items.filter((i) => i.category === s.category && i.active !== false).length;
+        return ["Kategorie (dynamisch)", `${this.catName(s.category) || "?"} – ${n} Produkte`];
+      }
+      if (s.kind === "media") { const m = this.mediaById(s.media_id); return ["Plakat/Bild", m ? m.name : "⚠ gelöscht"]; }
+      if (s.kind === "camera") return ["Kamera", (s.camera_entities || []).join(", ")];
+      if (s.kind === "layout") { const l = this.data.layouts.find((x) => x.id === s.layout_id); return ["Statische Folie", l ? l.name : "?"]; }
+      return [s.kind, ""];
+    };
+
+    let dragIdx = null;
+    const renderSlides = () => {
+      slidesBox.innerHTML = "";
+      p.slides.forEach((s, idx) => {
+        const [kind, label] = describe(s);
+        const cv = h("canvas", { width: 192, height: 108 });
+        this.slideThumb(cv, s, firstItemLayout);
+        const layOpts = [["", "Zufällig"], ...this.data.layouts.filter((l) => l.purpose !== "static").map((l) => [l.id, l.name])];
+        const row = h("div", { class: "slide" + (s.enabled === false ? " off" : ""), draggable: true },
+          h("span", { class: "handle" }, iconSvg(I.drag)), cv,
+          h("div", { class: "grow", style: { minWidth: "140px" } }, h("div", { class: "muted", style: { fontSize: "11px" } }, kind), h("b", null, label)),
+          (s.kind === "item" || s.kind === "category") ? field("Layout", sel(s, "layout_id", layOpts, { onChange: () => { dirty(); renderSlides(); } })) : null,
+          s.kind === "media" ? field("Einpassen", sel(s, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]], { onChange: dirty })) : null,
+          s.kind === "media" ? field("Hintergrund", sel(s, "background", [["#000000", "Schwarz"], ["blur", "Unscharf"], ["#ffffff", "Weiß"]], { onChange: dirty })) : null,
+          field("Dauer s", num(s, "duration", { placeholder: String(p.default_duration || this.data.settings.default_duration), width: "70px", onChange: dirty })),
+          field("Übergang", sel(s, "transition", TRANSITIONS, { onChange: dirty })),
+          h("label", { class: "check", title: "Aktiv" }, h("input", { type: "checkbox", checked: s.enabled !== false,
+            onchange: (e) => { s.enabled = e.target.checked; dirty(); e.target.closest(".slide").classList.toggle("off", !s.enabled); } })),
+          iconBtn(I.up, "Nach oben", () => { if (idx > 0) { [p.slides[idx - 1], p.slides[idx]] = [p.slides[idx], p.slides[idx - 1]]; dirty(); renderSlides(); } }),
+          iconBtn(I.down, "Nach unten", () => { if (idx < p.slides.length - 1) { [p.slides[idx + 1], p.slides[idx]] = [p.slides[idx], p.slides[idx + 1]]; dirty(); renderSlides(); } }),
+          iconBtn(I.del, "Entfernen", () => { p.slides.splice(idx, 1); dirty(); renderSlides(); }, "danger"));
+        row.addEventListener("dragstart", (e) => { dragIdx = idx; e.dataTransfer.effectAllowed = "move"; });
+        row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("dragover"); });
+        row.addEventListener("dragleave", () => row.classList.remove("dragover"));
+        row.addEventListener("drop", (e) => {
+          e.preventDefault(); row.classList.remove("dragover");
+          if (dragIdx === null || dragIdx === idx) return;
+          const [m] = p.slides.splice(dragIdx, 1);
+          p.slides.splice(idx, 0, m);
+          dragIdx = null; dirty(); renderSlides();
+        });
+        slidesBox.appendChild(row);
+      });
+      if (!p.slides.length) slidesBox.appendChild(h("p", { class: "muted" }, "Noch leer – unten Produkte anhaken und hinzufügen."));
+    };
+    renderSlides();
+
+    const newSlide = (o) => ({ id: Math.random().toString(36).slice(2, 10), layout_id: "", duration: null, transition: "", enabled: true, ...o });
+
+    // checklist of items
+    const checked = new Set();
+    const checklist = h("div", { style: { maxHeight: "360px", overflow: "auto", border: "1px solid var(--line)", borderRadius: "8px", padding: "8px" } });
+    const cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+    const groups = [...cats.map((c) => [c, this.data.items.filter((i) => i.category === c.id)]),
+      [{ id: "", name: "Ohne Kategorie" }, this.data.items.filter((i) => !cats.some((c) => c.id === i.category))]];
+    const inPres = new Set(p.slides.filter((s) => s.kind === "item").map((s) => s.item_id));
+    for (const [c, items] of groups) {
+      if (!items.length) continue;
+      const boxes = [];
+      const all = h("input", { type: "checkbox", onchange: (e) => { for (const b of boxes) { b.checked = e.target.checked; b.onchange(); } } });
+      checklist.appendChild(h("div", { style: { marginTop: "6px" } }, h("label", { class: "check" }, all, h("b", null, c.name))));
+      for (const i of items) {
+        const b = h("input", { type: "checkbox" });
+        b.onchange = () => (b.checked ? checked.add(i.id) : checked.delete(i.id));
+        boxes.push(b);
+        checklist.appendChild(h("label", { class: "check", style: { display: "flex", marginLeft: "24px" } }, b,
+          h("span", { style: { opacity: i.active === false ? 0.5 : 1 } }, i.name, " ", h("span", { class: "muted" }, this.formatPrice(i.price)), inPres.has(i.id) ? h("span", { class: "pill" }, "bereits enthalten") : null)));
+      }
+    }
+    const addCat = { c: cats[0] ? cats[0].id : "" };
+    const addCam = { e: "" };
+    const camList = this.entityOptions(["camera"]);
+    const staticLayouts = this.data.layouts.filter((l) => l.purpose === "static");
+    const addStatic = { l: staticLayouts[0] ? staticLayouts[0].id : "" };
+
+    return h("div", null,
+      h("div", { class: "card" },
+        h("div", { class: "row" },
+          h("span", { class: "grow" }, field("Name", text(p, "name", { onChange: dirty }))),
+          field("Standard-Dauer s", num(p, "default_duration", { width: "90px", onChange: dirty })),
+          field("Standard-Übergang", sel(p, "default_transition", TRANSITIONS, { onChange: dirty })),
+          check(p, "shuffle", "Zufällige Reihenfolge", { onChange: dirty })),
+        h("div", { class: "row", style: { marginTop: "12px" } },
+          saveBtn,
+          btn("Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }),
+          btn("Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)),
+          h("span", { class: "grow" }),
+          btn("Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; const r = await this.save("presentations", c); this.presId = r.id; this.render(); }),
+          btn("Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { this.presId = null; this.render(); } }, "danger"))),
+      h("div", { class: "card" },
+        h("div", { class: "row", style: { alignItems: "center" } },
+          h("h2", { class: "grow", style: { margin: 0 } }, "Ablauf"),
+          btn("🔀 Mischen", () => {
+            if (p.slides.length < 2) return;
+            for (let i = p.slides.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [p.slides[i], p.slides[j]] = [p.slides[j], p.slides[i]];
+            }
+            dirty(); renderSlides();
+          }),
+          btn("Nach Kategorie sortieren", () => {
+            // Produkte & dynamische Kategorien nach Kategorie-Reihenfolge, darin Kategorie-Folie zuerst,
+            // dann Produkte nach Sortierung/Name. Plakate, Kameras, statische Folien ans Ende (Reihenfolge bleibt).
+            const key = (s, idx) => {
+              if (s.kind === "category") return [this.catSort(s.category), 0, 0, "", idx];
+              if (s.kind === "item") {
+                const i = this.data.items.find((x) => x.id === s.item_id);
+                if (!i) return [99999, 2, 0, "", idx];
+                return [this.catSort(i.category), 1, i.sort || 0, i.name || "", idx];
+              }
+              return [100000, 0, 0, "", idx];
+            };
+            const keyed = p.slides.map((s, idx) => [key(s, idx), s]);
+            keyed.sort(([a], [b]) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]) || a[3].localeCompare(b[3], "de") || (a[4] - b[4]));
+            p.slides = keyed.map(([, s]) => s);
+            dirty(); renderSlides();
+          })),
+        slidesBox),
+      h("div", { class: "card" }, h("h2", null, "Hinzufügen"),
+        h("div", { class: "grid2" },
+          h("div", null, h("h3", null, "Produkte aus der Datenbank"), checklist,
+            h("div", { class: "row", style: { marginTop: "8px" } },
+              btn("Angehakte hinzufügen", () => {
+                for (const i of this.data.items) if (checked.has(i.id)) p.slides.push(newSlide({ kind: "item", item_id: i.id }));
+                dirty(); renderSlides();
+                this.toast(`${checked.size} hinzugefügt – Speichern nicht vergessen`);
+              }, "primary"))),
+          h("div", null,
+            h("h3", null, "Ganze Kategorie (dynamisch)"),
+            h("p", { class: "muted", style: { fontSize: "12px" } }, "Neue/deaktivierte Produkte der Kategorie werden automatisch berücksichtigt."),
+            h("div", { class: "row" }, sel(addCat, "c", cats.map((c) => [c.id, c.name])),
+              btn("Hinzufügen", () => { p.slides.push(newSlide({ kind: "category", category: addCat.c })); dirty(); renderSlides(); })),
+            h("h3", { style: { marginTop: "16px" } }, "Plakat / Bild"),
+            btn("Bild wählen…", async () => { const m = await this.pickMedia("poster"); if (m) { p.slides.push(newSlide({ kind: "media", media_id: m.id, fit: "contain", background: "#000000" })); dirty(); renderSlides(); } }),
+            h("h3", { style: { marginTop: "16px" } }, "Statische Folie (Layout ohne Produkt)"),
+            staticLayouts.length ? h("div", { class: "row" }, sel(addStatic, "l", staticLayouts.map((l) => [l.id, l.name])),
+              btn("Hinzufügen", () => { p.slides.push(newSlide({ kind: "layout", layout_id: addStatic.l })); dirty(); renderSlides(); }))
+              : h("p", { class: "muted", style: { fontSize: "12px" } }, "Lege ein Layout mit Zweck „Statisch“ an (z. B. Happy-Hour-Folie)."),
+            h("h3", { style: { marginTop: "16px" } }, "Kamera (UniFi Protect / HA)"),
+            h("div", { class: "row" }, text(addCam, "e", { list: camList, placeholder: "camera.eingang, camera.terrasse" }),
+              btn("Hinzufügen", () => {
+                const ents = addCam.e.split(",").map((x) => x.trim()).filter(Boolean);
+                if (ents.length) { p.slides.push(newSlide({ kind: "camera", camera_entities: ents, duration: 30 })); dirty(); renderSlides(); }
+              }))))));
+  }
+
+  async slideThumb(cv, s, defLayout) {
+    const ctx = cv.getContext("2d");
+    const W = 3840, H = 2160, sc = cv.width / W;
+    ctx.scale(sc, sc);
+    if (s.kind === "media") { const m = this.mediaById(s.media_id); if (m) await renderMedia(ctx, W, H, this.mediaUrl(m), s.fit || "contain", s.background || "#000"); return; }
+    if (s.kind === "camera") { ctx.fillStyle = "#223"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#fff"; ctx.font = "500px sans-serif"; ctx.textAlign = "center"; ctx.fillText("📷", W / 2, H * 0.7); return; }
+    let item = null;
+    if (s.kind === "item") item = this.data.items.find((i) => i.id === s.item_id);
+    if (s.kind === "category") item = this.data.items.find((i) => i.category === s.category && i.active !== false);
+    const lay = this.data.layouts.find((l) => l.id === s.layout_id) || defLayout;
+    if (!lay) return;
+    const f = Math.min(W / lay.width, H / lay.height);
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    ctx.translate((W - lay.width * f) / 2, (H - lay.height * f) / 2);
+    ctx.scale(f, f);
+    await renderLayout(ctx, lay, item ? this.itemFields(item) : { restaurant: this.data.settings.restaurant_name }, this.mediaMap());
+  }
+
+  async exportPresentation(p) {
+    const itemLayouts = this.data.layouts.filter((l) => l.purpose !== "static");
+    const st = { layout: (itemLayouts[0] || {}).id || "" };
+    modal(this.root, "Präsentation als PNG exportieren", h("div", null,
+      h("p", null, "Für Folien mit „Zufällig“ wird dieses Layout verwendet:"),
+      sel(st, "layout", itemLayouts.map((l) => [l.id, `${l.name} (${l.width}×${l.height})`]))), [
+      ["Abbrechen", (c) => c()],
+      ["Exportieren", async (c) => {
+        c();
+        this.toast("Rendere Folien …");
+        const files = [];
+        let n = 0;
+        const pad = (x) => String(x).padStart(3, "0");
+        const addCanvas = async (cv, name) => {
+          const blob = await new Promise((r) => cv.toBlob(r, "image/png"));
+          files.push({ name: `${pad(++n)}_${name.replace(/[^\w\-äöüÄÖÜß ]+/g, "_")}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
+        };
+        for (const s of p.slides) {
+          if (s.enabled === false) continue;
+          let items = [];
+          if (s.kind === "item") items = this.data.items.filter((i) => i.id === s.item_id);
+          if (s.kind === "category") items = this.data.items.filter((i) => i.category === s.category && i.active !== false);
+          const lay = this.data.layouts.find((l) => l.id === (s.layout_id || st.layout));
+          for (const i of items) if (lay) await addCanvas(await renderToCanvas(lay, this.itemFields(i), this.mediaMap(), 1), i.name);
+          if (s.kind === "layout" && lay) await addCanvas(await renderToCanvas(this.data.layouts.find((l) => l.id === s.layout_id), { restaurant: this.data.settings.restaurant_name }, this.mediaMap(), 1), lay.name);
+        }
+        if (!files.length) { this.toast("Keine Folien", true); return; }
+        this.download(makeZip(files), `${p.name}.zip`);
+      }, "primary"],
+    ]);
+  }
+
+  // ================================================================== CALENDAR
+  tab_calendar() {
+    const m = this.calMonth;
+    const year = m.getFullYear(), month = m.getMonth();
+    const first = new Date(year, month, 1);
+    const start = new Date(first);
+    start.setDate(1 - ((first.getDay() + 6) % 7));
+    const cal = h("div", { class: "cal" }, WEEKDAYS.map((d) => h("div", { class: "h" }, d)));
+    const todayIso = isoDate(new Date());
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const iso = isoDate(d);
+      const evs = this.data.events.filter((e) => e.enabled !== false && occursOn(e, d));
+      cal.appendChild(h("div", { class: "d" + (d.getMonth() !== month ? " other" : "") + (iso === todayIso ? " today" : ""), ondblclick: () => this.editEvent({ date_from: iso, date_to: iso, mode: "poster", enabled: true, every_n: 4 }) },
+        h("div", null, d.getDate()),
+        evs.map((e) => h("span", { class: "ev " + e.mode, title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}`, onclick: () => this.editEvent(clone(e)) },
+          (e.time_from ? e.time_from + " " : "") + e.title))));
+    }
+    const rows = [...this.data.events].sort((a, b) => String(a.date_from || "").localeCompare(String(b.date_from || "")));
+    const active = new Set((this.status && this.status.active_events) || []);
+    return h("div", null,
+      h("div", { class: "card" },
+        h("div", { class: "row", style: { marginBottom: "12px" } },
+          btn("‹", () => { this.calMonth = new Date(year, month - 1, 1); this.render(); }, "small"),
+          h("h2", { style: { margin: 0, minWidth: "180px", textAlign: "center" } }, first.toLocaleDateString("de-AT", { month: "long", year: "numeric" })),
+          btn("›", () => { this.calMonth = new Date(year, month + 1, 1); this.render(); }, "small"),
+          btn("Heute", () => { this.calMonth = new Date(); this.render(); }, "small"),
+          h("span", { class: "grow" }),
+          h("span", { class: "ev poster", style: { display: "inline" } }, "Plakat"), h("span", { class: "ev highlight", style: { display: "inline" } }, "Hervorhebung"), h("span", { class: "ev override", style: { display: "inline" } }, "Präsentation"),
+          btn("+ Event", () => this.editEvent({ mode: "poster", enabled: true, date_from: todayIso, every_n: 4 }), "primary")),
+        cal, h("small", { class: "muted" }, "Doppelklick auf einen Tag legt ein Event an.")),
+      h("div", { class: "card" }, h("h2", null, "Alle Events"),
+        h("table", null, h("tr", null, ["", "Titel", "Art", "Zeitraum", "Zeit", "Gruppen", ""].map((t) => h("th", null, t))),
+          rows.map((e) => h("tr", { class: e.enabled === false ? "inactive" : "" },
+            h("td", null, h("span", { class: "dot " + (active.has(e.id) ? "on" : ""), title: active.has(e.id) ? "gerade aktiv" : "" })),
+            h("td", null, h("b", null, e.title), e.power_on ? h("span", { class: "pill" }, "TVs ein") : null),
+            h("td", null, (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
+            h("td", null, `${fmtDate(e.date_from) || "∞"} – ${fmtDate(e.date_to) || "∞"}`, (e.weekdays || []).length ? h("div", { class: "muted" }, e.weekdays.map((w) => WEEKDAYS[w]).join(", ")) : null),
+            h("td", null, e.time_from || e.time_to ? `${e.time_from || "00:00"}–${e.time_to || "24:00"}` : "ganztägig"),
+            h("td", null, (e.groups || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : "alle"),
+            h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editEvent(clone(e))),
+              iconBtn(I.copy, "Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })),
+              iconBtn(I.del, "Löschen", () => this.remove("events", e.id, e.title), "danger")))))));
+  }
+
+  editEvent(e) {
+    e.weekdays = e.weekdays || [];
+    e.groups = e.groups || [];
+    e.item_ids = e.item_ids || [];
+    e.media_ids = e.media_ids || (e.media_id ? [e.media_id] : []);
+    const modeBox = h("div");
+    const renderMode = () => {
+      modeBox.innerHTML = "";
+      if (e.mode === "poster") {
+        const thumbs = h("div", { class: "row" });
+        const fill = () => {
+          thumbs.innerHTML = "";
+          e.media_ids.forEach((id, idx) => {
+            const m = this.mediaById(id);
+            thumbs.appendChild(h("div", { style: { position: "relative" } },
+              h("img", { class: "thumb", src: this.mediaUrl(m), style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } }),
+              iconBtn(I.del, "Entfernen", () => { e.media_ids.splice(idx, 1); fill(); }, "danger")));
+          });
+          thumbs.appendChild(btn("+ Plakat", async () => { const m = await this.pickMedia("poster"); if (m) { e.media_ids.push(m.id); fill(); } }, "small"));
+        };
+        fill();
+        modeBox.append(field("Plakate (werden abwechselnd gezeigt)", thumbs),
+          h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1fr" } },
+            field("Alle n Folien einblenden", num(e, "every_n", { min: 0 }), "0 = einmal pro Durchlauf am Ende"),
+            field("Dauer s", num(e, "duration", { placeholder: "Standard" })),
+            field("Einpassen", sel(e, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]]))));
+      } else if (e.mode === "highlight") {
+        const layOpts = [["", "Automatisch (Aktions-Layouts, sonst normale)"], ...this.data.layouts.map((l) => [l.id, l.name])];
+        modeBox.append(
+          h("div", { class: "grid2" },
+            field("Aktions-Text ({highlight_label})", text(e, "label", { placeholder: "z. B. Spargelwochen" })),
+            field("Layout", sel(e, "layout_id", layOpts))),
+          h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
+            field("Zusätzlich alle n Folien einschieben", num(e, "every_n", { min: 0 }), "0 = nur in bestehender Präsentation markieren"),
+            field("Dauer s", num(e, "duration", { placeholder: "Standard" }))),
+          field("Produkte", h("div", { style: { maxHeight: "220px", overflow: "auto", border: "1px solid var(--line)", borderRadius: "6px", padding: "6px" } },
+            multiCheck(e.item_ids, this.data.items.map((i) => [i.id, `${i.name} (${this.catName(i.category)})`]), (v) => (e.item_ids = v)))));
+      } else if (e.mode === "override") {
+        modeBox.append(
+          h("div", { class: "grid2" },
+            field("Präsentation", sel(e, "presentation_id", this.presentationOptions(null))),
+            field("Priorität (höher gewinnt)", num(e, "priority"))),
+          h("p", { class: "muted", style: { fontSize: "12px" } }, "Manuelle Auswahl (Select in HA / Übersicht) hat immer Vorrang vor dem Kalender."));
+      }
+    };
+    renderMode();
+    const content = h("div", null,
+      h("div", { class: "grid2" },
+        field("Titel", text(e, "title", { placeholder: "z. B. Weihnachtsfeier Firma X" })),
+        field("Art", sel(e, "mode", MODES, { onChange: renderMode }))),
+      h("div", { class: "grid2", style: { gridTemplateColumns: "repeat(4,1fr)", marginTop: "8px" } },
+        field("Von Datum", text(e, "date_from", { type: "date" })), field("Bis Datum", text(e, "date_to", { type: "date" })),
+        field("Von Uhrzeit", text(e, "time_from", { type: "time" })), field("Bis Uhrzeit", text(e, "time_to", { type: "time" }))),
+      h("small", { class: "muted" }, "Leere Felder = unbegrenzt / ganztägig. Zeitfenster über Mitternacht (z. B. 18:00–02:00) werden unterstützt."),
+      field("Nur an Wochentagen (leer = täglich)", multiCheck(e.weekdays, WEEKDAYS.map((d, i) => [i, d]), (v) => (e.weekdays = v))),
+      field("Nur für Gruppen (leer = alle)", multiCheck(e.groups, this.data.groups.map((g) => [g.id, g.name]), (v) => (e.groups = v))),
+      h("div", { class: "row", style: { margin: "8px 0" } },
+        check(e, "enabled", "Aktiv"),
+        check(e, "power_on", "Fernseher während des Events einschalten (auch außerhalb der Öffnungszeiten)")),
+      h("hr", { style: { border: 0, borderTop: "1px solid var(--line)" } }), modeBox);
+    modal(this.root, e.id ? "Event bearbeiten" : "Neues Event", content, [
+      ...(e.id ? [["Löschen", async (c) => { if (await this.remove("events", e.id, e.title)) c(); }, "danger"]] : []),
+      ["Abbrechen", (c) => c()],
+      ["Speichern", async (c) => {
+        if (!e.title) { this.toast("Titel fehlt", true); return; }
+        delete e.media_id;
+        await this.save("events", e); c(); this.render();
+      }, "primary"],
+    ], { wide: true });
+  }
+
+  // ================================================================== HOURS
+  tab_hours() {
+    const s = clone(this.data.settings);
+    s.opening_hours = s.opening_hours || {};
+    s.special_days = s.special_days || [];
+    const daysBox = h("div");
+    const renderDays = () => {
+      daysBox.innerHTML = "";
+      for (let d = 0; d < 7; d++) {
+        const list = (s.opening_hours[d] = s.opening_hours[d] || []);
+        daysBox.appendChild(h("div", { class: "row", style: { padding: "6px 0", borderBottom: "1px solid var(--line)" } },
+          h("b", { style: { width: "100px" } }, WEEKDAYS_LONG[d]),
+          list.length ? null : h("span", { class: "muted" }, "Ruhetag"),
+          list.map((iv, idx) => h("span", { class: "row", style: { gap: "4px" } },
+            text(iv, "open", { type: "time" }), "–", text(iv, "close", { type: "time" }),
+            iconBtn(I.del, "Entfernen", () => { list.splice(idx, 1); renderDays(); }, "danger"))),
+          btn("+ Zeitraum", () => { list.push({ open: "11:00", close: "22:00" }); renderDays(); }, "small"),
+          d > 0 ? btn("wie Vortag", () => { s.opening_hours[d] = clone(s.opening_hours[d - 1]); renderDays(); }, "small") : null));
+      }
+    };
+    renderDays();
+    const specBox = h("div");
+    const renderSpec = () => {
+      specBox.innerHTML = "";
+      specBox.appendChild(h("table", null, h("tr", null, ["Datum", "Geschlossen", "Öffnet", "Schließt", "Notiz", ""].map((t) => h("th", null, t))),
+        s.special_days.map((sd, idx) => h("tr", null,
+          h("td", null, text(sd, "date", { type: "date" })), h("td", null, check(sd, "closed", "", { onChange: renderSpec })),
+          h("td", null, sd.closed ? "" : text(sd, "open", { type: "time" })), h("td", null, sd.closed ? "" : text(sd, "close", { type: "time" })),
+          h("td", null, text(sd, "note", { placeholder: "z. B. Heiligabend" })),
+          h("td", null, iconBtn(I.del, "Entfernen", () => { s.special_days.splice(idx, 1); renderSpec(); }, "danger"))))));
+    };
+    renderSpec();
+    const saveHours = async () => {
+      await this.api("PUT", "/settings", { opening_hours: s.opening_hours, special_days: s.special_days, pre_run_min: s.pre_run_min, post_run_min: s.post_run_min });
+      await this.refresh(); this.toast("Gespeichert");
+    };
+    return h("div", null,
+      h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Öffnungszeiten"), btn("Speichern", saveHours, "primary")),
+        h("p", { class: "muted" }, "Schließzeiten nach Mitternacht (z. B. 02:00) sind möglich. Gruppen mit Modus „Nach Öffnungszeiten“ schalten die Fernseher automatisch."),
+        daysBox,
+        h("div", { class: "row", style: { marginTop: "12px" } },
+          field("Vorlauf (Minuten vor Öffnung einschalten)", num(s, "pre_run_min", { min: 0 })),
+          field("Nachlauf (Minuten nach Schließung ausschalten)", num(s, "post_run_min", { min: 0 })))),
+      h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Sondertage (Feiertage, Betriebsurlaub)"),
+        btn("+ Sondertag", () => { s.special_days.push({ date: isoDate(new Date()), closed: true }); renderSpec(); }), btn("Speichern", saveHours, "primary")),
+        specBox));
+  }
+
+  // ================================================================== DISPLAYS
+  tab_displays() {
+    return h("div", null,
+      h("div", { class: "card" },
+        h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "TV-Gruppen"),
+          btn("+ Gruppe", () => this.editGroup({ name: "", power_mode: "opening_hours", schedule: [], presentation_id: "" }), "primary")),
+        h("table", { style: { marginTop: "8px" } }, h("tr", null, ["Name", "Standard-Präsentation", "Schaltung", "Fernseher", ""].map((t) => h("th", null, t))),
+          this.data.groups.map((g) => h("tr", null, h("td", null, h("b", null, g.name)),
+            h("td", null, (this.data.presentations.find((p) => p.id === g.presentation_id) || { name: "– global –" }).name),
+            h("td", null, (POWER_MODES.find(([k]) => k === g.power_mode) || [0, g.power_mode])[1]),
+            h("td", null, this.data.displays.filter((d) => d.group_id === g.id).map((d) => h("span", { class: "pill" }, d.name))),
+            h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editGroup(clone(g))), iconBtn(I.del, "Löschen", () => this.remove("groups", g.id, g.name), "danger")))))),
+      h("div", { class: "card" },
+        h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Fernseher / Display Casts"),
+          btn("+ Fernseher", () => this.editDisplay({ name: `TV ${this.data.displays.length + 1}`, group_id: (this.data.groups[0] || {}).id || "", width: 3840, height: 2160, rotation: 0 }), "primary")),
+        h("table", { style: { marginTop: "8px" } }, h("tr", null, ["", "Name", "Gruppe", "Format", "Player-URL", "Steuerung", ""].map((t) => h("th", null, t))),
+          this.data.displays.map((d) => {
+            const ds = ((this.status || {}).displays || []).find((x) => x.id === d.id) || {};
+            return h("tr", null,
+              h("td", null, h("span", { class: "dot " + (ds.online ? "on" : "off") })),
+              h("td", null, h("b", null, d.name)),
+              h("td", null, (this.data.groups.find((g) => g.id === d.group_id) || { name: "–" }).name),
+              h("td", null, `${d.width}×${d.height}`, d.rotation ? ` ⟳${d.rotation}°` : ""),
+              h("td", null, h("span", { class: "mono" }, ds.url || ""), iconBtn(I.copy, "Kopieren", () => this.copy(ds.url || ""))),
+              h("td", { style: { fontSize: "12px" } }, d.power_entity || h("span", { class: "muted" }, "keine"), d.url_script ? h("div", { class: "muted" }, "URL: " + d.url_script) : null),
+              h("td", { style: { whiteSpace: "nowrap" } },
+                iconBtn(I.eye, "Vorschau", () => this.previewDisplay(d)),
+                iconBtn(I.edit, "Bearbeiten", () => this.editDisplay(clone(d))),
+                iconBtn(I.del, "Löschen", () => this.remove("displays", d.id, d.name), "danger")));
+          })),
+        h("p", { class: "muted", style: { fontSize: "13px" } },
+          "Die Player-URL im UniFi Connect beim Display Cast Pro als „Web“-Quelle eintragen. Jeder Fernseher hat seine eigene, geheime URL (keine Anmeldung nötig). Mit ?debug=1 wird eine Info-Einblendung angezeigt.")));
+  }
+
+  editGroup(g) {
+    g.schedule = g.schedule || [];
+    const schedBox = h("div");
+    const renderSched = () => {
+      schedBox.innerHTML = "";
+      if (g.power_mode !== "schedule") return;
+      g.schedule.forEach((s, idx) => {
+        s.days = s.days || [];
+        schedBox.appendChild(h("div", { class: "row", style: { padding: "6px 0", borderBottom: "1px solid var(--line)" } },
+          multiCheck(s.days, WEEKDAYS.map((d, i) => [i, d]), (v) => (s.days = v)),
+          "Ein", text(s, "on", { type: "time" }), "Aus", text(s, "off", { type: "time" }),
+          iconBtn(I.del, "Entfernen", () => { g.schedule.splice(idx, 1); renderSched(); }, "danger")));
+      });
+      schedBox.appendChild(btn("+ Zeitfenster", () => { g.schedule.push({ days: [0, 1, 2, 3, 4, 5, 6], on: "10:00", off: "23:00" }); renderSched(); }, "small"));
+    };
+    renderSched();
+    modal(this.root, g.id ? "Gruppe bearbeiten" : "Neue Gruppe", h("div", null,
+      h("div", { class: "grid2" },
+        field("Name", text(g, "name", { placeholder: "z. B. Gastraum, Bar, Terrasse" })),
+        field("Standard-Präsentation", sel(g, "presentation_id", this.presentationOptions("– globaler Standard –")))),
+      field("Ein-/Ausschalten", sel(g, "power_mode", POWER_MODES, { onChange: renderSched })),
+      h("small", { class: "muted" }, "Geschaltet wird nur beim Wechsel laut Zeitplan – manuelles Ein/Aus bleibt bis zum nächsten Wechsel bestehen."),
+      schedBox), [
+      ["Abbrechen", (c) => c()],
+      ["Speichern", async (c) => { if (!g.name) { this.toast("Name fehlt", true); return; } await this.save("groups", g); c(); this.render(); }, "primary"],
+    ], { wide: true });
+  }
+
+  editDisplay(d) {
+    const fmt = { v: [`${d.width}x${d.height}`].find((k) => ["3840x2160", "2160x3840", "1920x1080", "1080x1920"].includes(k)) || "custom" };
+    const custom = h("div", { class: "row" }, num(d, "width", { width: "100px" }), "×", num(d, "height", { width: "100px" }));
+    custom.style.display = fmt.v === "custom" ? "flex" : "none";
+    const powerList = this.entityOptions(["switch", "media_player", "light", "input_boolean", "button", "remote"]);
+    const scriptList = this.entityOptions(["script"]);
+    const ds = ((this.status || {}).displays || []).find((x) => x.id === d.id) || {};
+    modal(this.root, d.id ? "Fernseher bearbeiten" : "Neuer Fernseher", h("div", null,
+      h("div", { class: "grid2" },
+        field("Name", text(d, "name")),
+        field("Gruppe", sel(d, "group_id", [["", "– keine –"], ...this.data.groups.map((g) => [g.id, g.name])]))),
+      h("div", { class: "grid2" },
+        field("Bildformat (Inhalt)", sel(fmt, "v", [["3840x2160", "4K Querformat 16:9"], ["2160x3840", "4K Hochformat 9:16"], ["1920x1080", "Full HD Querformat"], ["1080x1920", "Full HD Hochformat"], ["custom", "Benutzerdefiniert"]], {
+          onChange: (v) => { custom.style.display = v === "custom" ? "flex" : "none"; if (v !== "custom") { const [w, hh] = v.split("x").map(Number); d.width = w; d.height = hh; } },
+        })),
+        field("Drehung der Ausgabe", sel(d, "rotation", [["0", "0° (normal)"], ["90", "90° (TV hochkant, rechts gedreht)"], ["270", "270° (TV hochkant, links gedreht)"], ["180", "180°"]], { onChange: (v) => (d.rotation = Number(v)) }))),
+      custom,
+      h("small", { class: "muted" }, "Hochformat: Wenn der Display Cast trotzdem quer ausgibt, Drehung 90°/270° wählen – der Player dreht dann den Inhalt."),
+      field("Standard-Präsentation (überschreibt Gruppe)", sel(d, "presentation_id", this.presentationOptions("– von Gruppe –"))),
+      h("h3", { style: { marginTop: "16px" } }, "Steuerung über Home Assistant (optional)"),
+      h("div", { class: "grid2" },
+        field("Power-Entität", text(d, "power_entity", { list: powerList, placeholder: "switch.tv_1 / media_player.tv_1" }), "Wird mit homeassistant.turn_on/off geschaltet (Button: nur „press“ beim Einschalten)."),
+        field("Skript beim Einschalten", text(d, "on_script", { list: scriptList, placeholder: "script.tv1_ein" }), "Bekommt Variablen: display, url, power"),
+        field("Skript beim Ausschalten", text(d, "off_script", { list: scriptList, placeholder: "script.tv1_aus" })),
+        field("Skript „URL an Display Cast senden“", text(d, "url_script", { list: scriptList, placeholder: "script.displaycast_url" }), "Bekommt Variablen: url, display")),
+      field("Notizen", text(d, "notes", { multiline: true, rows: 2 })),
+      d.id ? h("div", { class: "card", style: { background: "var(--bg)", marginTop: "12px" } },
+        h("div", null, h("b", null, "Player-URL: "), h("span", { class: "mono" }, ds.url || "")),
+        h("div", { class: "row", style: { marginTop: "8px" } },
+          btn("Kopieren", () => this.copy(ds.url || ""), "small"),
+          btn("Neue geheime URL erzeugen", async () => { if (await confirmBox(this.root, "Alte URL wird ungültig. Fortfahren?")) { await this.action({ action: "new_token", display_id: d.id }); await this.refresh(); } }, "small"),
+          d.url_script ? btn("URL jetzt senden", () => this.action({ action: "send_url", display_id: d.id }), "small") : null,
+          btn("Ein", () => this.action({ action: "display_power", display_id: d.id, on: true }), "small"),
+          btn("Aus", () => this.action({ action: "display_power", display_id: d.id, on: false }), "small"))) : null), [
+      ["Abbrechen", (c) => c()],
+      ["Speichern", async (c) => { await this.save("displays", d); c(); this.render(); }, "primary"],
+    ], { wide: true });
+  }
+
+  // ================================================================== SETTINGS
+  tab_settings() {
+    const s = clone(this.data.settings);
+    s.cameras = s.cameras || [];
+    s.ticker_style = s.ticker_style || {};
+    const camBox = h("div");
+    const camList = this.entityOptions(["camera"]);
+    const renderCams = () => {
+      camBox.innerHTML = "";
+      s.cameras.forEach((c, idx) => camBox.appendChild(h("div", { class: "row", style: { marginBottom: "6px" } },
+        text(c, "entity_id", { list: camList, placeholder: "camera.eingang" }), text(c, "name", { placeholder: "Anzeigename" }),
+        iconBtn(I.del, "Entfernen", () => { s.cameras.splice(idx, 1); renderCams(); }, "danger"))));
+      camBox.appendChild(btn("+ Kamera", () => { s.cameras.push({ entity_id: "", name: "" }); renderCams(); }, "small"));
+    };
+    renderCams();
+    const saveSettings = async () => {
+      const body = clone(s);
+      delete body.opening_hours; delete body.special_days;
+      body.cameras = body.cameras.filter((c) => c.entity_id);
+      await this.api("PUT", "/settings", body);
+      await this.refresh(); this.toast("Gespeichert");
+    };
+    const importInput = h("input", { type: "file", accept: ".zip,.json" });
+    return h("div", null,
+      h("div", { class: "card" },
+        h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Allgemein"), btn("Speichern", saveSettings, "primary")),
+        h("div", { class: "grid2", style: { marginTop: "12px" } },
+          field("Restaurantname ({restaurant})", text(s, "restaurant_name")),
+          field("Globale Standard-Präsentation", sel(s, "default_presentation_id", this.presentationOptions("– keine –"))),
+          field("Währung", text(s, "currency")),
+          field("Währungsposition", sel(s, "currency_position", [["after", "12,90 €"], ["before", "€ 12,90"]])),
+          field("Dezimaltrennzeichen", sel(s, "decimal_separator", [[",", "Komma"], [".", "Punkt"]])),
+          field("Nachkommastellen", num(s, "decimals", { min: 0, max: 3 })),
+          field("Standard-Dauer pro Folie (s)", num(s, "default_duration", { min: 2 })),
+          field("Standard-Übergang", sel(s, "default_transition", TRANSITIONS.slice(1))),
+          field("Übergangsdauer (s)", num(s, "transition_duration", { step: 0.1 })),
+          field("Abfrageintervall der Player (s)", num(s, "poll_interval", { min: 5 })),
+          field("Basis-URL für Player-Links", text(s, "base_url", { placeholder: "http://192.168.1.10:8123" }), "Leer = interne HA-URL. Display Casts müssen diese Adresse erreichen."),
+          field("Bilder: max. lange Kante (px)", num(s, "image_max_long_edge")),
+          field("Bilder: WebP-Qualität (1–100)", num(s, "image_quality", { min: 1, max: 100 }))),
+        h("div", { class: "row", style: { marginTop: "12px" } },
+          check(s, "blank_when_off", "Bildschirm schwarz, wenn Gruppe „aus“ (falls der TV selbst nicht abschaltbar ist)"),
+          check(s, "send_url_on_power_on", "Beim Einschalten URL-Skript ausführen")),
+        h("h3", { style: { marginTop: "16px" } }, "Laufschrift"),
+        h("div", { class: "row" },
+          field("Hintergrund", color(s.ticker_style, "background")), field("Textfarbe", color(s.ticker_style, "color")),
+          field("Schriftgröße px", num(s.ticker_style, "size"))),
+        h("h3", { style: { marginTop: "16px" } }, "Freigegebene Kameras (für Auswahl „Kamera“ an Gruppen/TVs)"),
+        camBox),
+      h("div", { class: "card" }, h("h2", null, "Export / Import"),
+        h("div", { class: "row" },
+          btn("Komplett-Export (ZIP inkl. Bilder & Schriften)", () => this.exportFile("/export", "signage-export.zip")),
+          btn("Nur Konfiguration (ZIP)", () => this.exportFile("/export?media=0", "signage-config.zip")),
+          btn("JSON", () => this.exportFile("/export?format=json", "signage-config.json"))),
+        h("div", { class: "row", style: { marginTop: "16px" } },
+          importInput,
+          btn("Importieren (ersetzt alles!)", async () => {
+            if (!importInput.files[0]) { this.toast("Datei wählen", true); return; }
+            if (!(await confirmBox(this.root, "Die gesamte aktuelle Konfiguration wird ersetzt. Vorher exportieren! Fortfahren?"))) return;
+            const fd = new FormData(); fd.append("file", importInput.files[0]);
+            try { await this.api("POST", "/import", fd, true); await this.refresh(); this.toast("Import erfolgreich"); } catch (e) { this.toast(e.message, true); }
+          }, "danger"))),
+      h("div", { class: "card" }, h("h2", null, "Home Assistant"),
+        h("p", null, "Entitäten: Schalter je Gruppe (TV ein/aus), Select je Gruppe und Fernseher (Präsentation), Buttons für Schnellaktionen, Sensoren (aktuelle Präsentation, Player online, Geöffnet) und ein Kalender."),
+        h("p", null, "Dienste: ", ["reload_players", "show_message", "set_item", "set_presentation", "set_power", "apply_schedule"].map((x) => h("span", { class: "pill mono" }, "restaurant_signage." + x))),
+        h("p", { class: "muted" }, "Version " + (this.version || ""))));
+  }
+
+  async exportFile(path, name) {
+    try { this.download(await this.api("GET", path), name); } catch (e) { this.toast(e.message, true); }
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+function iconSvg(path) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "ico");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", path); s.appendChild(p);
+  return s;
+}
+function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function fmtDate(s) { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d}.${m}.${y}`; }
+function occursOn(e, d) {
+  const iso = isoDate(d);
+  if (e.date_from && iso < e.date_from) return false;
+  if (e.date_to && iso > e.date_to) return false;
+  const wd = (d.getDay() + 6) % 7;
+  if ((e.weekdays || []).length && !e.weekdays.map(Number).includes(wd)) return false;
+  return true;
+}
+function parseCsv(txt) {
+  const delim = (txt.split("\n")[0].match(/;/g) || []).length >= (txt.split("\n")[0].match(/,/g) || []).length ? ";" : ",";
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i];
+    if (q) {
+      if (c === '"' && txt[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) { row.push(cur); cur = ""; }
+    else if (c === "\n") { row.push(cur.replace(/\r$/, "")); rows.push(row); row = []; cur = ""; }
+    else cur += c;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+
+customElements.define("restaurant-signage-panel", SignagePanel);
+

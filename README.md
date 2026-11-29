@@ -1,0 +1,143 @@
+# Restaurant Signage für Home Assistant
+
+Digitale Speisekarten- und Plakat-Diashow für Fernseher, gehostet direkt in Home Assistant und gedacht für den
+**UniFi Display Cast Pro** im Web-Modus. Läuft aber in jedem Browser.
+
+## Installation
+
+1. Ordner `custom_components/restaurant_signage` nach `/config/custom_components/` kopieren
+   (oder `https://github.com/Taumi007/restaurant-signage` in HACS als benutzerdefiniertes Repository vom Typ *Integration* hinzufügen).
+2. Home Assistant neu starten.
+3. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „Restaurant Signage“*.
+4. In der Seitenleiste erscheint **Signage** (nur für Admins). Dort passiert alles Weitere.
+
+Beim ersten Start werden Beispieldaten angelegt (Kategorien, 6 Produkte, 3 Layouts, Präsentation „Standard“,
+Gruppe „Gastraum“, „TV 1“), damit sofort etwas läuft.
+
+Dateien liegen unter `/config/restaurant_signage/` (Originale, optimierte Bilder, Schriften); die Konfiguration
+liegt in `.storage/restaurant_signage.data` und ist damit Teil der normalen HA-Backups.
+
+## Fernseher einrichten
+
+1. Reiter **Fernseher** → Fernseher anlegen (Format, Gruppe, ggf. Drehung).
+2. Die angezeigte **Player-URL** (`http://<ha>:8123/signage/<geheimer-token>`) im UniFi Connect beim Display Cast
+   Pro als Web-Quelle eintragen. Keine HA-Anmeldung nötig; der Token ist das „Passwort“ und kann jederzeit neu
+   erzeugt werden.
+3. Unter *Einstellungen → Basis-URL* die Adresse eintragen, unter der die Display Casts HA erreichen
+   (z. B. `http://192.168.1.10:8123`).
+4. Zum Testen am PC einfach die URL im Browser öffnen. `?debug=1` blendet Infos ein, `?preview=1` zählt nicht als „online“.
+
+**Hochformat:** Format „4K Hochformat“ wählen. Gibt der Display Cast trotzdem quer aus (TV nur physisch gedreht),
+zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
+
+## Funktionen
+
+| Bereich | Was geht |
+|---|---|
+| Speisen & Getränke | Name, Beschreibung, Typ, Kategorie, 2 Preise mit Einheit (z. B. 1/8 l / 1/4 l), Allergene, Tags, Badge, aktiv/ausverkauft, Sortierung, Foto. CSV-Import/-Export (Excel-kompatibel, `;`) |
+| Medien | Drag-&-Drop-Upload; automatische Konvertierung nach **WebP** (Qualität/max. Größe einstellbar), Original bleibt erhalten. „Alle neu optimieren“ |
+| Foto-Editor | Zuschneiden mit festen Seitenverhältnissen **oder exakt passend zu einem Foto-Feld eines Layouts**, Drehen, Spiegeln, Helligkeit, Kontrast, Sättigung, Schärfe, Ausgabeformat |
+| Layouts | Ebenen-Editor: Text, Datenfelder (`{name}`, `{price}`, `{description}`, `{category}`, `{price2}`, `{allergens}`, `{highlight_label}`, `{time}`, …), Produktfoto, Logo/Bild, Rechteck/Ellipse (mit Verlauf), Linie. Eigene Schriftarten (TTF/OTF/WOFF2). Bedingte Ebenen (z. B. „nur bei Aktion“, „nur mit 2. Preis“). Gewichtung, Einschränkung auf Typ/Kategorie. Quer- und Hochformat. PNG-Export |
+| Präsentationen | Produkte per Häkchenliste hinzufügen, **ganze Kategorien dynamisch** (neue Produkte erscheinen automatisch), Plakate, statische Folien, Kamerabilder. Reihenfolge per Drag & Drop, Buttons **Mischen** und **Nach Kategorie sortieren**, Dauer/Übergang je Folie, Zufallsreihenfolge, Layout fix oder zufällig. **Alle Folien als PNG-ZIP** |
+| Kalender | **Plakat einblenden** (alle n Folien, mehrere Plakate rotierend), **Produkte hervorheben** (z. B. Spargelwochen: eigenes Layout/Badge, optional zusätzlich einschieben), **Präsentation ersetzen** (z. B. Weihnachtsfeier). Datum, Uhrzeit (auch über Mitternacht), Wochentage, Gruppen, „TVs einschalten“. Erscheint auch als HA-Kalender |
+| Öffnungszeiten | Pro Wochentag mehrere Zeiträume, Sondertage, Vor-/Nachlauf |
+| TV-Steuerung | Pro Gruppe: nach Öffnungszeiten, eigener Zeitplan, immer an, manuell. Geschaltet wird nur bei Zeitplan-Wechseln, eine manuelle Änderung bleibt also bis zum nächsten Wechsel bestehen |
+| Player | Überblenden/Schieben/Zoom/Ken Burns, Vorladen, Offline-Cache (läuft bei HA-Neustart weiter), Laufschrift, Schwarzbild, Kamera-Wand, täglicher Reload um 04:00 |
+| Export/Import | ZIP komplett (inkl. Bilder & Schriften), nur Konfiguration oder JSON |
+
+### Welche Präsentation läuft?
+
+Priorität (höchste zuerst): manuelle Auswahl am Fernseher → manuelle Auswahl an der Gruppe → Kalender-Event
+„Präsentation ersetzen“ (höchste Priorität gewinnt) → Standard des Fernsehers → Standard der Gruppe → globaler Standard.
+Im Reiter „Übersicht“ und im Sensor *Aktuelle Präsentation* steht jeweils, warum.
+
+Tipp **Mittags-/Abendkarte**: Event „Präsentation ersetzen“, Mo–Fr 11:00–14:30 → Präsentation „Mittagsmenü“.
+
+## Entitäten in Home Assistant
+
+* `switch.*_fernseher`: je Gruppe, alle TVs der Gruppe ein/aus
+* `select.*_prasentation`: je Gruppe **und** je Fernseher: Automatisch / Präsentation / Kamera / Schwarz
+* `button.*`: Player neu laden, Alle Fernseher ein/aus, Zeitplan anwenden, Laufschrift entfernen, Alle auf Automatik
+* `sensor.*_aktuelle_prasentation`, `binary_sensor.*_player_online` (für Ausfall-Benachrichtigungen), `binary_sensor.*_geoffnet`
+* `calendar.*_signage_kalender`
+
+Entitäten für neue Gruppen/Fernseher entstehen automatisch.
+
+## Dienste
+
+```yaml
+action: restaurant_signage.set_item           # z. B. per NFC-Tag in der Küche: „ausverkauft“
+data: { item: "Tiramisu della Casa", active: false }
+
+action: restaurant_signage.show_message
+data: { message: "Küche schließt heute um 21:30", duration: 3600 }
+
+action: restaurant_signage.set_presentation   # auto | blank | camera:camera.x | Name/ID
+data: { group: "Bar", presentation: "Happy Hour" }
+
+action: restaurant_signage.set_power
+data: { group: "Terrasse", power: false }
+```
+
+Außerdem: `reload_players`, `apply_schedule`.
+
+## UniFi Connect / Display Cast anbinden
+
+Pro Fernseher lassen sich optional eintragen:
+
+* **Power-Entität**: `switch`, `media_player`, `light`, `input_boolean`, `remote` (mit `homeassistant.turn_on/off`)
+  oder `button` (wird beim Einschalten gedrückt)
+* **Skript beim Ein-/Ausschalten**: bekommt die Variablen `display`, `url`, `power`
+* **Skript „URL senden“**: bekommt `url`, `display`; z. B. um beim Display Cast die Web-Quelle zu setzen
+
+Damit lässt sich jede Integration anbinden, egal welche Entitäten oder Dienste deine UniFi-Connect-Integration
+anbietet. Beispiel:
+
+```yaml
+script:
+  displaycast_tv1_ein:
+    sequence:
+      - action: switch.turn_on            # Entität aus deiner UniFi-Connect-Integration
+        target: { entity_id: switch.display_cast_tv1_display }
+```
+
+Alternativ, falls sich der TV gar nicht schalten lässt: *Einstellungen → „Bildschirm schwarz, wenn Gruppe aus“*.
+
+## Kameras (UniFi Protect)
+
+Kameras unter *Einstellungen → Freigegebene Kameras* eintragen. Danach können sie in jeder Präsentation als Folie
+eingebaut oder über das Select als Vollbild bzw. Kachelwand auf beliebig viele Fernseher geschaltet werden.
+Der Player bezieht MJPEG über HA (ohne RTSP im Browser); fällt das aus, nimmt er Einzelbilder im Sekundentakt.
+Nur freigegebene Kameras sind über die Player-URL erreichbar.
+
+## Hinweise
+
+* Upload-Limit von HA: ca. 16 MB pro Datei.
+* Player-URLs sind ohne Login erreichbar (das muss so sein, der Display Cast kann sich nicht anmelden), deshalb
+  HA nicht ungeschützt ins Internet stellen bzw. die Signage-URLs nur im lokalen Netz verwenden.
+* Bei selbst gehosteten Schriftarten die Lizenz beachten (Google Fonts: OFL, unproblematisch).
+
+## Umzug Testsystem → Echtsystem
+
+*Einstellungen → Export / Import*: „Komplett-Export (ZIP inkl. Bilder & Schriften)“ auf dem Quellsystem, auf dem
+Zielsystem importieren (ersetzt alles). Bei großen Bildbeständen sprengt das ZIP das Upload-Limit von HA; dann
+„Nur Konfiguration (ZIP)“ importieren und den Ordner `/config/restaurant_signage/` per Samba/SSH 1:1 kopieren.
+Danach Basis-URL, Power-Entitäten/Skripte und Kameras auf dem Zielsystem prüfen.
+
+## Fernverwaltung (WebSocket-API, z. B. für ha-mcp / KI-Assistenten)
+
+Ab Version 1.1 gibt es admin-only WebSocket-Befehle (`restaurant_signage/…`), mit ha-mcp aufrufbar über
+`ha_set_integration(entry_id=…, ws_command="restaurant_signage/help")`:
+
+| Befehl | Zweck |
+|---|---|
+| `help` | Übersicht aller Befehle |
+| `data` / `upsert` / `delete` / `settings` | Daten lesen und ändern (Produkte, Kategorien, Präsentationen, Events …) |
+| `files` | Dateien in `www/`, `media/`, `share/` auflisten (`/local/…` wird als `www/…` verstanden) |
+| `import` | Bilder aus diesen Ordnern in die Medienbibliothek übernehmen (WebP-Optimierung) und optional Produkten zuordnen |
+| `assign` | Fotos Produkten zuordnen |
+| `pdf` | Text einer PDF-Speisekarte auslesen, eingebettete Fotos optional importieren (installiert `pypdf` beim ersten Aufruf) |
+| `preview` | Kontaktbogen mit nummerierten Bildern auf `camera.restaurant_signage_vorschau` legen |
+| `action` | Player neu laden, Zeitplan anwenden, Laufschrift, TVs schalten |
+
+Andere Pfade als `www/`, `media/` und `share/` werden abgelehnt.
