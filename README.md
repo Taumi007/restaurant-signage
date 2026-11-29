@@ -141,3 +141,16 @@ Ab Version 1.1 gibt es admin-only WebSocket-Befehle (`restaurant_signage/…`), 
 | `action` | Player neu laden, Zeitplan anwenden, Laufschrift, TVs schalten |
 
 Andere Pfade als `www/`, `media/` und `share/` werden abgelehnt.
+
+### Großer Export (413 „Content too large“)
+
+Der Browser-Upload ist von HA begrenzt. Dann das Export-ZIP per Samba nach `/share/` (oder `/media/`) legen und
+in *Entwicklerwerkzeuge → Aktionen* aufrufen:
+
+```yaml
+action: restaurant_signage.import_backup
+data:
+  path: /share/signage-export.zip
+```
+
+Ersetzt die gesamte Konfiguration, Bilder werden Datei für Datei entpackt (kein Upload, wenig Arbeitsspeicher).

@@ -72,3 +72,10 @@ set_power:
       selector:
         boolean:
 apply_schedule:
+import_backup:
+  fields:
+    path:
+      required: true
+      example: "/share/signage-export.zip"
+      selector:
+        text:

@@ -16,7 +16,7 @@ from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 
 from . import websocket
-from .api import register_views
+from .api import async_import_file, register_views
 from .const import DOMAIN, PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC, VERSION
 from .core import Signage
 
@@ -130,6 +130,19 @@ def _register_services(hass: HomeAssistant) -> None:
     async def apply_schedule(call: ServiceCall) -> None:
         await _sig(hass).async_apply_schedule()
 
+    async def import_backup(call: ServiceCall) -> None:
+        from . import tools
+
+        sig = _sig(hass)
+        try:
+            path = await hass.async_add_executor_job(tools.resolve_path, hass.config.config_dir, call.data["path"])
+            if not await hass.async_add_executor_job(os.path.isfile, path):
+                raise ValueError(f"Datei nicht gefunden: {call.data['path']}")
+            await async_import_file(hass, sig, path)
+        except (ValueError, OSError, KeyError) as err:
+            raise ServiceValidationError(f"Import fehlgeschlagen: {err}") from err
+        _LOGGER.info("Signage-Export importiert aus %s", path)
+
     hass.services.async_register(DOMAIN, "reload_players", reload_players)
     hass.services.async_register(DOMAIN, "show_message", show_message, vol.Schema({
         vol.Optional("message", default=""): cv.string,
@@ -155,3 +168,6 @@ def _register_services(hass: HomeAssistant) -> None:
         vol.Required("power"): cv.boolean,
     }))
     hass.services.async_register(DOMAIN, "apply_schedule", apply_schedule)
+    hass.services.async_register(DOMAIN, "import_backup", import_backup, vol.Schema({
+        vol.Required("path"): cv.string,
+    }))

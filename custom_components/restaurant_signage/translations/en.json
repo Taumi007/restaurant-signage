@@ -102,6 +102,16 @@
     "apply_schedule": {
       "name": "Zeitplan anwenden",
       "description": "Setzt alle Gruppen sofort auf den Zustand laut Zeitplan."
+    },
+    "import_backup": {
+      "name": "Import export (file)",
+      "description": "Import a full export (ZIP incl. images) or JSON directly from disk – no upload limit. Replaces the whole configuration.",
+      "fields": {
+        "path": {
+          "name": "Path",
+          "description": "File below /share, /media or www, e.g. /share/signage-export.zip"
+        }
+      }
     }
   }
 }

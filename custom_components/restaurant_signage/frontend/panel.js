@@ -1203,7 +1203,7 @@ class SignagePanel extends HTMLElement {
             if (!importInput.files[0]) { this.toast("Datei wählen", true); return; }
             if (!(await confirmBox(this.root, "Die gesamte aktuelle Konfiguration wird ersetzt. Vorher exportieren! Fortfahren?"))) return;
             const fd = new FormData(); fd.append("file", importInput.files[0]);
-            try { await this.api("POST", "/import", fd, true); await this.refresh(); this.toast("Import erfolgreich"); } catch (e) { this.toast(e.message, true); }
+            try { await this.api("POST", "/import", fd, true); await this.refresh(); this.toast("Import erfolgreich"); } catch (e) { this.toast(/413|too large/i.test(e.message) ? "Datei zu groß für den Upload. ZIP nach /share kopieren und Dienst restaurant_signage.import_backup mit path: /share/<datei>.zip aufrufen." : e.message, true); }
           }, "danger"))),
       h("div", { class: "card" }, h("h2", null, "Home Assistant"),
         h("p", null, "Entitäten: Schalter je Gruppe (TV ein/aus), Select je Gruppe und Fernseher (Präsentation), Buttons für Schnellaktionen, Sensoren (aktuelle Präsentation, Player online, Geöffnet) und ein Kalender."),

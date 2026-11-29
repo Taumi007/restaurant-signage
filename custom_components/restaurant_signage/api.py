@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import shutil
 import zipfile
 from http import HTTPStatus
 from typing import Any
@@ -310,21 +311,50 @@ class ExportView(HomeAssistantView):
         )
 
 
+def _extract_zip(sig: Signage, zf: zipfile.ZipFile) -> dict[str, Any]:
+    """Read data.json and stream media/originals/fonts to disk (file by file, low memory)."""
+    data = json.loads(zf.read("data.json").decode("utf-8"))
+    targets = {"media": sig.media_dir, "originals": sig.original_dir, "fonts": sig.font_dir}
+    for directory in targets.values():
+        os.makedirs(directory, exist_ok=True)
+    for info in zf.infolist():
+        parts = info.filename.split("/")
+        if len(parts) != 2 or parts[0] not in targets or not parts[1] or info.is_dir():
+            continue
+        name = os.path.basename(parts[1])
+        if name.startswith("."):
+            continue
+        with zf.open(info) as src, open(os.path.join(targets[parts[0]], name), "wb") as dst:
+            shutil.copyfileobj(src, dst, 1024 * 1024)
+    return data
+
+
 def _read_import(sig: Signage, content: bytes) -> dict[str, Any]:
     if content[:2] != b"PK":
         return json.loads(content.decode("utf-8"))
     with zipfile.ZipFile(io.BytesIO(content)) as zf:
-        data = json.loads(zf.read("data.json").decode("utf-8"))
-        targets = {"media": sig.media_dir, "originals": sig.original_dir, "fonts": sig.font_dir}
-        for info in zf.infolist():
-            parts = info.filename.split("/")
-            if len(parts) != 2 or parts[0] not in targets or not parts[1] or info.is_dir():
-                continue
-            name = os.path.basename(parts[1])
-            if name.startswith("."):
-                continue
-            media_util.write_file(os.path.join(targets[parts[0]], name), zf.read(info))
-    return data
+        return _extract_zip(sig, zf)
+
+
+def read_import_file(sig: Signage, path: str) -> dict[str, Any]:
+    """Import from a file on the HA file system (no upload size limit)."""
+    with open(path, "rb") as fh:
+        magic = fh.read(2)
+    if magic != b"PK":
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    with zipfile.ZipFile(path) as zf:
+        return _extract_zip(sig, zf)
+
+
+async def async_import_file(hass: HomeAssistant, sig: Signage, path: str) -> None:
+    """Replace the whole configuration with an export file from disk."""
+    data = await hass.async_add_executor_job(read_import_file, sig, path)
+    if not isinstance(data, dict) or "settings" not in data:
+        raise ValueError("Ungültige Datei (kein Signage-Export)")
+    sig.store.replace_all(data)
+    await sig.store.async_save_now()
+    sig.reload_players()
 
 
 class ImportView(HomeAssistantView):
