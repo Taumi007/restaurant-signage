@@ -1,7 +1,7 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
-  contextMenu, withMenu, tagInput,
+  contextMenu, withMenu, tagInput, setDirty, ACT,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
@@ -207,6 +207,8 @@ class SignagePanel extends HTMLElement {
 
   setTab(t) {
     if (this.editor && !confirm("Editor verlassen? Ungespeicherte Änderungen gehen verloren.")) return;
+    if (this.unsaved && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
+    this.unsaved = false;
     this.closeEditor();
     this.tab = t;
     localStorage.setItem("signage_tab", t);
@@ -978,16 +980,15 @@ class SignagePanel extends HTMLElement {
     return h("div", { class: "card" },
       h("div", { class: "row", style: { marginBottom: "12px" } },
         h("h2", { class: "grow", style: { margin: 0 } }, "Layouts"),
+        this.dotsMenu(() => [
+          ["Angezeigte Layouts exportieren …", () => this.exportLayouts(shown)],
+          ["Alle Layouts exportieren …", () => this.exportLayouts(sorted)],
+          "-",
+          ["Layouts importieren …", () => this.importLayouts()],
+        ], "Import / Export"),
         btn("+ Querformat", () => this.openLayout({ name: "Neues Layout", width: 3840, height: 2160, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
-        btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] })),
-        btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", enabled: true, tags: [], layers: [] })),
-        h("select", {
-          class: "btn", title: "Import / Export",
-          onchange: (e) => { const v = e.target.value; e.target.value = ""; if (v === "exp") this.exportLayouts(shown); else if (v === "expall") this.exportLayouts(sorted); else if (v === "imp") this.importLayouts(); },
-        }, h("option", { value: "" }, "Import/Export ▾"),
-          h("option", { value: "exp" }, "Angezeigte Layouts exportieren"),
-          h("option", { value: "expall" }, "Alle Layouts exportieren"),
-          h("option", { value: "imp" }, "Layouts importieren …"))),
+        btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
+        btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", enabled: true, tags: [], layers: [] }), "primary")),
       h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
         sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
         sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["static", "Statisch (Plakat / Folie)"], ["overlay", "Overlay (Deko für Tags)"]], { onChange: fill }),
@@ -1096,21 +1097,30 @@ class SignagePanel extends HTMLElement {
 
   // ================================================================== PRESENTATIONS
   tab_presentations() {
+    const open = async (id) => {
+      if (id === this.presId) return;
+      if (this.unsaved && !(await confirmBox(this.root, "Die aktuelle Präsentation hat ungespeicherte Änderungen. Verwerfen?"))) return;
+      this.unsaved = false;
+      this.presId = id; this.render();
+    };
     const list = h("div", { class: "card", style: { minWidth: "240px" } },
       h("div", { class: "row", style: { marginBottom: "8px" } }, h("h2", { class: "grow", style: { margin: 0 } }, "Präsentationen"),
         btn("+ Neu", async () => {
+          if (this.unsaved && !(await confirmBox(this.root, "Die aktuelle Präsentation hat ungespeicherte Änderungen. Verwerfen?"))) return;
+          this.unsaved = false;
           const p = await this.save("presentations", { name: "Neue Präsentation", shuffle: false, default_duration: this.data.settings.default_duration, default_transition: "", slides: [] });
           this.presId = p.id; this.render();
         }, "primary small")),
-      this.data.presentations.map((p) => withMenu(h("div", { class: "layer", style: { padding: "8px", borderRadius: "6px", cursor: "pointer", background: p.id === this.presId ? "rgba(3,169,244,.15)" : "" }, onclick: () => { this.presId = p.id; this.render(); } },
-        h("b", null, p.name), " ", h("span", { class: "muted" }, `· ${(p.slides || []).length} Einträge`),
-        p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null), () => [
-        ["Öffnen", () => { this.presId = p.id; this.render(); }],
-        ["Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; const r = await this.save("presentations", c); this.presId = r.id; this.render(); }],
+      this.data.presentations.map((p) => withMenu(h("div", { class: "preslist" + (p.id === this.presId ? " on" : ""), onclick: () => open(p.id) },
+        h("div", { class: "nm" }, p.name),
+        h("div", { class: "muted", style: { fontSize: "12px" } }, `${(p.slides || []).length} Einträge`,
+          p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null)), () => [
+        ["Öffnen", () => open(p.id)],
+        ["Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; const r = await this.save("presentations", c); this.unsaved = false; this.presId = r.id; this.render(); }],
         ["Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }, "", p.id === this.data.settings.default_presentation_id],
         ["Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)],
         "-",
-        ["Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { if (this.presId === p.id) this.presId = null; this.render(); } }, "danger"],
+        ["Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { if (this.presId === p.id) { this.presId = null; this.unsaved = false; } this.render(); } }, "danger"],
       ])));
     const pres = this.data.presentations.find((p) => p.id === this.presId) || this.data.presentations[0];
     if (pres) this.presId = pres.id;
@@ -1120,10 +1130,13 @@ class SignagePanel extends HTMLElement {
 
   presentationEditor(p) {
     p.slides = p.slides || [];
+    this.unsaved = false;
     const slidesBox = h("div", { class: "slides" });
-    const saveBtn = btn("Speichern", async () => { await this.save("presentations", p); saveBtn.textContent = "Speichern"; this.render(); }, "primary");
-    const dirty = () => { saveBtn.textContent = "Speichern *"; };
+    const saveBtn = btn("Speichern", async () => { await this.save("presentations", p); this.unsaved = false; setDirty(saveBtn, false); this.render(); }, "primary");
+    const dirty = () => { this.unsaved = true; setDirty(saveBtn, true); };
     const firstItemLayout = this.data.layouts.find((l) => l.enabled !== false && (l.purpose || "item") === "item" && l.width >= l.height) || this.data.layouts[0];
+    const newSlide = (o) => ({ id: Math.random().toString(36).slice(2, 10), layout_id: "", duration: null, transition: "", enabled: true, ...o });
+    const add = (slides) => { p.slides.push(...slides); dirty(); renderSlides(); };
 
     const describe = (s) => {
       if (s.kind === "item") { const i = this.data.items.find((x) => x.id === s.item_id); return i ? ["Produkt", i.name + (i.active === false ? " (inaktiv)" : "")] : ["Produkt", "⚠ gelöscht"]; }
@@ -1132,9 +1145,21 @@ class SignagePanel extends HTMLElement {
         return ["Kategorie (dynamisch)", `${this.catName(s.category) || "?"} – ${n} Produkte`];
       }
       if (s.kind === "media") { const m = this.mediaById(s.media_id); return ["Plakat/Bild", m ? m.name : "⚠ gelöscht"]; }
-      if (s.kind === "camera") return ["Kamera", (s.camera_entities || []).join(", ")];
+      if (s.kind === "camera") return ["Kamera", (s.camera_entities || []).map((e) => this.camName(e)).join(", ")];
       if (s.kind === "layout") { const l = this.data.layouts.find((x) => x.id === s.layout_id); return ["Statische Folie", l ? l.name : "?"]; }
       return [s.kind, ""];
+    };
+
+    // copy settings of one slide to all others
+    const applyAll = (src, what) => {
+      for (const t of p.slides) {
+        if (t === src) continue;
+        if ((what === "layout" || what === "all") && ["item", "category"].includes(t.kind) && ["item", "category"].includes(src.kind)) t.layout_id = src.layout_id || "";
+        if (what === "duration" || what === "all") t.duration = src.duration ?? null;
+        if (what === "transition" || what === "all") t.transition = src.transition || "";
+        if (what === "enabled" || what === "all") t.enabled = src.enabled !== false;
+      }
+      dirty(); renderSlides(); this.toast("Für alle übernommen");
     };
 
     let dragIdx = null;
@@ -1144,33 +1169,40 @@ class SignagePanel extends HTMLElement {
         const [kind, label] = describe(s);
         const cv = h("canvas", { width: 192, height: 108 });
         this.lazyDraw(cv, () => this.slideThumb(cv, s, firstItemLayout));
-        const layOpts = [["", "Zufällig"], ...this.data.layouts.filter((l) => l.purpose !== "static").map((l) => [l.id, l.name])];
-        const row = h("div", { class: "slide" + (s.enabled === false ? " off" : ""), draggable: true },
-          h("span", { class: "handle" }, iconSvg(I.drag)), cv,
-          h("div", { class: "grow", style: { minWidth: "140px" } }, h("div", { class: "muted", style: { fontSize: "11px" } }, kind), h("b", null, label)),
-          (s.kind === "item" || s.kind === "category") ? field("Layout", sel(s, "layout_id", layOpts, { onChange: () => { dirty(); renderSlides(); } })) : null,
-          s.kind === "media" ? field("Einpassen", sel(s, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]], { onChange: dirty })) : null,
-          s.kind === "media" ? field("Hintergrund", sel(s, "background", [["#000000", "Schwarz"], ["blur", "Unscharf"], ["#ffffff", "Weiß"]], { onChange: dirty })) : null,
-          field("Dauer s", num(s, "duration", { placeholder: String(p.default_duration || this.data.settings.default_duration), width: "70px", onChange: dirty })),
-          field("Übergang", sel(s, "transition", TRANSITIONS, { onChange: dirty })),
-          h("label", { class: "check", title: "Aktiv" }, h("input", { type: "checkbox", checked: s.enabled !== false,
-            onchange: (e) => { s.enabled = e.target.checked; dirty(); e.target.closest(".slide").classList.toggle("off", !s.enabled); } })),
-          iconBtn(I.up, "Nach oben", () => { if (idx > 0) { [p.slides[idx - 1], p.slides[idx]] = [p.slides[idx], p.slides[idx - 1]]; dirty(); renderSlides(); } }),
-          iconBtn(I.down, "Nach unten", () => { if (idx < p.slides.length - 1) { [p.slides[idx + 1], p.slides[idx]] = [p.slides[idx], p.slides[idx + 1]]; dirty(); renderSlides(); } }),
-          iconBtn(I.del, "Entfernen", () => { p.slides.splice(idx, 1); dirty(); renderSlides(); }, "danger"));
-        const moveTo = (to) => { const [m] = p.slides.splice(idx, 1); p.slides.splice(to, 0, m); dirty(); renderSlides(); };
-        withMenu(row, () => [
+        const layOpts = [["", "Zufällig"], ...this.data.layouts.filter((l) => !["static", "overlay"].includes(l.purpose)).map((l) => [l.id, l.name])];
+        const moveTo = (to) => { if (to < 0 || to >= p.slides.length) return; const [m] = p.slides.splice(idx, 1); p.slides.splice(to, 0, m); dirty(); renderSlides(); };
+        const menu = () => [
           ["Nach oben", () => moveTo(idx - 1), "", idx === 0],
           ["Nach unten", () => moveTo(idx + 1), "", idx === p.slides.length - 1],
           ["An den Anfang", () => moveTo(0), "", idx === 0],
           ["Ans Ende", () => moveTo(p.slides.length - 1), "", idx === p.slides.length - 1],
+          "-",
+          ["Für alle übernehmen: alle Einstellungen", () => applyAll(s, "all")],
+          ["Für alle übernehmen: Layout", () => applyAll(s, "layout"), "", !["item", "category"].includes(s.kind)],
+          ["Für alle übernehmen: Dauer", () => applyAll(s, "duration")],
+          ["Für alle übernehmen: Übergang", () => applyAll(s, "transition")],
+          ["Für alle übernehmen: " + (s.enabled === false ? "Inaktiv" : "Aktiv"), () => applyAll(s, "enabled")],
           "-",
           ["Duplizieren", () => { p.slides.splice(idx + 1, 0, { ...clone(s), id: Math.random().toString(36).slice(2, 10) }); dirty(); renderSlides(); }],
           [s.enabled === false ? "Aktivieren" : "Deaktivieren", () => { s.enabled = s.enabled === false; dirty(); renderSlides(); }],
           s.kind === "item" ? ["Produkt bearbeiten", () => { const it = this.data.items.find((x) => x.id === s.item_id); if (it) this.editItem(it); }] : null,
           "-",
           ["Entfernen", () => { p.slides.splice(idx, 1); dirty(); renderSlides(); }, "danger"],
-        ]);
+        ];
+        const row = withMenu(h("div", { class: "slide" + (s.enabled === false ? " off" : ""), draggable: true },
+          h("span", { class: "handle" }, iconSvg(I.drag)), cv,
+          h("div", { class: "grow", style: { minWidth: "140px" } }, h("div", { class: "muted", style: { fontSize: "11px" } }, kind), h("b", null, label)),
+          (s.kind === "item" || s.kind === "category") ? field("Layout", sel(s, "layout_id", layOpts, { onChange: () => { dirty(); renderSlides(); } })) : null,
+          s.kind === "media" ? field("Einpassen", sel(s, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]], { onChange: dirty })) : null,
+          s.kind === "media" ? field("Hintergrund", sel(s, "background", [["#000000", "Schwarz"], ["blur", "Unscharf"], ["#ffffff", "Weiß"]], { onChange: dirty })) : null,
+          field("Dauer (s)", num(s, "duration", { placeholder: String(p.default_duration || this.data.settings.default_duration), width: "70px", onChange: dirty })),
+          field("Übergang", sel(s, "transition", TRANSITIONS, { onChange: dirty })),
+          h("label", { class: "check", title: "Aktiv" }, h("input", { type: "checkbox", checked: s.enabled !== false,
+            onchange: (e) => { s.enabled = e.target.checked; dirty(); e.target.closest(".slide").classList.toggle("off", !s.enabled); } })),
+          iconBtn(I.up, "Nach oben", () => moveTo(idx - 1)),
+          iconBtn(I.down, "Nach unten", () => moveTo(idx + 1)),
+          iconBtn(I.del, "Entfernen", () => { p.slides.splice(idx, 1); dirty(); renderSlides(); }, "danger"),
+          this.dotsMenu(menu, "Mehr")), menu);
         row.addEventListener("dragstart", (e) => { dragIdx = idx; e.dataTransfer.effectAllowed = "move"; });
         row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("dragover"); });
         row.addEventListener("dragleave", () => row.classList.remove("dragover"));
@@ -1183,107 +1215,140 @@ class SignagePanel extends HTMLElement {
         });
         slidesBox.appendChild(row);
       });
-      if (!p.slides.length) slidesBox.appendChild(h("p", { class: "muted" }, "Noch leer – unten Produkte anhaken und hinzufügen."));
+      if (!p.slides.length) slidesBox.appendChild(h("p", { class: "muted" }, "Noch leer – oben über „Produkte“, „Kategorie“ … Folien hinzufügen."));
     };
     renderSlides();
 
-    const newSlide = (o) => ({ id: Math.random().toString(36).slice(2, 10), layout_id: "", duration: null, transition: "", enabled: true, ...o });
-
-    // checklist of items
-    const checked = new Set();
-    const checklist = h("div", { style: { maxHeight: "360px", overflow: "auto", border: "1px solid var(--line)", borderRadius: "8px", padding: "8px" } });
-    const cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
-    const groups = [...cats.map((c) => [c, this.data.items.filter((i) => i.category === c.id)]),
-      [{ id: "", name: "Ohne Kategorie" }, this.data.items.filter((i) => !cats.some((c) => c.id === i.category))]];
-    const inPres = new Set(p.slides.filter((s) => s.kind === "item").map((s) => s.item_id));
-    for (const [c, items] of groups) {
-      if (!items.length) continue;
-      const boxes = [];
-      const all = h("input", { type: "checkbox", onchange: (e) => { for (const b of boxes) { b.checked = e.target.checked; b.onchange(); } } });
-      checklist.appendChild(h("div", { style: { marginTop: "6px" } }, h("label", { class: "check" }, all, h("b", null, c.name))));
-      for (const i of items) {
-        const b = h("input", { type: "checkbox" });
-        b.onchange = () => (b.checked ? checked.add(i.id) : checked.delete(i.id));
-        boxes.push(b);
-        checklist.appendChild(h("label", { class: "check", style: { display: "flex", marginLeft: "24px" } }, b,
-          h("span", { style: { opacity: i.active === false ? 0.5 : 1 } }, i.name, " ", h("span", { class: "muted" }, this.formatPrice(i.price)), inPres.has(i.id) ? h("span", { class: "pill" }, "bereits enthalten") : null)));
+    // ---------------------------------------------------------- shuffle / sort
+    const shuffle = () => {
+      if (p.slides.length < 2) return;
+      for (let i = p.slides.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [p.slides[i], p.slides[j]] = [p.slides[j], p.slides[i]];
       }
-    }
-    const addCat = { c: cats[0] ? cats[0].id : "" };
-    const addCam = { e: "" };
-    const camList = this.entityOptions(["camera"]);
-    const staticLayouts = this.data.layouts.filter((l) => l.purpose === "static");
-    const addStatic = { l: staticLayouts[0] ? staticLayouts[0].id : "" };
+      dirty(); renderSlides();
+    };
+    // products and dynamic categories are sorted; posters, cameras and static slides keep their order at the end
+    const sortBy = (what, dir) => {
+      const itemOf = (s) => (s.kind === "item" ? this.data.items.find((x) => x.id === s.item_id) : null);
+      const key = (s) => {
+        if (s.kind === "category") return [0, this.catName(s.category) || "", ""];
+        const i = itemOf(s);
+        if (i) return [0, this.catName(i.category) || "", i.name || ""];
+        return [1, "", ""];
+      };
+      const keyed = p.slides.map((s, idx) => ({ s, k: key(s), idx }));
+      keyed.sort((a, b) => {
+        if (a.k[0] !== b.k[0]) return a.k[0] - b.k[0];
+        if (a.k[0] === 1) return a.idx - b.idx;
+        const c = what === "category"
+          ? (a.k[1].localeCompare(b.k[1], "de") || (a.s.kind === "category" ? -1 : b.s.kind === "category" ? 1 : 0) || a.k[2].localeCompare(b.k[2], "de"))
+          : (a.k[2].localeCompare(b.k[2], "de") || a.k[1].localeCompare(b.k[1], "de"));
+        return c * dir || a.idx - b.idx;
+      });
+      p.slides = keyed.map((x) => x.s);
+      dirty(); renderSlides();
+    };
+    const sortSel = h("select", { class: "btn", title: "Sortieren", style: { width: "auto" }, onchange: (e) => {
+      const v = e.target.value; e.target.value = "";
+      if (v) { const [w, d] = v.split(":"); sortBy(w, Number(d)); }
+    } }, h("option", { value: "" }, "Sortieren ▾"),
+      h("option", { value: "category:1" }, "Nach Kategorie A → Z"), h("option", { value: "category:-1" }, "Nach Kategorie Z → A"),
+      h("option", { value: "name:1" }, "Nach Produktname A → Z"), h("option", { value: "name:-1" }, "Nach Produktname Z → A"));
 
+    // ---------------------------------------------------------- add dialogs
+    const addProducts = () => {
+      const pick = { item_ids: [] };
+      modal(this.root, "Produkte hinzufügen", this.itemPickerTable(pick), [
+        ["Abbrechen", (c) => c()],
+        ["+ Hinzufügen", (c) => {
+          const order = this.data.items.filter((i) => pick.item_ids.includes(i.id))
+            .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name, "de"));
+          if (!order.length) { this.toast("Keine Produkte gewählt", true); return; }
+          c(); add(order.map((i) => newSlide({ kind: "item", item_id: i.id })));
+          this.toast(`${order.length} hinzugefügt – Speichern nicht vergessen`);
+        }, "primary"],
+      ], { wide: true });
+    };
+    const addCategory = () => {
+      const cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+      const st = { c: cats[0] ? cats[0].id : "" };
+      modal(this.root, "Produkt-Kategorie hinzufügen (dynamisch)", h("div", null,
+        field("Kategorie", sel(st, "c", cats.map((c) => [c.id, `${c.name} (${this.data.items.filter((i) => i.category === c.id && i.active !== false).length} aktive Produkte)`]))),
+        h("p", { class: "muted", style: { fontSize: "12px" } }, "Alle aktiven Produkte der Kategorie werden gezeigt – neue oder deaktivierte Produkte werden automatisch berücksichtigt.")), [
+        ["Abbrechen", (c) => c()],
+        ["+ Hinzufügen", (c) => { if (!st.c) return; c(); add([newSlide({ kind: "category", category: st.c })]); }, "primary"],
+      ]);
+    };
+    const addMedia = async () => { const m = await this.pickMedia("poster"); if (m) add([newSlide({ kind: "media", media_id: m.id, fit: "contain", background: "#000000" })]); };
+    const addStatic = () => {
+      const statics = this.data.layouts.filter((l) => l.purpose === "static");
+      const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))" } });
+      const dlg = modal(this.root, "Statische Folie hinzufügen", statics.length ? grid
+        : h("p", { class: "muted" }, "Noch keine Layouts mit Zweck „Statisch“ – unter Layouts anlegen (z. B. eine Happy-Hour-Folie)."), [["Abbrechen", (c) => c()]], { wide: true });
+      for (const l of statics) {
+        const cv = h("canvas", { style: { width: "100%", background: "#000", borderRadius: "6px", aspectRatio: `${l.width}/${l.height}`, maxHeight: "180px", objectFit: "contain" } });
+        this.lazyDraw(cv, () => this.thumb(cv, l, { restaurant: this.data.settings.restaurant_name }, 240));
+        grid.appendChild(h("div", { class: "card", style: { margin: 0, cursor: "pointer" }, onclick: () => { dlg.close(); add([newSlide({ kind: "layout", layout_id: l.id })]); } },
+          cv, h("b", null, l.name)));
+      }
+    };
+    const addCamera = () => {
+      const cams = (this.data.settings.cameras || []).filter((c) => c.entity_id);
+      const chosen = new Set();
+      const listBox = h("div", { class: "camlist" }, cams.map((c) => h("label", { class: "check camrow" },
+        h("input", { type: "checkbox", onchange: (e) => (e.target.checked ? chosen.add(c.entity_id) : chosen.delete(c.entity_id)) }),
+        h("span", null, h("b", null, this.camName(c.entity_id)), h("div", { class: "muted mono" }, c.entity_id)))));
+      modal(this.root, "Kamera hinzufügen", h("div", null,
+        cams.length ? listBox : h("p", { class: "muted" }, "Noch keine Kameras freigegeben – unter Einstellungen → Kameras hinzufügen."),
+        cams.length ? h("p", { class: "muted", style: { fontSize: "12px" } }, "Mehrere Kameras werden als Kachelwand gezeigt.") : null), [
+        ["Abbrechen", (c) => c()],
+        ["+ Hinzufügen", (c) => {
+          if (!chosen.size) { this.toast("Keine Kamera gewählt", true); return; }
+          c(); add([newSlide({ kind: "camera", camera_entities: [...chosen], duration: 30 })]);
+        }, "primary"],
+      ]);
+    };
+
+    const SHUFFLE = "M14.83 13.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13M14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41z";
+    const nameInp = h("input", { class: "titleinp", value: p.name || "", placeholder: "Name der Präsentation", oninput: (e) => { p.name = e.target.value; dirty(); } });
     return h("div", null,
       h("div", { class: "card" },
         h("div", { class: "row" },
-          h("span", { class: "grow" }, field("Name", text(p, "name", { onChange: dirty }))),
-          field("Standard-Dauer s", num(p, "default_duration", { width: "90px", onChange: dirty })),
-          field("Standard-Übergang", sel(p, "default_transition", TRANSITIONS, { onChange: dirty })),
-          check(p, "shuffle", "Zufällige Reihenfolge", { onChange: dirty })),
+          h("span", { class: "grow", style: { display: "flex" } }, nameInp),
+          this.dotsMenu(() => [
+            ["Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }, "", p.id === this.data.settings.default_presentation_id],
+            ["Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)],
+          ]),
+          btn("Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { this.presId = null; this.unsaved = false; this.render(); } }, "danger"),
+          btn("Duplizieren", async () => {
+            if (this.unsaved && !(await confirmBox(this.root, "Ungespeicherte Änderungen werden nicht mitkopiert. Trotzdem duplizieren?"))) return;
+            const c = clone(this.data.presentations.find((x) => x.id === p.id) || p); delete c.id; c.name += " (Kopie)";
+            const r = await this.save("presentations", c); this.unsaved = false; this.presId = r.id; this.render();
+          }, "act-dup"),
+          saveBtn),
         h("div", { class: "row", style: { marginTop: "12px" } },
-          saveBtn,
-          btn("Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }),
-          btn("Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)),
-          h("span", { class: "grow" }),
-          btn("Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; const r = await this.save("presentations", c); this.presId = r.id; this.render(); }),
-          btn("Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { this.presId = null; this.render(); } }, "danger"))),
+          field("Standard-Dauer (s)", num(p, "default_duration", { width: "90px", onChange: dirty })),
+          field("Standard-Übergang", sel(p, "default_transition", TRANSITIONS, { onChange: dirty })),
+          h("span", { style: { paddingTop: "16px" } }, check(p, "shuffle", "Bei jedem Durchlauf zufällige Reihenfolge", { onChange: dirty })))),
       h("div", { class: "card" },
         h("div", { class: "row", style: { alignItems: "center" } },
           h("h2", { class: "grow", style: { margin: 0 } }, "Ablauf"),
-          btn("🔀 Mischen", () => {
-            if (p.slides.length < 2) return;
-            for (let i = p.slides.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [p.slides[i], p.slides[j]] = [p.slides[j], p.slides[i]];
-            }
-            dirty(); renderSlides();
-          }),
-          btn("Nach Kategorie sortieren", () => {
-            // Produkte & dynamische Kategorien nach Kategorie-Reihenfolge, darin Kategorie-Folie zuerst,
-            // dann Produkte nach Sortierung/Name. Plakate, Kameras, statische Folien ans Ende (Reihenfolge bleibt).
-            const key = (s, idx) => {
-              if (s.kind === "category") return [this.catSort(s.category), 0, 0, "", idx];
-              if (s.kind === "item") {
-                const i = this.data.items.find((x) => x.id === s.item_id);
-                if (!i) return [99999, 2, 0, "", idx];
-                return [this.catSort(i.category), 1, i.sort || 0, i.name || "", idx];
-              }
-              return [100000, 0, 0, "", idx];
-            };
-            const keyed = p.slides.map((s, idx) => [key(s, idx), s]);
-            keyed.sort(([a], [b]) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]) || a[3].localeCompare(b[3], "de") || (a[4] - b[4]));
-            p.slides = keyed.map(([, s]) => s);
-            dirty(); renderSlides();
-          })),
-        slidesBox),
-      h("div", { class: "card" }, h("h2", null, "Hinzufügen"),
-        h("div", { class: "grid2" },
-          h("div", null, h("h3", null, "Produkte aus der Datenbank"), checklist,
-            h("div", { class: "row", style: { marginTop: "8px" } },
-              btn("Angehakte hinzufügen", () => {
-                for (const i of this.data.items) if (checked.has(i.id)) p.slides.push(newSlide({ kind: "item", item_id: i.id }));
-                dirty(); renderSlides();
-                this.toast(`${checked.size} hinzugefügt – Speichern nicht vergessen`);
-              }, "primary"))),
-          h("div", null,
-            h("h3", null, "Ganze Kategorie (dynamisch)"),
-            h("p", { class: "muted", style: { fontSize: "12px" } }, "Neue/deaktivierte Produkte der Kategorie werden automatisch berücksichtigt."),
-            h("div", { class: "row" }, sel(addCat, "c", cats.map((c) => [c.id, c.name])),
-              btn("Hinzufügen", () => { p.slides.push(newSlide({ kind: "category", category: addCat.c })); dirty(); renderSlides(); })),
-            h("h3", { style: { marginTop: "16px" } }, "Plakat / Bild"),
-            btn("Bild wählen…", async () => { const m = await this.pickMedia("poster"); if (m) { p.slides.push(newSlide({ kind: "media", media_id: m.id, fit: "contain", background: "#000000" })); dirty(); renderSlides(); } }),
-            h("h3", { style: { marginTop: "16px" } }, "Statische Folie (Layout ohne Produkt)"),
-            staticLayouts.length ? h("div", { class: "row" }, sel(addStatic, "l", staticLayouts.map((l) => [l.id, l.name])),
-              btn("Hinzufügen", () => { p.slides.push(newSlide({ kind: "layout", layout_id: addStatic.l })); dirty(); renderSlides(); }))
-              : h("p", { class: "muted", style: { fontSize: "12px" } }, "Lege ein Layout mit Zweck „Statisch“ an (z. B. Happy-Hour-Folie)."),
-            h("h3", { style: { marginTop: "16px" } }, "Kamera (UniFi Protect / HA)"),
-            h("div", { class: "row" }, text(addCam, "e", { list: camList, placeholder: "camera.eingang, camera.terrasse" }),
-              btn("Hinzufügen", () => {
-                const ents = addCam.e.split(",").map((x) => x.trim()).filter(Boolean);
-                if (ents.length) { p.slides.push(newSlide({ kind: "camera", camera_entities: ents, duration: 30 })); dirty(); renderSlides(); }
-              }))))));
+          h("button", { class: "btn ib", title: "Reihenfolge einmalig zufällig mischen", onclick: shuffle }, iconSvg(SHUFFLE), h("span", null, "Mischen")),
+          sortSel),
+        h("div", { class: "row", style: { justifyContent: "flex-end", gap: "6px", margin: "10px 0 12px" } },
+          btn("+ Produkte", addProducts, "primary small"),
+          btn("+ Produkt-Kategorie (dynamisch)", addCategory, "primary small"),
+          btn("+ Bild / Plakat", addMedia, "primary small"),
+          btn("+ Statische Folie", addStatic, "primary small"),
+          btn("+ Kamera", addCamera, "primary small")),
+        slidesBox));
+  }
+
+  camName(entity) {
+    const c = (this.data.settings.cameras || []).find((x) => x.entity_id === entity);
+    const st = this._hass && this._hass.states[entity];
+    return (c && c.name) || (st && st.attributes.friendly_name) || entity;
   }
 
   async slideThumb(cv, s, defLayout) {
@@ -1369,14 +1434,20 @@ class SignagePanel extends HTMLElement {
     return h("div", null,
       h("div", { class: "card" },
         h("div", { class: "row", style: { marginBottom: "12px" } },
-          btn("‹", () => { this.calMonth = new Date(year, month - 1, 1); this.render(); }, "small"),
-          h("h2", { style: { margin: 0, minWidth: "180px", textAlign: "center" } }, first.toLocaleDateString("de-AT", { month: "long", year: "numeric" })),
-          btn("›", () => { this.calMonth = new Date(year, month + 1, 1); this.render(); }, "small"),
-          btn("Heute", () => { this.calMonth = new Date(); this.render(); }, "small"),
+          h("button", { class: "btn calnav", title: "Vorheriger Monat", onclick: () => { this.calMonth = new Date(year, month - 1, 1); this.render(); } }, iconSvg("M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z")),
+          sel({ m: month }, "m", ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"].map((n, i) => [i, n]),
+            { onChange: (v) => { this.calMonth = new Date(year, Number(v), 1); this.render(); } }),
+          h("input", { type: "number", value: year, min: 2000, max: 2100, style: { width: "90px" }, title: "Jahr",
+            onchange: (e) => { const y = Number(e.target.value); if (y > 1999 && y < 2101) { this.calMonth = new Date(y, month, 1); this.render(); } } }),
+          h("button", { class: "btn calnav", title: "Nächster Monat", onclick: () => { this.calMonth = new Date(year, month + 1, 1); this.render(); } }, iconSvg("M8.59 16.59L10 18l6-6-6-6-1.41 1.41L13.17 12z")),
+          btn("Heute", () => { this.calMonth = new Date(); this.render(); }),
           h("span", { class: "grow" }),
-          h("span", { class: "ev poster", style: { display: "inline" } }, "Plakat"), h("span", { class: "ev highlight", style: { display: "inline" } }, "Hervorhebung"), h("span", { class: "ev override", style: { display: "inline" } }, "Präsentation"), h("span", { class: "ev theme", style: { display: "inline" } }, "Tags"),
           btn("+ Event", () => this.editEvent({ mode: "poster", enabled: true, date_from: todayIso, every_n: 4 }), "primary")),
-        cal, h("small", { class: "muted" }, "Doppelklick auf einen Tag legt ein Event an.")),
+        cal,
+        h("div", { class: "row", style: { marginTop: "8px" } },
+          h("small", { class: "muted grow" }, "Doppelklick auf einen Tag legt ein Event an."),
+          h("span", { class: "muted", style: { fontSize: "13px" } }, "Legende:"),
+          [["poster", "Plakat / Folie"], ["highlight", "Hervorhebung"], ["override", "Präsentation"], ["theme", "Tags"]].map(([k, l]) => h("span", { class: "ev legend " + k }, l)))),
       h("div", { class: "card" },
         h("div", { class: "row", style: { marginBottom: "8px" } },
           h("h2", { class: "grow", style: { margin: 0 } }, "Alle Events"),
@@ -1450,8 +1521,8 @@ class SignagePanel extends HTMLElement {
             thumbs.appendChild(withMenu(h("div", { style: { width: "124px" } }, pic,
               h("div", { class: "muted", style: { fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: label }, label),
               h("div", { class: "row", style: { gap: "0" } },
-                iconBtn("M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z", "Nach vorne", () => move(-1)),
-                iconBtn("M8.6 16.6L10 18l6-6-6-6-1.4 1.4 4.6 4.6z", "Nach hinten", () => move(1)),
+                iconBtn(I.left, "Nach vorne", () => move(-1)),
+                iconBtn(I.right, "Nach hinten", () => move(1)),
                 iconBtn(I.del, "Entfernen", () => { e.entries.splice(idx, 1); fill(); }, "danger"))), () => [
               ["Nach vorne", () => move(-1), "", idx === 0],
               ["Nach hinten", () => move(1), "", idx === e.entries.length - 1],
@@ -1628,18 +1699,26 @@ class SignagePanel extends HTMLElement {
     renderSpec();
     const saveHours = async () => {
       await this.api("PUT", "/settings", { opening_hours: s.opening_hours, special_days: s.special_days, pre_run_min: s.pre_run_min, post_run_min: s.post_run_min });
+      this.unsaved = false;
       await this.refresh(); this.toast("Gespeichert");
     };
-    return h("div", null,
-      h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Öffnungszeiten"), btn("Speichern", saveHours, "primary")),
+    const save1 = btn("Speichern", saveHours, "primary"), save2 = btn("Speichern", saveHours, "primary");
+    const mark = () => { this.unsaved = true; setDirty(save1, true); setDirty(save2, true); };
+    const root = h("div", null,
+      h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Öffnungszeiten"), save1),
         h("p", { class: "muted" }, "Schließzeiten nach Mitternacht (z. B. 02:00) sind möglich. Gruppen mit Modus „Nach Öffnungszeiten“ schalten die Fernseher automatisch."),
         daysBox,
         h("div", { class: "row", style: { marginTop: "12px" } },
           field("Vorlauf (Minuten vor Öffnung einschalten)", num(s, "pre_run_min", { min: 0 })),
           field("Nachlauf (Minuten nach Schließung ausschalten)", num(s, "post_run_min", { min: 0 })))),
       h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Sondertage (Feiertage, Betriebsurlaub)"),
-        btn("+ Sondertag", () => { s.special_days.push({ date: isoDate(new Date()), closed: true }); renderSpec(); }), btn("Speichern", saveHours, "primary")),
+        btn("+ Sondertag", () => { s.special_days.push({ date: isoDate(new Date()), closed: true }); renderSpec(); }), save2),
         specBox));
+    // any edit / added or removed row marks the page as unsaved
+    root.addEventListener("input", mark);
+    root.addEventListener("change", mark);
+    root.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.classList.contains("save")) mark(); });
+    return root;
   }
 
   // ================================================================== DISPLAYS
@@ -1750,7 +1829,7 @@ class SignagePanel extends HTMLElement {
     s.ticker_style = s.ticker_style || {};
     s.palette = s.palette || [];
     let dirty = false;
-    const mark = () => { if (!dirty) { dirty = true; saveBtn.textContent = "Speichern *"; } };
+    const mark = () => { this.unsaved = true; if (!dirty) { dirty = true; setDirty(saveBtn, true); } };
     const saveSettings = async () => {
       const body = clone(s);
       delete body.opening_hours; delete body.special_days;
@@ -1759,7 +1838,8 @@ class SignagePanel extends HTMLElement {
       await this.api("PUT", "/settings", body);
       dirty = false;
       await this.refresh(false);
-      saveBtn.textContent = "Speichern";
+      setDirty(saveBtn, false);
+      this.unsaved = false;
       this.toast("Gespeichert");
     };
     const saveBtn = btn("Speichern", saveSettings, "primary");

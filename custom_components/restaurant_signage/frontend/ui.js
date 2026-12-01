@@ -179,8 +179,44 @@ export function multiCheck(values, options, onChange) {
     }), h("span", null, l))));
 }
 
+// icons for action buttons (24×24 paths)
+export const ACT = {
+  add: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
+  save: "M15 9H5V5h10m-3 14a3 3 0 110-6 3 3 0 010 6m5-16H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V7l-4-4z",
+  del: "M6 19a2 2 0 002 2h8a2 2 0 002-2V7H6v12M19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z",
+  upload: "M9 16h6v-6h4l-7-7-7 7h4v6m-4 2h14v2H5v-2z",
+  warn: "M1 21h22L12 2 1 21m12-3h-2v-2h2v2m0-4h-2v-4h2v4z",
+  dup: "M16 1H4a2 2 0 00-2 2v14h2V3h12V1m3 4H8a2 2 0 00-2 2v14a2 2 0 002 2h11a2 2 0 002-2V7a2 2 0 00-2-2m0 16H8V7h11v14z",
+};
+
+/**
+ * Button. Action buttons get their icon automatically from the label:
+ * "+ …" → plus, "Speichern" → disk (with a slot for the unsaved-changes warning),
+ * "Löschen" → trash, "Hochladen"/"Importieren" → upload. Pass kind explicitly via cls ("act-add" …) if needed.
+ */
 export function btn(label, onClick, cls = "") {
-  return h("button", { class: "btn " + cls, onclick: onClick }, label);
+  let kind = "";
+  let text = label;
+  if (typeof label === "string") {
+    if (/^\+\s/.test(label)) { kind = "add"; text = label.replace(/^\+\s*/, ""); }
+    else if (/^Speichern/.test(label)) { kind = "save"; text = "Speichern"; }
+    else if (/^Löschen/.test(label)) kind = "del";
+    else if (/^(Hochladen|Importieren)/.test(label)) kind = "upload";
+  }
+  const m = /\bact-(add|save|del|upload|dup)\b/.exec(cls);
+  if (m) kind = m[1];
+  if (!kind) return h("button", { class: "btn " + cls, onclick: onClick }, label);
+  const b = h("button", { class: `btn ib ${kind === "save" ? "save " : ""}${cls}`, onclick: onClick },
+    icon(ACT[kind]), h("span", null, text),
+    kind === "save" ? h("span", { class: "warn" }, icon(ACT.warn)) : null);
+  return b;
+}
+
+/** Mark a save button as having unsaved changes (orange + warning triangle + tooltip). */
+export function setDirty(button, dirty = true) {
+  if (!button) return;
+  button.classList.toggle("dirty", !!dirty);
+  button.title = dirty ? "Ungespeicherte Änderungen" : "";
 }
 
 export function icon(path, title) {
@@ -199,8 +235,10 @@ export function iconBtn(path, title, onClick, cls = "") {
 }
 
 export const I = {
-  up: "M7 14l5-5 5 5z",
-  down: "M7 10l5 5 5-5z",
+  up: "M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z",
+  down: "M11 4h2v12l5.5-5.5 1.42 1.42L12 19.84l-7.92-7.92L5.5 10.5 11 16V4z",
+  left: "M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12z",
+  right: "M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11H4z",
   del: "M6 19a2 2 0 002 2h8a2 2 0 002-2V7H6v12M19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z",
   edit: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25M20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
   copy: "M16 1H4a2 2 0 00-2 2v14h2V3h12V1m3 4H8a2 2 0 00-2 2v14a2 2 0 002 2h11a2 2 0 002-2V7a2 2 0 00-2-2m0 16H8V7h11v14z",
@@ -331,6 +369,21 @@ textarea{resize:vertical}
 .tag button{border:0;background:none;color:inherit;cursor:pointer;font-size:15px;line-height:1;padding:0 4px}
 .msgline{display:flex;gap:8px;align-items:center;margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(3,169,244,.10);cursor:pointer;font-size:14px}
 .msgline:hover{background:rgba(3,169,244,.18)}
+.btn.ib{display:inline-flex;align-items:center;gap:6px}
+.btn.ib .ico{width:18px;height:18px;fill:currentColor;flex-shrink:0}
+.btn.small.ib .ico{width:16px;height:16px}
+.btn.save .warn{display:inline-flex;visibility:hidden;margin-left:-2px}
+.btn.save .warn .ico{width:16px;height:16px}
+.btn.save.dirty{background:#f39c12;border-color:#f39c12;color:#fff}
+.btn.save.dirty .warn{visibility:visible}
+.preslist{padding:8px 10px;border-radius:6px;cursor:pointer;margin-bottom:2px}
+.preslist:hover{background:rgba(127,127,127,.10)}
+.preslist.on{background:rgba(3,169,244,.15)}
+.preslist .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.titleinp{flex:1;font-size:20px;border-color:transparent;background:transparent;padding:4px 6px;min-width:160px}
+.titleinp:hover,.titleinp:focus{border-color:var(--line);background:var(--card)}
+.camlist{display:flex;flex-direction:column;gap:6px}
+.camrow{align-items:flex-start;padding:6px;border:1px solid var(--line);border-radius:6px}
 .subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
 .subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
 .subtabs button.on{color:var(--acc);border-color:var(--acc)}
@@ -409,7 +462,10 @@ tr.inactive td{opacity:.45}
 .cal .d{min-height:78px;border:1px solid var(--line);border-radius:4px;padding:2px 4px;font-size:11px;overflow:hidden}
 .cal .d.other{opacity:.4}.cal .d.today{border-color:var(--acc);border-width:2px}
 .cal .h{font-weight:500;text-align:center;font-size:12px;color:var(--muted)}
-.cal .ev{display:block;border-radius:3px;padding:1px 3px;margin-top:2px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.cal .ev{display:block;border-radius:4px;padding:2px 6px;margin-top:3px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;font-size:12.5px;line-height:1.35}
+.ev.legend{display:inline-block;border-radius:4px;padding:2px 8px;color:#fff;font-size:12.5px;line-height:1.35}
+.btn.calnav{display:inline-flex;align-items:center;justify-content:center;padding:4px 6px}
+.btn.calnav .ico{width:26px;height:26px;fill:currentColor}
 .ev.poster{background:#8e44ad}.ev.highlight{background:#e67e22}.ev.override{background:#c0392b}.ev.theme{background:#16a085}
 /* layout editor */
 .le{display:grid;grid-template-columns:240px 1fr 300px;gap:12px;height:calc(100vh - 150px);min-height:520px}

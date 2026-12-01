@@ -1,5 +1,5 @@
 // Layer based layout editor.
-import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal, contextMenu, tagInput } from "./ui.js";
+import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
@@ -107,7 +107,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
   const selected = () => lay.layers.find((l) => l.id === selIds[selIds.length - 1]) || null;
   const selectedAll = () => lay.layers.filter((l) => selIds.includes(l.id));
-  const markDirty = () => { dirty = true; saveBtn.textContent = "Speichern *"; };
+  const markDirty = () => { dirty = true; setDirty(saveBtn, true); };
   const onCh = () => { markDirty(); updateBoxes(); scheduleRender(); };
   const refresh = () => { onCh(); renderProps(); renderRibbon(); };
 
@@ -810,7 +810,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   const saveBtn = btn("Speichern", async () => {
     await onSave(lay);
     dirty = false;
-    saveBtn.textContent = "Speichern";
+    setDirty(saveBtn, false);
   }, "primary");
   const itemSel = h("select", { onchange: (e) => { sampleId = e.target.value; scheduleRender(); } },
     app.data.items.map((i) => h("option", { value: i.id }, i.name)));
