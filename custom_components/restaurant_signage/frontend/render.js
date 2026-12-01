@@ -1,4 +1,5 @@
 // Shared canvas renderer for layouts (editor, player, PNG export).
+import { drawEffectStatic } from "./effects.js";
 
 const imageCache = new Map();
 const loadedFonts = new Set();
@@ -248,7 +249,8 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
     const bg = await loadImage(media[layout.background_media_id]);
     drawImageFit(ctx, bg, 0, 0, W, H, "cover");
   }
-  for (const l of layout.layers || []) {
+  const ordered = [...(layout.layers || [])].sort((a, b) => (a.type === "effect") - (b.type === "effect"));
+  for (const l of ordered) {
     if (!opts.showHidden && !layerVisible(l, data)) continue;
     ctx.save();
     ctx.globalAlpha = l.opacity === undefined || l.opacity === null ? 1 : Number(l.opacity);
@@ -260,6 +262,10 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
     }
     try {
       switch (l.type) {
+        case "effect":
+          // animated in the player / editor overlay; still frame elsewhere
+          if (opts.effects !== false) drawEffectStatic(ctx, l);
+          break;
         case "rect":
           roundRectPath(ctx, l.x, l.y, l.w, l.h, l.radius);
           if (l.fill) { ctx.fillStyle = gradientFill(ctx, l); ctx.fill(); }

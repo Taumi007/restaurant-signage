@@ -1,5 +1,6 @@
 // Signage player – runs on the UniFi Display Cast (or any browser).
-import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage } from "./render.js";
+import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown } from "./render.js";
+import { runEffects } from "./effects.js";
 
 const API = window.SIGNAGE_API;
 const params = new URLSearchParams(location.search);
@@ -13,13 +14,16 @@ let needsReload = false;
 let index = -1;
 let lastLayout = null;
 let timer = null;
-let stage, front, back, camBox, ticker, blank, debugBox;
+let stage, front, back, fx, camBox, ticker, blank, debugBox;
+let fxRun = null;
+let fxKey = "";
 let renderScale = 1;
 let stateTimer = null;
 
 const css = `
 #stage{position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#000}
 #stage canvas{position:absolute;left:0;top:0;width:100%;height:100%;will-change:opacity,transform;backface-visibility:hidden}
+#stage canvas#fx{z-index:3;pointer-events:none;transition:opacity 1s ease}
 #cam{position:absolute;inset:0;display:none;background:#000;gap:8px;opacity:0;transition:opacity 1s}
 #cam img{width:100%;height:100%;object-fit:cover;background:#111}
 #cam .lbl{position:absolute;left:24px;bottom:16px;color:#fff;font:600 40px sans-serif;text-shadow:0 2px 6px #000}
@@ -39,13 +43,15 @@ function setup() {
   stage.id = "stage";
   front = document.createElement("canvas");
   back = document.createElement("canvas");
+  fx = document.createElement("canvas");
+  fx.id = "fx";
   camBox = document.createElement("div");
   camBox.id = "cam";
   ticker = document.createElement("div");
   ticker.id = "ticker";
   blank = document.createElement("div");
   blank.id = "blank";
-  stage.append(back, front, camBox, ticker, blank);
+  stage.append(back, front, fx, camBox, ticker, blank);
   document.body.appendChild(stage);
   if (DEBUG) {
     debugBox = document.createElement("div");
@@ -68,7 +74,7 @@ function fitStage() {
   const newScale = Math.min(1, scale * dpr);
   if (Math.abs(newScale - renderScale) > 0.001 || front.width !== Math.round(W * newScale)) {
     renderScale = newScale;
-    for (const c of [front, back]) {
+    for (const c of [front, back, fx]) {
       c.width = Math.round(W * renderScale);
       c.height = Math.round(H * renderScale);
     }
@@ -196,9 +202,37 @@ async function drawSlide(canvas, slide) {
   const s = Math.min(W / layout.width, H / layout.height);
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
-  ctx.translate((W - layout.width * s) / 2, (H - layout.height * s) / 2);
+  const ox = (W - layout.width * s) / 2, oy = (H - layout.height * s) / 2;
+  ctx.translate(ox, oy);
   ctx.scale(s, s);
-  await renderLayout(ctx, layout, slide.data, playlist.media || {});
+  await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false });
+  return { layout, s, ox, oy };
+}
+
+function stopEffects() {
+  if (fxRun) { fxRun.stop(); fxRun = null; }
+  fxKey = "";
+}
+
+// animated effect layers of the slide shown now (overlay canvas above the slide)
+function startEffects(geo, slide, ms) {
+  const layers = geo && geo.layout ? (geo.layout.layers || []).filter((l) => l.type === "effect" && layerShown(l, slide.data)) : [];
+  // same effect on consecutive slides keeps running (no flicker between slides)
+  const key = JSON.stringify([layers, geo && [geo.s, geo.ox, geo.oy]]);
+  if (fxRun && key === fxKey) return;
+  stopEffects();
+  if (!layers.length) return;
+  fxKey = key;
+  fx.style.transition = "none";
+  fx.style.opacity = "0";
+  fxRun = runEffects(fx, layers, (ctx) => {
+    ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+    ctx.translate(geo.ox, geo.oy);
+    ctx.scale(geo.s, geo.s);
+  });
+  void fx.offsetWidth;
+  fx.style.transition = `opacity ${ms}ms ease`;
+  fx.style.opacity = "1";
 }
 
 function transitionTo(type, ms) {
@@ -255,11 +289,13 @@ async function next() {
   const ms = ((playlist.settings && playlist.settings.transition_duration) || 1.2) * 1000;
   try {
     if (slide.kind === "camera") {
+      stopEffects();
       showCamera(slide.entities, ms);
     } else {
       // preload next slide images in the background
-      await drawSlide(back, slide);
+      const geo = await drawSlide(back, slide);
       const shown = transitionTo(slide.transition, ms);
+      startEffects(geo, slide, ms);
       if (slide.transition === "kenburns") kenburns(shown, slide.duration);
       hideCamera();
     }
@@ -294,8 +330,9 @@ async function start() {
   applyMessage(pl.message);
   blank.style.display = pl.blank ? "block" : "none";
   index = -1;
-  if (pl.blank) { hideCamera(); debug("Schwarz / aus"); return; }
+  if (pl.blank) { stopEffects(); hideCamera(); debug("Schwarz / aus"); return; }
   if (pl.camera) {
+    stopEffects();
     showCamera(pl.camera.entities, 800);
     debug("Kamera: " + pl.camera.entities.join(", "));
     return;

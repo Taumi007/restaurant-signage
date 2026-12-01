@@ -1,8 +1,9 @@
 // Layer based layout editor.
 import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
+import { EFFECTS, EFFECT_DEFAULTS, runEffects } from "./effects.js";
 
-const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie" };
+const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt" };
 const SIZE_PRESETS = [
   ["3840x2160", "4K Querformat 3840×2160"], ["2160x3840", "4K Hochformat 2160×3840"],
   ["1920x1080", "Full HD Querformat"], ["1080x1920", "Full HD Hochformat"], ["custom", "Benutzerdefiniert"],
@@ -23,6 +24,7 @@ const P = {
   rect: "M3 6h18v12H3z",
   ellipse: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z",
   line: "M4.2 18.4L18.4 4.2l1.4 1.4L5.6 19.8z",
+  effect: "M11 2h2v20h-2zM2 11h20v2H2zM4.93 6.34l1.41-1.41 12.73 12.73-1.41 1.41zM17.66 4.93l1.41 1.41L6.34 19.07l-1.41-1.41z",
   alignLeft: "M3 4h18v2H3zM3 9h12v2H3zM3 14h18v2H3zM3 19h12v2H3z",
   alignCenter: "M3 4h18v2H3zM6 9h12v2H6zM3 14h18v2H3zM6 19h12v2H6z",
   alignRight: "M3 4h18v2H3zM9 9h12v2H9zM3 14h18v2H3zM9 19h12v2H9z",
@@ -88,8 +90,10 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   let rafPending = false;
 
   const canvas = h("canvas");
+  const fxCanvas = h("canvas", { style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" } });
+  let fxRun = null, fxKey = "";
   const overlay = h("div", { style: { position: "absolute", inset: 0 } });
-  const stage = h("div", { class: "stage", tabindex: 0 }, canvas, overlay);
+  const stage = h("div", { class: "stage", tabindex: 0 }, canvas, fxCanvas, overlay);
   const stageWrap = h("div", { class: "stagewrap" }, stage);
   const layerPane = h("div", { class: "pane" });
   const propPane = h("div", { class: "pane props" });
@@ -191,11 +195,24 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       off.width = canvas.width; off.height = canvas.height;
       const ctx = off.getContext("2d");
       ctx.scale(scale * dpr, scale * dpr);
-      await renderLayout(ctx, lay, sampleData(), app.mediaMap(), { placeholders: true });
+      await renderLayout(ctx, lay, sampleData(), app.mediaMap(), { placeholders: true, effects: false });
       if (token !== renderToken) return;
       canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
       canvas.getContext("2d").drawImage(off, 0, 0);
+      updateEffects();
     });
+  }
+
+  // animated preview of effect layers (restarted only when they or the zoom change)
+  function updateEffects() {
+    const layers = lay.layers.filter((l) => l.type === "effect" && l.visible !== false);
+    const dpr = window.devicePixelRatio || 1;
+    const key = JSON.stringify([layers, canvas.width, canvas.height]);
+    if (key === fxKey) return;
+    fxKey = key;
+    if (fxRun) fxRun.stop();
+    fxCanvas.width = canvas.width; fxCanvas.height = canvas.height;
+    fxRun = runEffects(fxCanvas, layers, (ctx) => ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0));
   }
 
   // ---------------------------------------------------------------- overlay boxes
@@ -322,11 +339,13 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       rect: { fill: "#d9a441", radius: 0 },
       ellipse: { fill: "#d9a441", w: 300, h: 300 },
       line: { stroke: "#ffffff", stroke_width: 8, h: 0 },
+      effect: { ...EFFECT_DEFAULTS, x: 0, y: 0, w: lay.width, h: lay.height, opacity: 0.8, name: "Schneefall" },
     }[type];
     const l = { ...base, ...defaults, ...extra };
     lay.layers.push(l);
     if (type === "text") propTab = "text";
     else if (type === "image") propTab = "image";
+    else if (type === "effect") propTab = "effect";
     else propTab = "shape";
     markDirty();
     select(l.id);
@@ -427,7 +446,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         tbb(I.image, "Bild (Produktfoto oder feste Datei, rechts unter „Bild“ einstellbar)", () => addLayer("image", { name: "Bild" })),
         tbb(P.rect, "Rechteck", () => addLayer("rect")),
         tbb(P.ellipse, "Ellipse", () => addLayer("ellipse")),
-        tbb(P.line, "Linie", () => addLayer("line"))),
+        tbb(P.line, "Linie", () => addLayer("line")),
+        tbb(P.effect, "Effekt (z. B. Schneefall, liegt immer ganz vorne)", () => addLayer("effect"))),
     );
   }
 
@@ -498,6 +518,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (l.type === "text") tabs.push(["text", "Text"]);
     if (l.type === "image") tabs.push(["image", "Bild"]);
     if (["rect", "ellipse", "line"].includes(l.type)) tabs.push(["shape", "Form"]);
+    if (l.type === "effect") tabs.push(["effect", "Effekt"]);
     tabs.push(["pos", "Position"]);
     if (!tabs.some(([k]) => k === propTab)) propTab = tabs[0][0];
     propPane.append(h("div", { class: "tabs" }, tabs.map(([k, label]) =>
@@ -509,6 +530,23 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (propTab === "pos") body.append(...posTab(l));
     if (propTab === "image") body.append(...imageTab(l));
     if (propTab === "shape") body.append(...shapeTab(l));
+    if (propTab === "effect") body.append(...effectTab(l));
+  }
+
+  function effectTab(l) {
+    const range = (key, min, max, step, unit) => slider(l, key, { min, max, step, factor: 1, def: EFFECT_DEFAULTS[key], suffix: unit, onChange: onCh });
+    const snow = (l.effect || "snow") === "snow";
+    return [
+      field("Art", sel(l, "effect", EFFECTS, { onChange: () => { onCh(); renderProps(); } })),
+      field("Menge (pro Full-HD-Fläche)", range("density", 5, 300, 5, "")),
+      field("Größe (px)", range("size", 2, 60, 1, "px")),
+      field(snow ? "Geschwindigkeit (px/s)" : "Tempo", range("speed", 10, 400, 5, snow ? "" : "")),
+      snow ? field("Wind (− links · + rechts)", range("wind", -150, 150, 5, "")) : null,
+      field("Farbe", color(l, "color", { onChange: onCh })),
+      h("p", { class: "muted", style: { fontSize: "12px" } },
+        "Der Effekt läuft auf den Fernsehern und hier in der Vorschau animiert; in Vorschaubildern und beim Export erscheint ein Standbild. ",
+        "Effekte liegen immer über allen anderen Ebenen. Für „dezent“ die Deckkraft oben auf 40–70 % stellen, die Fläche lässt sich über Position/Größe begrenzen."),
+    ].filter(Boolean);
   }
 
   function textTab(l) {
@@ -715,6 +753,6 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   loadFonts(app.fontList()).then(() => scheduleRender());
   const ro = new ResizeObserver(() => fit());
   ro.observe(stageWrap);
-  root.cleanup = () => ro.disconnect();
+  root.cleanup = () => { ro.disconnect(); if (fxRun) fxRun.stop(); };
   return root;
 }
