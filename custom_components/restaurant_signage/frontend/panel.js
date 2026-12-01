@@ -18,7 +18,7 @@ const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "L
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
 const TABS = [
   ["overview", "Übersicht"], ["items", "Speisekarte"], ["media", "Medien"], ["layouts", "Layouts"],
-  ["presentations", "Präsentationen"], ["calendar", "Kalender"], ["hours", "Öffnungszeiten"],
+  ["presentations", "Präsentationen"], ["calendar", "Kalender"], ["preview", "Vorschau"], ["hours", "Öffnungszeiten"],
   ["displays", "Fernseher"], ["settings", "Einstellungen"],
 ];
 
@@ -1744,6 +1744,124 @@ class SignagePanel extends HTMLElement {
   }
 
   // ================================================================== CALENDAR
+  // ================================================================== PREVIEW (time machine)
+  tab_preview() {
+    const now = new Date();
+    if (!this.pv) this.pv = { display_id: (this.data.displays[0] || {}).id || "", date: isoDate(now),
+      time: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`, manual: false, result: null };
+    const pv = this.pv;
+    const out = h("div");
+    const load = async () => {
+      const d = this.data.displays.find((x) => x.id === pv.display_id);
+      if (!d) { this.toast("Bitte einen Fernseher wählen"); return; }
+      out.innerHTML = ""; out.appendChild(h("p", { class: "muted" }, "Wird berechnet …"));
+      try {
+        pv.result = await this.api("GET", `/play/${d.token}/playlist?preview=1&at=${encodeURIComponent(pv.date + "T" + (pv.time || "12:00"))}&manual=${pv.manual ? 1 : 0}`);
+        pv.key = `${pv.display_id}|${pv.date}|${pv.time}|${pv.manual}`;
+        showResult();
+      } catch (e) { out.innerHTML = ""; out.appendChild(h("p", { class: "muted" }, "Fehler: " + e.message)); }
+    };
+    const setNow = () => {
+      const n = new Date(); pv.date = isoDate(n);
+      pv.time = `${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`; this.render();
+    };
+    const showResult = () => {
+      out.innerHTML = "";
+      const pl = pv.result;
+      if (!pl) return;
+      const d = this.data.displays.find((x) => x.id === pv.display_id) || {};
+      const info = pl.preview || {};
+      const layName = (id) => (pl.layouts[id] || this.data.layouts.find((l) => l.id === id) || {}).name || "?";
+      const evLabel = (e) => `${e.title} (${(MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]})`;
+      const line = (label, ...val) => h("div", { class: "row", style: { gap: "8px", margin: "4px 0", alignItems: "baseline" } },
+        h("span", { class: "muted", style: { minWidth: "150px" } }, label), h("span", null, ...val));
+      out.appendChild(h("div", { class: "card" },
+        h("h3", { style: { marginTop: 0 } }, `${d.name || ""} – ${new Date(pv.date + "T" + pv.time).toLocaleString("de-AT", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}`),
+        line("Präsentation", pl.blank ? "Schwarz" : pl.camera ? "Kamera" : h("b", null, pl.presentation.name || "–"), h("span", { class: "muted" }, ` · ${pl.presentation.source}`)),
+        line("Öffnungszeiten", `${info.opening || "–"} · ${info.open ? "geöffnet" : "geschlossen"}`),
+        line("Fernseher laut Zeitplan", info.power === null || info.power === undefined ? "manuell" : info.power ? "an" : "aus (Vorschau zeigt trotzdem das Programm)"),
+        line("Aktive Events", (pl.events || []).length ? pl.events.map(evLabel).join(", ") : "keine"),
+        line("Aktive Tags", (pl.themes || []).length ? pl.themes.map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "4px" } }, t)) : "keine"),
+        line("Overlays", (pl.overlays || []).length ? pl.overlays.map(layName).join(", ") : "keine"),
+        line("Folien", (() => { const t = Math.round(pl.slides.reduce((a, x) => a + (x.duration || 0), 0)); return `${pl.slides.length} · ein Durchlauf ≈ ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")} min`; })())));
+      if (!pl.slides.length) return;
+      const W = pl.display.width, H = pl.display.height;
+      const tw = W >= H ? 300 : 170;
+      const grid = h("div", { class: "grid", style: { gridTemplateColumns: `repeat(auto-fill,minmax(${tw}px,1fr))` } });
+      const SRC = { presentation: ["Präsentation", ""], poster: ["Eingeschoben", "#8e44ad"], promo: ["Aktion", "#c2185b"], highlight: ["Hervorhebung", "#e67e22"] };
+      pl.slides.forEach((sl, i) => {
+        const cv = h("canvas", { style: { width: "100%", height: "auto", aspectRatio: `${W}/${H}`, background: "#000", display: "block", borderRadius: "6px" } });
+        const uniq = [...new Set(sl.layouts || [])];
+        const src = SRC[(sl.why || {}).src] || ["", ""];
+        const name = sl.kind === "media" ? sl.title : sl.kind === "camera" ? "Kamera" : (sl.data && sl.data.name) || (uniq[0] ? layName(uniq[0]) : "");
+        const badges = [
+          src[1] ? h("span", { class: "pill", style: { background: src[1], color: "#fff" } }, src[0]) : null,
+          sl.event && (sl.why || {}).src === "presentation" ? h("span", { class: "pill", style: { background: sl.event.mode === "highlight" ? "#e67e22" : "#c2185b", color: "#fff" } },
+            (sl.event.mode === "highlight" ? "Hervorgehoben: " : "Aktion: ") + sl.event.title) : null,
+          ...(sl.layout_tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px" } }, t)),
+          sl.data && sl.data.on_sale ? h("span", { class: "muted" }, `${sl.data.price} statt ${sl.data.price_regular}`) : null,
+        ];
+        const layText = sl.kind === "item" && uniq.length
+          ? (uniq.length > 1 ? `${uniq.length} Layouts im Wechsel (${uniq.map(layName).join(", ")})` : `Layout „${layName(uniq[0])}“`) + (sl.layout_src ? ` · ${sl.layout_src}` : "")
+          : "";
+        grid.appendChild(h("div", { class: "card", style: { margin: 0, padding: "10px", cursor: "pointer" }, title: "Klick: Player ab dieser Folie starten", onclick: () => this.previewPlayer(d, pv, i, W, H) },
+          h("div", { style: { position: "relative" } }, cv,
+            h("span", { style: { position: "absolute", right: "6px", bottom: "6px", background: "#000b", color: "#fff", borderRadius: "10px", padding: "1px 8px", fontSize: "12px" } }, String(i + 1))),
+          h("div", { style: { marginTop: "6px" } }, h("b", null, name || "–"), h("span", { class: "muted", style: { fontSize: "12px" } }, ` · ${sl.duration} s`)),
+          h("div", { class: "muted", style: { fontSize: "12px" } }, (sl.why || {}).text || ""),
+          layText ? h("div", { class: "muted", style: { fontSize: "12px" } }, layText) : null,
+          h("div", { class: "row", style: { gap: "4px", flexWrap: "wrap", marginTop: "4px", fontSize: "12px" } }, badges.filter(Boolean))));
+        this.lazyDraw(cv, () => this.previewThumb(cv, pl, sl, tw * 2));
+      });
+      out.appendChild(grid);
+    };
+    const bar = h("div", { class: "card" },
+      h("div", { class: "row", style: { marginBottom: "8px" } }, h("h2", { class: "grow", style: { margin: 0 } }, "Vorschau"),
+        h("span", { class: "muted", style: { fontSize: "12px" } }, "Zeigt, was ein Fernseher zu einem beliebigen Zeitpunkt abspielt – mit Kalender, Aktionen, Tags und geplanten Preisen.")),
+      h("div", { class: "row", style: { gap: "12px", alignItems: "end", flexWrap: "wrap" } },
+        field("Fernseher", sel(pv, "display_id", this.data.displays.map((x) => [x.id, x.name]))),
+        field("Datum", h("input", { type: "date", value: pv.date, onchange: (e) => { pv.date = e.target.value; } })),
+        field("Uhrzeit", h("input", { type: "time", value: pv.time, onchange: (e) => { pv.time = e.target.value; } })),
+        h("div", { style: { paddingBottom: "8px" } }, check(pv, "manual", "Manuelle Auswahl berücksichtigen")),
+        h("div", { class: "grow" }),
+        btn("Jetzt", setNow),
+        icoBtn(I.play, "Vorschau anzeigen", load, "primary")));
+    if (pv.result && pv.key === `${pv.display_id}|${pv.date}|${pv.time}|${pv.manual}`) showResult();
+    else if (this.data.displays.length) load();
+    else out.appendChild(h("p", { class: "muted" }, "Noch kein Fernseher angelegt."));
+    return h("div", null, bar, out);
+  }
+
+  async previewThumb(canvas, pl, sl, width) {
+    const W = pl.display.width, H = pl.display.height, sc = width / W;
+    canvas.width = Math.round(W * sc); canvas.height = Math.round(H * sc);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(sc, sc);
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    if (sl.kind === "media") { await renderMedia(ctx, W, H, sl.url, sl.fit, sl.background); return; }
+    if (sl.kind === "camera") { ctx.fillStyle = "#223"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#fff"; const k = Math.min(W, H) / 48; ctx.translate(W / 2 - 12 * k, H / 2 - 12 * k); ctx.scale(k, k); ctx.fill(new Path2D(I.camera)); return; }
+    const lay = pl.layouts[(sl.layouts || [])[0]];
+    if (!lay) return;
+    const s = Math.min(W / lay.width, H / lay.height);
+    ctx.translate((W - lay.width * s) / 2, (H - lay.height * s) / 2);
+    ctx.scale(s, s);
+    await renderLayout(ctx, lay, sl.data || {}, pl.media || {}, { effects: false, overlays: (pl.overlays || []).map((id) => pl.layouts[id]) });
+  }
+
+  previewPlayer(d, pv, start, W, H) {
+    const portrait = H > W;
+    const w = portrait ? 420 : 1000;
+    const at = `${pv.date}T${pv.time || "12:00"}`;
+    const frame = h("iframe", { src: `/signage/${d.token}?at=${encodeURIComponent(at)}&manual=${pv.manual ? 1 : 0}&start=${start}`,
+      style: { width: w + "px", aspectRatio: `${W}/${H}`, border: 0, background: "#000", maxWidth: "100%" } });
+    const key = (k) => { try { frame.contentWindow.dispatchEvent(new KeyboardEvent("keydown", { key: k })); frame.focus(); } catch (e) { /* ignore */ } };
+    modal(this.root, `Vorschau: ${d.name}`, h("div", { style: { textAlign: "center" } }, frame,
+      h("div", { class: "row", style: { justifyContent: "center", gap: "8px", marginTop: "8px" } },
+        icoBtn(I.left, "Zurück", () => key("ArrowLeft")), icoBtn(I.play, "Pause / Weiter", () => key(" ")), icoBtn(I.right, "Weiter", () => key("ArrowRight")),
+        h("span", { class: "muted", style: { fontSize: "12px" } }, "Im Bild auch mit ← → und Leertaste"))), [], { wide: !portrait });
+    setTimeout(() => frame.focus(), 300);
+  }
+
   tab_calendar() {
     const m = this.calMonth;
     const year = m.getFullYear(), month = m.getMonth();

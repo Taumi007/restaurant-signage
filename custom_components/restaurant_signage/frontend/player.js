@@ -4,8 +4,10 @@ import { runEffects, resolveEffectLayers } from "./effects.js";
 
 const API = window.SIGNAGE_API;
 const params = new URLSearchParams(location.search);
-const PREVIEW = params.get("preview") === "1";
+const AT = params.get("at") || "";           // time machine: playlist as it would be at this time
+const PREVIEW = params.get("preview") === "1" || !!AT;
 const DEBUG = params.get("debug") === "1";
+let startAt = parseInt(params.get("start") || "", 10);  // start with this slide (preview gallery)
 const CACHE_KEY = "signage_playlist_" + window.SIGNAGE_TOKEN;
 
 let playlist = null;
@@ -19,6 +21,9 @@ let fxRun = null;
 let fxKey = "";
 let renderScale = 1;
 let stateTimer = null;
+let paused = false;
+let history = [];   // shown slides [{index, layout}] for the back key
+let pauseBox, infoBox;
 
 const css = `
 #stage{position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#000}
@@ -33,6 +38,10 @@ const css = `
 @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-100%)}}
 #blank{position:absolute;inset:0;background:#000;z-index:20;display:none}
 #dbg{position:fixed;left:8px;top:8px;z-index:99;background:#000a;color:#0f0;font:14px monospace;padding:6px 10px;white-space:pre}
+#pause{position:fixed;right:24px;top:24px;z-index:99;display:none;gap:10px;padding:16px;border-radius:12px;background:#000a}
+#pause i{display:block;width:14px;height:44px;background:#fff;border-radius:3px}
+#info{position:fixed;left:0;right:0;bottom:0;z-index:98;background:#000c;color:#fff;font:14px/1.4 sans-serif;padding:6px 12px;display:none}
+#info b{color:#4fc3f7}
 `;
 
 function setup() {
@@ -58,7 +67,41 @@ function setup() {
     debugBox.id = "dbg";
     document.body.appendChild(debugBox);
   }
+  pauseBox = document.createElement("div");
+  pauseBox.id = "pause";
+  pauseBox.innerHTML = "<i></i><i></i>";
+  infoBox = document.createElement("div");
+  infoBox.id = "info";
+  document.body.append(pauseBox, infoBox);
   window.addEventListener("resize", () => { if (playlist) fitStage(); });
+  window.addEventListener("keydown", onKey);
+}
+
+// remote control / keyboard: → next, ← previous (same layout), space / enter pause
+function onKey(e) {
+  const k = e.key;
+  if (["ArrowRight", "PageDown", "MediaTrackNext"].includes(k)) { e.preventDefault(); step(1); }
+  else if (["ArrowLeft", "PageUp", "MediaTrackPrevious"].includes(k)) { e.preventDefault(); step(-1); }
+  else if ([" ", "Spacebar", "Enter", "MediaPlayPause", "Pause", "Play"].includes(k)) { e.preventDefault(); togglePause(); }
+}
+
+function togglePause(force) {
+  paused = force === undefined ? !paused : force;
+  pauseBox.style.display = paused ? "flex" : "none";
+  clearTimeout(timer);
+  if (!paused && playlist && playlist.slides.length) {
+    const slide = playlist.slides[index];
+    timer = setTimeout(next, Math.max(2, (slide && slide.duration) || 5) * 1000);
+  }
+}
+
+function step(dir) {
+  if (!playlist || !playlist.slides.length || playlist.blank || playlist.camera) return;
+  if (dir > 0) { next(); return; }
+  if (history.length < 2) return;
+  history.pop();
+  const prev = history[history.length - 1];
+  show(prev.index, prev.layout, false);
 }
 
 function fitStage() {
@@ -90,8 +133,8 @@ async function fetchJSON(url) {
 
 async function loadPlaylist() {
   try {
-    const pl = await fetchJSON(API + "/playlist");
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(pl)); } catch (e) { /* quota */ }
+    const pl = await fetchJSON(API + "/playlist" + (AT ? `?at=${encodeURIComponent(AT)}&manual=${params.get("manual") === "0" ? "0" : "1"}` : ""));
+    if (!AT) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(pl)); } catch (e) { /* quota */ } }
     return pl;
   } catch (e) {
     console.warn("playlist fetch failed, using cache", e);
@@ -177,7 +220,8 @@ function hideCamera() {
   }, 1000);
 }
 
-function pickLayout(slide) {
+function pickLayout(slide, forced) {
+  if (forced && playlist.layouts[forced]) { lastLayout = forced; return playlist.layouts[forced]; }
   const ids = slide.layouts || [];
   if (!ids.length) return null;
   const unique = [...new Set(ids)];
@@ -188,7 +232,7 @@ function pickLayout(slide) {
   return playlist.layouts[id];
 }
 
-async function drawSlide(canvas, slide) {
+async function drawSlide(canvas, slide, forced) {
   const ctx = canvas.getContext("2d");
   const W = playlist.display.width, H = playlist.display.height;
   ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
@@ -196,7 +240,7 @@ async function drawSlide(canvas, slide) {
     await renderMedia(ctx, W, H, slide.url, slide.fit, slide.background);
     return;
   }
-  const layout = pickLayout(slide);
+  const layout = pickLayout(slide, forced);
   if (!layout) { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H); return; }
   // scale layout into display if sizes differ (contain)
   const s = Math.min(W / layout.width, H / layout.height);
@@ -278,15 +322,23 @@ async function next() {
     timer = setTimeout(start, 15000);
     return;
   }
-  index++;
-  if (index >= playlist.slides.length) {
+  let i = index + 1;
+  if (!isNaN(startAt)) { i = Math.max(0, Math.min(startAt, playlist.slides.length - 1)); startAt = NaN; }
+  if (i >= playlist.slides.length) {
     // refresh each loop (shuffle, new items, calendar)
     const pl = await loadPlaylist();
-    if (pl) { playlist = pl; signature = pl.signature; }
-    index = 0;
+    if (pl) { playlist = pl; signature = pl.signature; history = []; }
+    i = 0;
     if (!playlist.slides.length) return start();
   }
+  return show(i, null, true);
+}
+
+async function show(i, forcedLayout, push) {
+  clearTimeout(timer);
+  index = i;
   const slide = playlist.slides[index];
+  let layoutId = null;
   const ms = ((playlist.settings && playlist.settings.transition_duration) || 1.2) * 1000;
   try {
     if (slide.kind === "camera") {
@@ -294,7 +346,8 @@ async function next() {
       showCamera(slide.entities, ms);
     } else {
       // preload next slide images in the background
-      const geo = await drawSlide(back, slide);
+      const geo = await drawSlide(back, slide, forcedLayout);
+      layoutId = geo && geo.layout ? geo.layout.id : null;
       const shown = transitionTo(slide.transition, ms);
       startEffects(geo, slide, ms);
       if (slide.transition === "kenburns") kenburns(shown, slide.duration);
@@ -305,8 +358,20 @@ async function next() {
   }
   debug(`${playlist.presentation.name} (${playlist.presentation.source})\n` +
         `Folie ${index + 1}/${playlist.slides.length}: ${slide.kind} ${slide.data ? slide.data.name : slide.title || ""}`);
+  if (push) { history.push({ index, layout: layoutId }); if (history.length > 100) history.shift(); }
+  showInfo(slide, layoutId);
   prefetch(index + 1);
-  timer = setTimeout(next, Math.max(2, slide.duration) * 1000);
+  if (!paused) timer = setTimeout(next, Math.max(2, slide.duration) * 1000);
+}
+
+function showInfo(slide, layoutId) {
+  if (!AT) return;
+  const lay = layoutId && playlist.layouts[layoutId];
+  const esc = (t) => String(t || "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  infoBox.style.display = "block";
+  infoBox.innerHTML = `<b>Vorschau ${esc(new Date(AT).toLocaleString("de-AT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}</b>`
+    + ` · Folie ${index + 1}/${playlist.slides.length} · ${esc((slide.why && slide.why.text) || "")}`
+    + (lay ? ` · Layout „${esc(lay.name)}“` : "") + " · ← → blättern, Leertaste Pause";
 }
 
 function prefetch(i) {
@@ -331,6 +396,7 @@ async function start() {
   applyMessage(pl.message);
   blank.style.display = pl.blank ? "block" : "none";
   index = -1;
+  history = [];
   if (pl.blank) { stopEffects(); hideCamera(); debug("Schwarz / aus"); return; }
   if (pl.camera) {
     stopEffects();
@@ -343,7 +409,7 @@ async function start() {
 }
 
 setup();
-start().then(() => pollState());
+start().then(() => { if (!AT) pollState(); });
 
 // safety net: full reload once a day at ~04:00 to avoid memory creep on the device
 setInterval(() => {

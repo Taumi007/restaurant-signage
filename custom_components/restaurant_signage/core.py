@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -121,11 +121,21 @@ class Signage:
         last = self.last_seen.get(display_id)
         return last is not None and time.time() - last < max(90, interval * 4)
 
-    def playlist(self, display: dict[str, Any]) -> dict[str, Any]:
-        """Resolve playlist for a display right now."""
-        result = engine.build_playlist(
-            self.data, display, dt_util.now(), URL_MEDIA, power_on=self.group_power(display.get("group_id"))
-        )
+    def playlist(self, display: dict[str, Any], at: datetime | None = None, manual: bool = True) -> dict[str, Any]:
+        """Resolve playlist for a display right now (or, for the preview, at another time)."""
+        if at is None:
+            result = engine.build_playlist(
+                self.data, display, dt_util.now(), URL_MEDIA, power_on=self.group_power(display.get("group_id"))
+            )
+        else:
+            # preview ("time machine"): never blank because of the power state, but report it
+            result = engine.build_playlist(self.data, display, at, URL_MEDIA, power_on=None, manual=manual)
+            group = next((g for g in self.data["groups"] if g.get("id") == display.get("group_id")), None)
+            result["preview"] = {
+                "at": at.isoformat(), "open": engine.is_open(self.data["settings"], at),
+                "power": engine.group_desired_power(self.data, group, at) if group else None,
+                "opening": engine.opening_text(self.data["settings"], at.date()),
+            }
         result["fonts"] = [
             {"family": f.get("family"), "url": f"{URL_MEDIA}/fonts/{f.get('file')}",
              "weight": f.get("weight", "normal"), "style": f.get("style", "normal")}

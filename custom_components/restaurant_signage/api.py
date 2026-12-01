@@ -16,6 +16,7 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
+from homeassistant.util import dt as dt_util
 
 from . import media as media_util
 from .const import COLLECTIONS, DOMAIN, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, URL_STATIC_V, VERSION
@@ -432,10 +433,18 @@ class PlayerPlaylistView(HomeAssistantView):
         display = sig.display_by_token(token)
         if display is None:
             return self.json_message("unknown display", HTTPStatus.NOT_FOUND)
-        if request.query.get("preview") != "1":
+        at = None
+        if request.query.get("at"):
+            at = dt_util.parse_datetime(request.query["at"])
+            if at is None:
+                return self.json_message("invalid 'at'", HTTPStatus.BAD_REQUEST)
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+            at = dt_util.as_local(at)
+        elif request.query.get("preview") != "1":
             sig.touch(display)
-        result = sig.playlist(display)
-        result["message"] = sig.current_message(display)
+        result = sig.playlist(display, at, manual=request.query.get("manual") != "0")
+        result["message"] = sig.current_message(display) if at is None else None
         return self.json(result, headers={"Cache-Control": "no-store"})
 
 

@@ -460,13 +460,14 @@ def layout_candidates(
 
 
 def resolve_presentation(
-    data: dict[str, Any], display: dict[str, Any], group: dict[str, Any] | None, events: list[dict[str, Any]]
+    data: dict[str, Any], display: dict[str, Any], group: dict[str, Any] | None, events: list[dict[str, Any]],
+    manual: bool = True,
 ) -> tuple[str, str]:
     """Return (presentation_id or special value, source description)."""
-    d_sel = display.get("select_override") or AUTO
+    d_sel = (display.get("select_override") if manual else None) or AUTO
     if d_sel != AUTO:
         return d_sel, "Manuell (Display)"
-    g_sel = (group or {}).get("select_override") or AUTO
+    g_sel = ((group or {}).get("select_override") if manual else None) or AUTO
     if g_sel != AUTO:
         return g_sel, "Manuell (Gruppe)"
     overrides = [e for e in events if e.get("mode") == "override" and e.get("presentation_id")]
@@ -478,6 +479,12 @@ def resolve_presentation(
     if group and group.get("presentation_id"):
         return group["presentation_id"], "Gruppen-Standard"
     return data["settings"].get("default_presentation_id", ""), "Globaler Standard"
+
+
+def _every_text(every: int) -> str:
+    if every <= 0:
+        return "einmal pro Durchlauf"
+    return "nach jeder Folie eingeschoben" if every == 1 else f"alle {every} Folien eingeschoben"
 
 
 def _media_slide(media: dict[str, Any], media_url: str, base: dict[str, Any]) -> dict[str, Any]:
@@ -499,8 +506,12 @@ def build_playlist(
     media_url: str,
     rng: random.Random | None = None,
     power_on: bool | None = True,
+    manual: bool = True,
 ) -> dict[str, Any]:
-    """Resolve the complete playlist for a display."""
+    """Resolve the complete playlist for a display.
+
+    Every slide carries ``why`` ({src, text}) explaining where it comes from (used by the preview).
+    """
     rng = rng or random.Random()
     settings = data["settings"]
     group = _by_id(data.get("groups", []), display.get("group_id"))
@@ -511,7 +522,7 @@ def build_playlist(
     oh_fields = opening_hours_fields(settings)
     if sd_fields["special_days"]:
         themes.add(SPECIAL_TAG)  # automatic tag while special days are coming up
-    pres_id, source = resolve_presentation(data, display, group, events)
+    pres_id, source = resolve_presentation(data, display, group, events, manual)
     width, height = int(display.get("width") or 3840), int(display.get("height") or 2160)
 
     result: dict[str, Any] = {
@@ -563,18 +574,28 @@ def build_playlist(
         fields = item_fields(item, data, media_url, now.date())
         hl = highlight.get(item["id"])
         layouts: list[str]
+        layout_src = ""
         if force_layout:
             layouts = [force_layout]
         elif hl and hl.get("layout_id"):
             layouts = [hl["layout_id"]]
+            layout_src = "Layout des Events"
         elif base.get("layout_id"):
             layouts = [base["layout_id"]]
+            layout_src = "Fest in der Präsentation"
         else:
             layouts = []
             if hl:
                 layouts = layout_candidates(data, item, width, height, "highlight", themes)
+                layout_src = "Aktions-Layouts" if layouts else ""
             if not layouts:
                 layouts = layout_candidates(data, item, width, height, "item", themes)
+                layout_src = "Zufällig aus den Produkt-Layouts"
+        layout_tags: set[str] = set()
+        for lay_id in set(layouts):
+            lay = _by_id(data.get("layouts", []), lay_id)
+            if lay:
+                layout_tags |= _tags(lay) & themes
         if hl:
             fields["highlighted"] = True
             fields["highlight_label"] = hl.get("label") or hl.get("title", "")
@@ -596,6 +617,9 @@ def build_playlist(
             "layouts": layouts,
             "duration": base.get("duration"),
             "transition": base.get("transition") or "",
+            "layout_src": layout_src,
+            "layout_tags": sorted(layout_tags),
+            "event": {"title": hl.get("title", ""), "mode": hl.get("mode")} if hl else None,
         }
 
     def static_slide(layout_id: str, duration: Any = None, transition: Any = None) -> dict[str, Any]:
@@ -607,10 +631,12 @@ def build_playlist(
         }
 
     base_slides: list[dict[str, Any]] = []
+    pres_why = {"src": "presentation", "text": f"Präsentation „{pres.get('name', '')}“"}
     for slide in pres.get("slides", []):
         if slide.get("enabled") is False:
             continue
         kind = slide.get("kind", "item")
+        count = len(base_slides)
         if kind == "item":
             item = items_by_id.get(slide.get("item_id"))
             if item and item.get("active", True):
@@ -639,6 +665,12 @@ def build_playlist(
         elif kind == "layout":
             # static layout without item (e.g. "Happy hour" poster built in the editor)
             base_slides.append(static_slide(slide.get("layout_id"), slide.get("duration"), slide.get("transition")))
+        why = dict(pres_why)
+        if kind == "category":
+            cat = _by_id(data.get("categories", []), slide.get("category"))
+            why["text"] += f" · Kategorie {cat.get('name', '') if cat else 'alle'}"
+        for added in base_slides[count:]:
+            added["why"] = why
 
     if pres.get("shuffle"):
         rng.shuffle(base_slides)
@@ -664,6 +696,9 @@ def build_playlist(
                     posters.append(_media_slide(media, media_url, {
                         "duration": ev.get("duration"), "fit": ev.get("fit"), "transition": ev.get("transition"),
                     }))
+            for poster in posters:
+                poster["why"] = {"src": "poster", "text": f"Kalender „{ev.get('title', '')}“ · "
+                                 + _every_text(every)}
             if posters:
                 rules.append((every, posters))
         elif ev.get("mode") in HIGHLIGHT_MODES and every > 0:
@@ -672,7 +707,10 @@ def build_playlist(
             for item_id in event_item_ids(ev, data):
                 item = items_by_id.get(item_id)
                 if item and item.get("active", True):
-                    hl_slides.append(item_slide(item, {"duration": ev.get("duration")}))
+                    extra = item_slide(item, {"duration": ev.get("duration")})
+                    extra["why"] = {"src": "promo" if ev.get("mode") in PROMO_MODES else "highlight",
+                                    "text": f"Kalender „{ev.get('title', '')}“ · {_every_text(every)}"}
+                    hl_slides.append(extra)
             if hl_slides:
                 rules.append((every, hl_slides))
 
