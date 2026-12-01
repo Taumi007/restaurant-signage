@@ -1,13 +1,16 @@
 """Constants for Restaurant Signage."""
 
 DOMAIN = "restaurant_signage"
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 
 STORAGE_KEY = f"{DOMAIN}.data"
 STORAGE_VERSION = 1
 
 MEDIA_DIR = "restaurant_signage"  # below /config
 URL_STATIC = "/restaurant_signage_static"
+# frontend is served below a versioned path, so every update gets new URLs for ALL modules
+# (panel.js imports ui.js, render.js … relatively; a query string on panel.js alone does not reach them)
+URL_STATIC_V = f"{URL_STATIC}/{VERSION}"
 URL_MEDIA = "/restaurant_signage_media"
 URL_ORIGINAL = "/restaurant_signage_original"
 URL_API = "/api/restaurant_signage"

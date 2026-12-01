@@ -17,7 +17,7 @@ import homeassistant.helpers.config_validation as cv
 
 from . import websocket
 from .api import async_import_file, register_views
-from .const import DOMAIN, PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC, VERSION
+from .const import DOMAIN, PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC_V
 from .core import Signage
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> b
         register_views(hass)
         websocket.async_register(hass)
         await hass.http.async_register_static_paths([
-            StaticPathConfig(URL_STATIC, os.path.join(os.path.dirname(__file__), "frontend"), False),
+            StaticPathConfig(URL_STATIC_V, os.path.join(os.path.dirname(__file__), "frontend"), True),
             StaticPathConfig(URL_MEDIA, sig.media_dir, True),
             StaticPathConfig(URL_ORIGINAL, sig.original_dir, True),
         ])
@@ -52,7 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> b
         hass,
         frontend_url_path=PANEL_URL,
         webcomponent_name="restaurant-signage-panel",
-        module_url=f"{URL_STATIC}/panel.js?v={VERSION}",
+        module_url=f"{URL_STATIC_V}/panel.js",
         sidebar_title="Signage",
         sidebar_icon="mdi:television-play",
         require_admin=True,

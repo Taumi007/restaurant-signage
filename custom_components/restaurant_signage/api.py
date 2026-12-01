@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 
 from . import media as media_util
-from .const import COLLECTIONS, DOMAIN, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, URL_STATIC, VERSION
+from .const import COLLECTIONS, DOMAIN, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, URL_STATIC_V, VERSION
 from .core import Signage
 from .storage import new_id
 
@@ -414,7 +414,7 @@ class PlayerPageView(HomeAssistantView):
         html = (
             PLAYER_HTML.replace("__TOKEN__", json.dumps(token))
             .replace("__API__", json.dumps(f"{URL_API}/play/{token}"))
-            .replace("__STATIC__", URL_STATIC)
+            .replace("__STATIC__", URL_STATIC_V)
             .replace("__VERSION__", VERSION)
         )
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
