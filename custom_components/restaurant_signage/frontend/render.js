@@ -194,6 +194,13 @@ function drawText(ctx, l, data) {
   res.lines.forEach((line, i) => {
     const baseline = y0 + i * res.lh + (res.lh - size) / 2 + size * 0.82;
     ctx.fillText(line, ax, baseline);
+    if ((l.underline || l.strike) && line) {
+      const w = ctx.measureText(line).width;
+      const lx = align === "center" ? ax - w / 2 : align === "right" ? ax - w : ax;
+      const t = Math.max(1, size * 0.06);
+      if (l.underline) ctx.fillRect(lx, baseline + size * 0.1, w, t);
+      if (l.strike) ctx.fillRect(lx, baseline - size * 0.3, w, t);
+    }
   });
 }
 

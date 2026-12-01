@@ -1,5 +1,5 @@
 // Layer based layout editor.
-import { h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, clone } from "./ui.js";
+import { h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, icon, I, clone, modal } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
 
 const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie" };
@@ -13,12 +13,71 @@ const SHOW_IF = [
   ["has_price2", "Nur mit 2. Preis"], ["has_badge", "Nur mit Badge"], ["has_allergens", "Nur mit Allergenen"],
 ];
 const GENERIC_FONTS = ["sans-serif", "serif", "monospace", "system-ui", "cursive"];
+const WEIGHTS = [["100", "Dünn"], ["300", "Leicht"], ["400", "Normal"], ["500", "Mittel"], ["600", "Halbfett"],
+  ["700", "Fett"], ["800", "Extrafett"], ["900", "Schwarz"]];
+
+// icons (24x24 paths)
+const FRAME = "M3 3h18v1.5H3zM3 19.5h18V21H3zM3 3h1.5v18H3zM19.5 3H21v18h-1.5z";
+const P = {
+  text: "M5 4h14v3h-5.5v13h-3V7H5z",
+  rect: "M3 6h18v12H3z",
+  ellipse: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z",
+  line: "M4.2 18.4L18.4 4.2l1.4 1.4L5.6 19.8z",
+  alignLeft: "M3 4h18v2H3zM3 9h12v2H3zM3 14h18v2H3zM3 19h12v2H3z",
+  alignCenter: "M3 4h18v2H3zM6 9h12v2H6zM3 14h18v2H3zM6 19h12v2H6z",
+  alignRight: "M3 4h18v2H3zM9 9h12v2H9zM3 14h18v2H3zM9 19h12v2H9z",
+  vTop: FRAME + "M7 6.5h10v2H7zM7 10h10v2H7z",
+  vMiddle: FRAME + "M7 9.25h10v2H7zM7 12.75h10v2H7z",
+  vBottom: FRAME + "M7 12h10v2H7zM7 15.5h10v2H7z",
+  centerH: "M11 2h2v20h-2zM5 6h14v4H5zM7 14h10v4H7z",
+  centerV: "M2 11h20v2H2zM6 5h4v14H6zM14 7h4v10h-4z",
+  distH: "M3 3h2v18H3zM19 3h2v18h-2zM9 7h6v10H9z",
+  distV: "M3 3h18v2H3zM3 19h18v2H3zM7 9h10v6H7z",
+  fill: "M19 11.5s-2 2.17-2 3.5a2 2 0 004 0c0-1.33-2-3.5-2-3.5M5.21 10L10 5.21 14.79 10M16.56 8.94L7.62 0 6.21 1.41l2.38 2.38-5.15 5.15a1.49 1.49 0 000 2.12l5.5 5.5c.29.29.68.44 1.06.44s.77-.15 1.06-.44l5.5-5.5c.59-.58.59-1.53 0-2.12z",
+  rotL: "M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0112.5 10.5c3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z",
+  rotR: "M18.4 10.6C16.55 9 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22l2.36.78A8 8 0 0111.5 10.5c1.95 0 3.73.72 5.12 1.88L13 16h9V7z",
+};
+
+const EDITOR_CSS = `
+.le-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.le-head .title{display:flex;align-items:center;gap:6px;flex:1;min-width:220px;font-size:20px}
+.le-head .title input{font-size:20px;border-color:transparent;background:transparent;flex:1;min-width:120px;padding:4px 6px}
+.le-head .title input:hover,.le-head .title input:focus{border-color:var(--line);background:var(--card)}
+.le .tb{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;padding:4px 6px;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.le .tb .grp{display:flex;align-items:center;gap:2px}
+.le .tb .sep{width:1px;align-self:stretch;background:var(--line);margin:2px 6px}
+.le .tb select,.le .tb input[type=number]{padding:4px 6px;font-size:13px}
+.le .tb.off .txt{opacity:.35;pointer-events:none}
+.le .tb .el.off{opacity:.35;pointer-events:none}
+.le .tbb{font:inherit;min-width:30px;height:30px;padding:0 6px;border:1px solid transparent;border-radius:6px;background:none;color:var(--fg);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:15px;position:relative}
+.le .tbb:hover{background:rgba(127,127,127,.15)}
+.le .tbb.on{background:rgba(3,169,244,.2);border-color:var(--acc);color:var(--acc)}
+.le .tbb .ico{width:20px;height:20px;fill:currentColor}
+.le .tbb .bar{position:absolute;left:6px;right:6px;bottom:3px;height:4px;border-radius:1px}
+.le .tbb input[type=color]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;padding:0;border:0}
+.le .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.le .seg .tbb{border-radius:0;border:0}
+.le .seg .tbb.on{border:0}
+.le .addbar{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.le .addbar select{padding:4px 6px;font-size:13px}
+.le .props .fixed{border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:8px}
+.le .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.le .tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:6px 10px;cursor:pointer;color:var(--muted);font:inherit;font-size:13px}
+.le .tabs button.on{color:var(--acc);border-color:var(--acc)}
+.le .slider{display:flex;align-items:center;gap:8px}
+.le .slider input[type=range]{flex:1;padding:0}
+.le .slider input[type=number]{width:70px}
+.le .multi-hint{font-size:12px;color:var(--muted);margin:4px 0}
+.modal .props .two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.modal .props .field{margin-bottom:8px}
+`;
 
 export function layoutEditor(app, original, { onSave, onClose }) {
   const lay = clone(original);
   lay.layers = lay.layers || [];
   lay.applies_to = lay.applies_to || { types: [], categories: [] };
-  let selId = null;
+  let selIds = [];           // multi-selection, last entry = primary
+  let propTab = "text";
   let sampleId = (app.data.items.find((i) => i.image_id) || app.data.items[0] || {}).id || "";
   let sampleHighlight = false;
   let snap = 10;
@@ -33,15 +92,22 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   const stageWrap = h("div", { class: "stagewrap" }, stage);
   const layerPane = h("div", { class: "pane" });
   const propPane = h("div", { class: "pane props" });
-  const fontList = h("datalist", { id: "le-fonts" });
+  const ribbon = h("div", { class: "tb" });
 
+  const selected = () => lay.layers.find((l) => l.id === selIds[selIds.length - 1]) || null;
+  const selectedAll = () => lay.layers.filter((l) => selIds.includes(l.id));
+  const markDirty = () => { dirty = true; saveBtn.textContent = "Speichern *"; };
+  const onCh = () => { markDirty(); updateBoxes(); scheduleRender(); };
+  const refresh = () => { onCh(); renderProps(); renderRibbon(); };
+
+  // ---------------------------------------------------------------- small widgets
   // real dropdown: uploaded fonts first (shown in their own face), then generic families,
   // plus "Andere…" for any CSS font name; unknown current values are kept as an option.
-  const fontSelect = (l, onCh) => {
+  const fontSelect = (l, onChange, style) => {
     const own = [...new Set(app.data.fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b, "de"));
     const cur = l.font_family || "sans-serif";
     const opt = (v, label, fam) => h("option", { value: v, style: fam ? { fontFamily: `"${fam}", sans-serif`, fontSize: "16px" } : null }, label);
-    const el = h("select", { style: { width: "100%" } },
+    const el = h("select", { style: style || { width: "100%" }, title: "Schriftart" },
       own.length ? h("optgroup", { label: "Eigene Schriften" }, own.map((f) => opt(f, f, f))) : null,
       h("optgroup", { label: "Standard" }, GENERIC_FONTS.map((f) => opt(f, f))),
       (!own.includes(cur) && !GENERIC_FONTS.includes(cur)) ? opt(cur, `${cur} (nicht hochgeladen)`) : null,
@@ -53,13 +119,43 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         if (!v) { el.value = l.font_family || "sans-serif"; return; }
         l.font_family = v.trim();
       } else l.font_family = el.value;
-      onCh();
+      onChange();
     };
     return el;
   };
 
-  const selected = () => lay.layers.find((l) => l.id === selId) || null;
-  const markDirty = () => { dirty = true; saveBtn.textContent = "Speichern *"; };
+  // toolbar button: content is an icon path or a text label
+  const tbb = (content, title, onClick, on = false, extraStyle = null) => {
+    const b = h("button", { class: "tbb" + (on ? " on" : ""), title, onclick: (e) => { e.preventDefault(); onClick(e); } },
+      content.startsWith("M") ? icon(content) : h("span", { style: extraStyle }, content));
+    return b;
+  };
+
+  // segmented icon group bound to obj[key]
+  const seg = (obj, key, options, def, onChange) => h("span", { class: "seg" },
+    options.map(([v, path, title]) => tbb(path, title, () => { obj[key] = v; onChange(); }, (obj[key] || def) === v)));
+
+  // color button with a bar showing the current colour (opens native picker)
+  const colorBtn = (obj, key, content, title, def, onChange, allowClear = false) => {
+    const cur = obj[key] || "";
+    const picker = h("input", { type: "color", value: /^#[0-9a-f]{6}/i.test(cur) ? cur.slice(0, 7) : def,
+      oninput: (e) => { obj[key] = e.target.value; bar.style.background = e.target.value; onChange(false); },
+      onchange: () => onChange(true) });
+    const bar = h("span", { class: "bar", style: { background: cur || (allowClear ? "transparent" : def), border: cur || !allowClear ? "" : "1px dashed var(--muted)" } });
+    const b = h("span", { class: "tbb", title: title + (allowClear ? " (Rechtsklick = keine)" : "") },
+      content.startsWith("M") ? icon(content) : h("span", { style: { fontWeight: 600 } }, content), bar, picker);
+    if (allowClear) b.addEventListener("contextmenu", (e) => { e.preventDefault(); obj[key] = ""; onChange(true); });
+    return b;
+  };
+
+  const slider = (obj, key, { min = 0, max = 1, step = 0.01, def = 1, onChange }) => {
+    const val = obj[key] ?? def;
+    const nr = h("input", { type: "number", min, max, step, value: val });
+    const rg = h("input", { type: "range", min, max, step, value: val });
+    rg.oninput = () => { obj[key] = Number(rg.value); nr.value = rg.value; onChange(); };
+    nr.oninput = () => { if (nr.value === "") return; obj[key] = Math.min(max, Math.max(min, Number(nr.value))); rg.value = obj[key]; onChange(); };
+    return h("div", { class: "slider" }, rg, nr);
+  };
 
   function sampleData() {
     const item = app.data.items.find((i) => i.id === sampleId);
@@ -114,15 +210,17 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
   function updateBoxes() {
     overlay.innerHTML = "";
+    const single = selIds.length === 1;
     for (const l of lay.layers) {
       if (l.visible === false || l.locked) continue;
       const r = boxRect(l);
-      const box = h("div", { class: "box" + (l.id === selId ? " sel" : ""), "data-id": l.id });
+      const isSel = selIds.includes(l.id);
+      const box = h("div", { class: "box" + (isSel ? " sel" : ""), "data-id": l.id });
       Object.assign(box.style, {
         left: r.x * scale + "px", top: r.y * scale + "px", width: r.w * scale + "px", height: r.h * scale + "px",
         transform: l.rotation ? `rotate(${l.rotation}deg)` : "",
       });
-      if (l.id === selId) {
+      if (isSel && single) {
         const handles = l.type === "line" ? ["se"] : ["nw", "ne", "sw", "se", "e", "s"];
         for (const p of handles) {
           const hd = h("div", { class: "hd", "data-h": p });
@@ -147,20 +245,25 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     e.preventDefault();
     stage.focus();
     const id = box.dataset.id;
-    if (id !== selId) select(id);
-    const l = selected();
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (additive) { toggleSelect(id); if (!selIds.includes(id)) return; }
+    else if (!selIds.includes(id)) select(id);
+    else if (selIds[selIds.length - 1] !== id) { selIds = [...selIds.filter((x) => x !== id), id]; renderAll(); }
     overlay.setPointerCapture(e.pointerId);
-    drag = { mode: e.target.dataset.h || "move", sx: e.clientX, sy: e.clientY, o: { x: l.x, y: l.y, w: l.w, h: l.h } };
+    const mode = e.target.dataset.h || "move";
+    drag = { mode, sx: e.clientX, sy: e.clientY,
+      o: Object.fromEntries(selectedAll().map((l) => [l.id, { x: l.x, y: l.y, w: l.w, h: l.h }])) };
   });
   overlay.addEventListener("pointermove", (e) => {
     if (!drag) return;
-    const l = selected();
-    if (!l) return;
     const s = (v) => (snap > 1 && !e.altKey ? Math.round(v / snap) * snap : Math.round(v));
     const dx = (e.clientX - drag.sx) / scale, dy = (e.clientY - drag.sy) / scale;
-    const o = drag.o;
-    if (drag.mode === "move") { l.x = s(o.x + dx); l.y = s(o.y + dy); }
-    else {
+    if (drag.mode === "move") {
+      for (const l of selectedAll()) { const o = drag.o[l.id]; if (!o) continue; l.x = s(o.x + dx); l.y = s(o.y + dy); }
+    } else {
+      const l = selected();
+      const o = l && drag.o[l.id];
+      if (!o) return;
       const m = drag.mode;
       if (m.includes("e")) l.w = s(o.w + dx);
       if (m.includes("s")) l.h = s(o.h + dy);
@@ -173,7 +276,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     markDirty();
     updateBoxes();
     scheduleRender();
-    for (const k of ["x", "y", "w", "h"]) {
+    const l = selected();
+    if (l) for (const k of ["x", "y", "w", "h"]) {
       const inp = propPane.querySelector(`[data-k="${k}"] input`);
       if (inp) inp.value = l[k];
     }
@@ -181,23 +285,30 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   overlay.addEventListener("pointerup", () => { drag = null; });
 
   stage.addEventListener("keydown", (e) => {
-    const l = selected();
-    if (!l || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+    const list = selectedAll();
+    if (!list.length || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
     const step = e.shiftKey ? 10 : 1;
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (moves[e.key]) {
       e.preventDefault();
-      l.x += moves[e.key][0]; l.y += moves[e.key][1];
+      for (const l of list) { l.x += moves[e.key][0]; l.y += moves[e.key][1]; }
       markDirty(); updateBoxes(); scheduleRender(); renderProps();
     } else if (e.key === "Delete" || e.key === "Backspace") {
-      e.preventDefault(); removeLayer(l.id);
+      e.preventDefault(); removeSelected();
     } else if (e.key === "d" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault(); duplicate(l.id);
+      e.preventDefault(); duplicateSelected();
+    } else if (e.key === "Escape") {
+      select(null);
     }
   });
 
   // ---------------------------------------------------------------- layers
-  function select(id) { selId = id; updateBoxes(); renderLayers(); renderProps(); }
+  function renderAll() { updateBoxes(); renderLayers(); renderProps(); renderRibbon(); }
+  function select(id) { selIds = id ? [id] : []; renderAll(); }
+  function toggleSelect(id) {
+    selIds = selIds.includes(id) ? selIds.filter((x) => x !== id) : [...selIds, id];
+    renderAll();
+  }
 
   function addLayer(type, extra = {}) {
     const base = { id: "l" + Math.random().toString(36).slice(2, 8), type, name: TYPE_LABEL[type],
@@ -211,26 +322,34 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     }[type];
     const l = { ...base, ...defaults, ...extra };
     lay.layers.push(l);
+    if (type === "text") propTab = "text";
+    else if (type === "image") propTab = "image";
+    else propTab = "shape";
     markDirty();
     select(l.id);
     scheduleRender();
   }
 
-  function removeLayer(id) {
-    lay.layers = lay.layers.filter((l) => l.id !== id);
-    if (selId === id) selId = null;
-    markDirty(); select(selId); scheduleRender();
+  function removeSelected() {
+    if (!selIds.length) return;
+    lay.layers = lay.layers.filter((l) => !selIds.includes(l.id));
+    selIds = [];
+    markDirty(); renderAll(); scheduleRender();
   }
 
-  function duplicate(id) {
-    const l = lay.layers.find((x) => x.id === id);
-    if (!l) return;
-    const c = clone(l);
-    c.id = "l" + Math.random().toString(36).slice(2, 8);
-    c.name = (l.name || "") + " Kopie";
-    c.x += 40; c.y += 40;
-    lay.layers.splice(lay.layers.indexOf(l) + 1, 0, c);
-    markDirty(); select(c.id); scheduleRender();
+  function duplicateSelected() {
+    const copies = [];
+    for (const l of selectedAll()) {
+      const c = clone(l);
+      c.id = "l" + Math.random().toString(36).slice(2, 8);
+      c.name = (l.name || "") + " Kopie";
+      c.x += 40; c.y += 40;
+      lay.layers.splice(lay.layers.indexOf(l) + 1, 0, c);
+      copies.push(c.id);
+    }
+    if (!copies.length) return;
+    selIds = copies;
+    markDirty(); renderAll(); scheduleRender();
   }
 
   function move(id, dir) {
@@ -241,15 +360,54 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     markDirty(); renderLayers(); updateBoxes(); scheduleRender();
   }
 
+  // ---------------------------------------------------------------- arrange
+  function centerSel(axis) {
+    for (const l of selectedAll()) {
+      const r = boxRect(l);
+      if (axis === "h") l.x = Math.round(l.x + (lay.width - r.w) / 2 - r.x);
+      else l.y = Math.round(l.y + (lay.height - r.h) / 2 - r.y);
+    }
+    refresh();
+  }
+
+  // 3+ elements: equal gaps between the outermost ones; 1–2 elements: equal gaps across the whole layout
+  function distributeSel(axis) {
+    const list = selectedAll();
+    if (!list.length) return;
+    const pos = axis === "h" ? "x" : "y", size = axis === "h" ? "w" : "h";
+    const total = axis === "h" ? lay.width : lay.height;
+    const items = list.map((l) => ({ l, r: boxRect(l) })).sort((a, b) => a.r[pos] - b.r[pos]);
+    const sum = items.reduce((t, it) => t + it.r[size], 0);
+    let cursor, gap;
+    if (items.length >= 3) {
+      const first = items[0].r, last = items[items.length - 1].r;
+      cursor = first[pos];
+      gap = (last[pos] + last[size] - first[pos] - sum) / (items.length - 1);
+    } else {
+      gap = (total - sum) / (items.length + 1);
+      cursor = gap;
+    }
+    for (const it of items) {
+      it.l[pos] = Math.round(it.l[pos] + cursor - it.r[pos]);
+      cursor += it.r[size] + gap;
+    }
+    refresh();
+  }
+
+  function rotateSel(delta) {
+    for (const l of selectedAll()) l.rotation = (((Number(l.rotation) || 0) + delta) % 360 + 360) % 360;
+    refresh();
+  }
+
+  // ---------------------------------------------------------------- left pane
   function renderLayers() {
     layerPane.innerHTML = "";
-    layerPane.append(
-      h("div", { class: "layer" + (selId === null ? " sel" : ""), onclick: () => select(null) },
-        h("span", { class: "n" }, h("b", null, "⚙ Layout-Einstellungen"))),
-      h("h4", { style: { margin: "10px 0 4px", fontSize: "12px", color: "var(--muted)" } }, "EBENEN (oben = vorne)"),
-    );
+    layerPane.append(h("h4", { style: { margin: "0 0 4px", fontSize: "12px", color: "var(--muted)" } }, "EBENEN (oben = vorne)"));
     [...lay.layers].reverse().forEach((l) => {
-      layerPane.appendChild(h("div", { class: "layer" + (l.id === selId ? " sel" : ""), onclick: () => select(l.id) },
+      layerPane.appendChild(h("div", {
+        class: "layer" + (selIds.includes(l.id) ? " sel" : ""),
+        onclick: (e) => ((e.shiftKey || e.ctrlKey || e.metaKey) ? toggleSelect(l.id) : select(l.id)),
+      },
         iconBtn(l.visible === false ? I.eyeoff : I.eye, "Sichtbar", (e) => {
           e.stopPropagation(); l.visible = l.visible === false; markDirty(); renderLayers(); updateBoxes(); scheduleRender();
         }),
@@ -257,162 +415,242 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         iconBtn(I.up, "Nach vorne", (e) => { e.stopPropagation(); move(l.id, 1); }),
         iconBtn(I.down, "Nach hinten", (e) => { e.stopPropagation(); move(l.id, -1); })));
     });
+    if (!lay.layers.length) layerPane.append(h("p", { class: "muted", style: { fontSize: "13px" } }, "Noch keine Ebenen."));
+    layerPane.append(h("p", { class: "multi-hint" }, "Strg/Shift + Klick: mehrere auswählen"));
+    const imgSel = h("select", {
+      title: "Bild hinzufügen",
+      onchange: (e) => {
+        const v = e.target.value;
+        e.target.value = "";
+        if (v === "item") addLayer("image", { name: "Produktfoto" });
+        else if (v === "media") addLayer("image", { source: "media", name: "Logo/Bild", fit: "contain", w: 600, h: 300 });
+      },
+    }, h("option", { value: "" }, "🖼 Bild…"), h("option", { value: "item" }, "Produktfoto"), h("option", { value: "media" }, "Logo / Bild (feste Datei)"));
     layerPane.append(
       h("h4", { style: { margin: "14px 0 6px", fontSize: "12px", color: "var(--muted)" } }, "HINZUFÜGEN"),
-      h("div", { class: "row", style: { gap: "6px" } },
-        btn("Text", () => addLayer("text"), "small"),
-        h("select", {
-          class: "btn small",
-          onchange: (e) => {
-            const k = e.target.value;
-            if (!k) return;
-            const label = (FIELDS.find(([f]) => f === k) || [k, k])[1];
-            addLayer("text", { text: `{${k}}`, name: label });
-            e.target.value = "";
-          },
-        }, h("option", { value: "" }, "+ Datenfeld…"), FIELDS.map(([k, l]) => h("option", { value: k }, l))),
-        btn("Produktfoto", () => addLayer("image", { name: "Produktfoto" }), "small"),
-        btn("Logo/Bild", () => addLayer("image", { source: "media", name: "Logo", fit: "contain", w: 600, h: 300 }), "small"),
-        btn("Rechteck", () => addLayer("rect"), "small"),
-        btn("Ellipse", () => addLayer("ellipse"), "small"),
-        btn("Linie", () => addLayer("line"), "small")),
+      h("div", { class: "addbar" },
+        tbb(P.text, "Text", () => addLayer("text")),
+        imgSel,
+        h("span", { class: "sep", style: { width: "1px", height: "22px", background: "var(--line)", margin: "0 4px" } }),
+        tbb(P.rect, "Rechteck", () => addLayer("rect")),
+        tbb(P.ellipse, "Ellipse", () => addLayer("ellipse")),
+        tbb(P.line, "Linie", () => addLayer("line"))),
     );
   }
 
-  // ---------------------------------------------------------------- properties
-  const onCh = () => { markDirty(); updateBoxes(); scheduleRender(); };
-  const kf = (label, key, input) => { const f = field(label, input); f.dataset.k = key; return f; };
+  // ---------------------------------------------------------------- ribbon (toolbar above the stage)
+  function renderRibbon() {
+    ribbon.innerHTML = "";
+    const list = selectedAll();
+    const l = selected();
+    const t = l && l.type === "text" ? l : null;
+    const ref = t || { font_family: "sans-serif" };
+    const tch = () => refresh();
+    const sizeInp = h("input", { type: "number", min: 4, step: 1, value: t ? t.font_size ?? "" : "", style: { width: "70px" }, title: "Schriftgröße px",
+      oninput: (e) => { if (t && e.target.value) { t.font_size = Number(e.target.value); onCh(); } }, onchange: () => renderProps() });
+    const bold = t && Number(t.font_weight || 400) >= 600;
+    const txt = h("span", { class: "grp txt" },
+      fontSelect(ref, tch, { maxWidth: "170px" }), sizeInp,
+      h("span", { class: "sep" }),
+      tbb("B", "Fett", () => { t.font_weight = bold ? "400" : "700"; tch(); }, bold, { fontWeight: 800 }),
+      tbb("I", "Kursiv", () => { t.font_style = t.font_style === "italic" ? "normal" : "italic"; tch(); }, t && t.font_style === "italic", { fontStyle: "italic", fontFamily: "serif" }),
+      tbb("U", "Unterstrichen", () => { t.underline = !t.underline; tch(); }, t && t.underline, { textDecoration: "underline" }),
+      tbb("S", "Durchgestrichen", () => { t.strike = !t.strike; tch(); }, t && t.strike, { textDecoration: "line-through" }),
+      h("span", { class: "sep" }),
+      colorBtn(ref, "color", "A", "Schriftfarbe", "#ffffff", (final) => (final ? tch() : onCh())),
+      colorBtn(ref, "text_bg", P.fill, "Hintergrundfarbe", "#000000", (final) => (final ? tch() : onCh()), true),
+      h("span", { class: "sep" }),
+      seg(ref, "align", [["left", P.alignLeft, "Links"], ["center", P.alignCenter, "Zentriert"], ["right", P.alignRight, "Rechts"]], "left", tch),
+      seg(ref, "valign", [["top", P.vTop, "Oben"], ["middle", P.vMiddle, "Mitte"], ["bottom", P.vBottom, "Unten"]], "top", tch));
+    const el = h("span", { class: "grp el" + (list.length ? "" : " off") },
+      tbb(I.copy, "Kopieren (Strg+D)", duplicateSelected),
+      tbb(I.del, "Löschen (Entf)", removeSelected),
+      h("span", { class: "sep" }),
+      tbb(P.centerH, "Horizontal zentrieren", () => centerSel("h")),
+      tbb(P.centerV, "Vertikal zentrieren", () => centerSel("v")),
+      tbb(P.distH, "Horizontal verteilen (ab 3 Elementen zwischen den äußeren, sonst über die ganze Breite)", () => distributeSel("h")),
+      tbb(P.distV, "Vertikal verteilen (ab 3 Elementen zwischen den äußeren, sonst über die ganze Höhe)", () => distributeSel("v")));
+    ribbon.className = "tb" + (t ? "" : " off");
+    ribbon.append(txt, h("span", { class: "sep" }), el);
+  }
 
+  // ---------------------------------------------------------------- right pane
   function mediaOptions(kindFilter) {
     const list = app.data.media.filter((m) => !kindFilter || kindFilter.includes(m.kind || "image"));
     return [["", "– keins –"], ...list.map((m) => [m.id, m.name])];
   }
+  const kf = (label, key, input) => { const f = field(label, input); f.dataset.k = key; return f; };
 
   function renderProps() {
     propPane.innerHTML = "";
     const l = selected();
-    if (!l) { renderLayoutProps(); return; }
-    propPane.append(
-      h("div", { class: "row" }, h("b", { class: "grow" }, TYPE_LABEL[l.type]),
-        iconBtn(I.copy, "Duplizieren (Strg+D)", () => duplicate(l.id)),
-        iconBtn(I.del, "Löschen (Entf)", () => removeLayer(l.id), "danger")),
+    if (!l) {
+      propPane.append(
+        h("p", { class: "muted" }, "Kein Element ausgewählt."),
+        h("p", { class: "muted", style: { fontSize: "12px" } }, "Größe, Hintergrund und Verwendung des Layouts: oben „⚙ Einstellungen“."),
+        h("p", { class: "muted", style: { fontSize: "12px" } },
+          "Tastatur: Pfeiltasten verschieben (Shift = 10 px), Entf löscht, Strg+D dupliziert, Esc hebt die Auswahl auf. ",
+          "Alt beim Ziehen = ohne Raster. Shift beim Skalieren = Seitenverhältnis halten."));
+      return;
+    }
+    const n = selIds.length;
+    propPane.append(h("div", { class: "fixed" },
+      h("div", { class: "row", style: { marginBottom: "6px" } }, h("b", { class: "grow" }, TYPE_LABEL[l.type]),
+        n > 1 ? h("span", { class: "pill" }, `${n} ausgewählt`) : null),
       field("Name", text(l, "name", { onChange: () => renderLayers() })),
+      field("Anzeigen", sel(l, "show_if", SHOW_IF, { onChange: onCh })),
+      field("Deckkraft", slider(l, "opacity", { def: 1, onChange: onCh }))));
+
+    const tabs = [];
+    if (l.type === "text") tabs.push(["text", "Text"]);
+    tabs.push(["pos", "Position"]);
+    if (l.type === "image") tabs.push(["image", "Bild"]);
+    if (["rect", "ellipse", "line"].includes(l.type)) tabs.push(["shape", "Form"]);
+    if (!tabs.some(([k]) => k === propTab)) propTab = tabs[0][0];
+    propPane.append(h("div", { class: "tabs" }, tabs.map(([k, label]) =>
+      h("button", { class: propTab === k ? "on" : "", onclick: () => { propTab = k; renderProps(); } }, label))));
+
+    const body = h("div");
+    propPane.append(body);
+    if (propTab === "text") body.append(...textTab(l));
+    if (propTab === "pos") body.append(...posTab(l));
+    if (propTab === "image") body.append(...imageTab(l));
+    if (propTab === "shape") body.append(...shapeTab(l));
+  }
+
+  function textTab(l) {
+    const ta = text(l, "text", { multiline: true, rows: 3, onChange: onCh });
+    const ins = h("select", {
+      onchange: (e) => {
+        if (!e.target.value) return;
+        const tag = `{${e.target.value}}`;
+        const pos = ta.selectionStart ?? ta.value.length;
+        ta.value = ta.value.slice(0, pos) + tag + ta.value.slice(ta.selectionEnd ?? pos);
+        l.text = ta.value; e.target.value = ""; onCh();
+      },
+    }, h("option", { value: "" }, "+ Datenfeld einfügen…"), FIELDS.map(([k, nm]) => h("option", { value: k }, `${nm}  {${k}}`)));
+    const rch = () => { onCh(); renderRibbon(); };
+    return [
+      field("Inhalt (Platzhalter in {geschweiften Klammern})", ta), ins,
+      h("div", { class: "two", style: { marginTop: "8px" } },
+        field("Schriftart", fontSelect(l, rch)),
+        field("Größe px", num(l, "font_size", { onChange: rch }))),
+      h("div", { class: "two" },
+        field("Stärke", sel(l, "font_weight", WEIGHTS, { onChange: rch })),
+        field("Stil", sel(l, "font_style", [["normal", "Normal"], ["italic", "Kursiv"]], { onChange: rch }))),
+      h("div", { class: "row", style: { gap: "4px", margin: "4px 0 8px" } },
+        tbb("U", "Unterstrichen", () => { l.underline = !l.underline; refresh(); }, l.underline, { textDecoration: "underline" }),
+        tbb("S", "Durchgestrichen", () => { l.strike = !l.strike; refresh(); }, l.strike, { textDecoration: "line-through" })),
+      field("Farbe", color(l, "color", { onChange: rch })),
+      h("div", { class: "two" },
+        field("Ausrichtung", seg(l, "align", [["left", P.alignLeft, "Links"], ["center", P.alignCenter, "Zentriert"], ["right", P.alignRight, "Rechts"]], "left", refresh)),
+        field("Vertikal", seg(l, "valign", [["top", P.vTop, "Oben"], ["middle", P.vMiddle, "Mitte"], ["bottom", P.vBottom, "Unten"]], "top", refresh))),
+      h("div", { class: "two" },
+        field("Zeilenhöhe", num(l, "line_height", { step: 0.05, onChange: onCh })),
+        field("Zeichenabstand", num(l, "letter_spacing", { onChange: onCh }))),
+      field("Max. Zeilen (0 = ∞)", num(l, "max_lines", { min: 0, onChange: onCh })),
+      h("div", { class: "multicheck" },
+        check(l, "auto_shrink", "Automatisch verkleinern", { onChange: onCh }),
+        check(l, "uppercase", "GROSSBUCHSTABEN", { onChange: onCh }),
+        check(l, "shadow", "Schatten", { onChange: onCh })),
+      field("Texthintergrund (leer = keiner)", color(l, "text_bg", { onChange: rch })),
+    ];
+  }
+
+  function posTab(l) {
+    const isLine = l.type === "line";
+    return [
       h("div", { class: "two" },
         kf("X", "x", num(l, "x", { onChange: onCh })), kf("Y", "y", num(l, "y", { onChange: onCh })),
-        kf(l.type === "line" ? "Δ X" : "Breite", "w", num(l, "w", { onChange: onCh })),
-        kf(l.type === "line" ? "Δ Y" : "Höhe", "h", num(l, "h", { onChange: onCh }))),
+        kf(isLine ? "Δ X" : "Breite", "w", num(l, "w", { onChange: onCh })),
+        kf(isLine ? "Δ Y" : "Höhe", "h", num(l, "h", { onChange: onCh }))),
+      h("div", { class: "lbl muted", style: { fontSize: "12px", margin: "6px 0 2px" } }, "Anordnen"),
+      h("div", { class: "row", style: { gap: "4px" } },
+        tbb(P.centerH, "Horizontal zentrieren", () => centerSel("h")),
+        tbb(P.centerV, "Vertikal zentrieren", () => centerSel("v")),
+        tbb(P.distH, "Horizontal verteilen", () => distributeSel("h")),
+        tbb(P.distV, "Vertikal verteilen", () => distributeSel("v"))),
+      h("p", { class: "multi-hint" }, "Verteilen: mit Strg/Shift mehrere Elemente wählen. Ab 3 Elementen gleiche Abstände zwischen den äußeren, sonst über die ganze Fläche."),
+      h("div", { class: "lbl muted", style: { fontSize: "12px", margin: "6px 0 2px" } }, "Drehung"),
+      h("div", { class: "row", style: { gap: "4px" } },
+        h("span", { style: { width: "90px" } }, num(l, "rotation", { onChange: onCh })), h("span", { class: "muted" }, "°"),
+        tbb(P.rotL, "90° nach links kippen", () => rotateSel(-90)),
+        tbb(P.rotR, "90° nach rechts kippen", () => rotateSel(90)),
+        tbb("0°", "Drehung zurücksetzen", () => { for (const x of selectedAll()) x.rotation = 0; refresh(); })),
+    ];
+  }
+
+  function imageTab(l) {
+    return [
+      field("Quelle", sel(l, "source", [["item", "Produktfoto (aus Datenbank)"], ["media", "Feste Datei (Logo, Grafik)"]], { onChange: () => { onCh(); renderProps(); } })),
+      (l.source === "media") ? field("Datei", sel(l, "media_id", mediaOptions(), { onChange: onCh })) : null,
+      field("Einpassen", sel(l, "fit", [["cover", "Füllen (zuschneiden)"], ["contain", "Einpassen (ganz sichtbar)"], ["stretch", "Strecken"]], { onChange: onCh })),
       h("div", { class: "two" },
-        field("Drehung °", num(l, "rotation", { onChange: onCh })),
-        field("Deckkraft (0–1)", num(l, "opacity", { step: 0.05, min: 0, max: 1, onChange: onCh }))),
-      field("Anzeigen", sel(l, "show_if", SHOW_IF, { onChange: onCh })),
-      h("div", { class: "row" },
-        btn("Horizontal zentrieren", () => { l.x = Math.round((lay.width - l.w) / 2); onCh(); renderProps(); }, "small"),
-        btn("Vertikal zentrieren", () => { l.y = Math.round((lay.height - l.h) / 2); onCh(); renderProps(); }, "small")),
-    );
-    if (l.type === "text") {
-      const ta = text(l, "text", { multiline: true, rows: 3, onChange: onCh });
-      const ins = h("select", {
-        onchange: (e) => {
-          if (!e.target.value) return;
-          const tag = `{${e.target.value}}`;
-          const pos = ta.selectionStart ?? ta.value.length;
-          ta.value = ta.value.slice(0, pos) + tag + ta.value.slice(ta.selectionEnd ?? pos);
-          l.text = ta.value; e.target.value = ""; onCh();
-        },
-      }, h("option", { value: "" }, "+ Datenfeld einfügen…"), FIELDS.map(([k, n]) => h("option", { value: k }, `${n}  {${k}}`)));
-      propPane.append(
-        h("h4", null, "Text"),
-        field("Inhalt (Platzhalter in {geschweiften Klammern})", ta), ins,
-        h("div", { class: "two", style: { marginTop: "8px" } },
-          field("Schriftart", fontSelect(l, onCh)),
-          field("Größe px", num(l, "font_size", { onChange: onCh }))),
-        h("div", { class: "two" },
-          field("Stärke", sel(l, "font_weight", [["100", "100 Thin"], ["300", "300 Light"], ["400", "400 Normal"], ["500", "500 Medium"], ["600", "600 Semibold"], ["700", "700 Bold"], ["800", "800 Extra"], ["900", "900 Black"]], { onChange: onCh })),
-          field("Stil", sel(l, "font_style", [["normal", "Normal"], ["italic", "Kursiv"]], { onChange: onCh }))),
-        field("Farbe", color(l, "color", { onChange: onCh })),
-        h("div", { class: "two" },
-          field("Ausrichtung", sel(l, "align", [["left", "Links"], ["center", "Mitte"], ["right", "Rechts"]], { onChange: onCh })),
-          field("Vertikal", sel(l, "valign", [["top", "Oben"], ["middle", "Mitte"], ["bottom", "Unten"]], { onChange: onCh }))),
-        h("div", { class: "two" },
-          field("Zeilenhöhe", num(l, "line_height", { step: 0.05, onChange: onCh })),
-          field("Zeichenabstand", num(l, "letter_spacing", { onChange: onCh }))),
-        field("Max. Zeilen (0 = ∞)", num(l, "max_lines", { min: 0, onChange: onCh })),
-        h("div", { class: "multicheck" },
-          check(l, "auto_shrink", "Automatisch verkleinern", { onChange: onCh }),
-          check(l, "uppercase", "GROSSBUCHSTABEN", { onChange: onCh }),
-          check(l, "shadow", "Schatten", { onChange: onCh })),
-        field("Texthintergrund (optional)", color(l, "text_bg", { onChange: onCh })),
-      );
-    }
-    if (l.type === "image") {
-      propPane.append(
-        h("h4", null, "Bild"),
-        field("Quelle", sel(l, "source", [["item", "Produktfoto (aus Datenbank)"], ["media", "Feste Datei (Logo, Grafik)"]], { onChange: () => { onCh(); renderProps(); } })),
-        (l.source === "media") ? field("Datei", sel(l, "media_id", mediaOptions(), { onChange: onCh })) : null,
-        field("Einpassen", sel(l, "fit", [["cover", "Füllen (zuschneiden)"], ["contain", "Einpassen (ganz sichtbar)"], ["stretch", "Strecken"]], { onChange: onCh })),
-        h("div", { class: "two" },
-          field("Fokus X (0–1)", num(l, "focus_x", { step: 0.05, min: 0, max: 1, onChange: onCh })),
-          field("Fokus Y (0–1)", num(l, "focus_y", { step: 0.05, min: 0, max: 1, onChange: onCh }))),
-        field("Eckenradius", num(l, "radius", { onChange: onCh })),
-        h("div", { class: "two" },
-          field("Rahmenfarbe", color(l, "stroke", { onChange: onCh })),
-          field("Rahmen px", num(l, "stroke_width", { onChange: onCh }))),
-        field("Hintergrund bei „Einpassen“", color(l, "fill", { onChange: onCh })),
-      );
-    }
-    if (l.type === "rect" || l.type === "ellipse") {
-      propPane.append(
-        h("h4", null, "Füllung"),
-        field("Farbe", color(l, "fill", { onChange: onCh })),
-        field("Verlauf", sel(l, "gradient", [["none", "Kein"], ["vertical", "Vertikal"], ["horizontal", "Horizontal"], ["radial", "Radial"]], { onChange: onCh })),
-        field("Verlauf-Endfarbe", color(l, "fill2", { onChange: onCh })),
-        l.type === "rect" ? field("Eckenradius", num(l, "radius", { onChange: onCh })) : null,
-        h("div", { class: "two" },
-          field("Rahmenfarbe", color(l, "stroke", { onChange: onCh })),
-          field("Rahmen px", num(l, "stroke_width", { onChange: onCh }))),
-      );
-    }
+        field("Fokus X (0–1)", num(l, "focus_x", { step: 0.05, min: 0, max: 1, onChange: onCh })),
+        field("Fokus Y (0–1)", num(l, "focus_y", { step: 0.05, min: 0, max: 1, onChange: onCh }))),
+      field("Eckenradius", num(l, "radius", { onChange: onCh })),
+      h("div", { class: "two" },
+        field("Rahmenfarbe", color(l, "stroke", { onChange: onCh })),
+        field("Rahmen px", num(l, "stroke_width", { onChange: onCh }))),
+      field("Hintergrund bei „Einpassen“", color(l, "fill", { onChange: onCh })),
+    ].filter(Boolean);
+  }
+
+  function shapeTab(l) {
     if (l.type === "line") {
-      propPane.append(
-        h("h4", null, "Linie"),
+      return [
         field("Farbe", color(l, "stroke", { onChange: onCh })),
         h("div", { class: "two" },
           field("Stärke px", num(l, "stroke_width", { onChange: onCh })),
           field("Strichlänge (0 = durchgezogen)", num(l, "dash", { onChange: onCh }))),
         field("Enden", sel(l, "line_cap", [["round", "Rund"], ["butt", "Gerade"], ["square", "Eckig"]], { onChange: onCh })),
-      );
+      ];
     }
+    return [
+      field("Füllfarbe", color(l, "fill", { onChange: onCh })),
+      field("Verlauf", sel(l, "gradient", [["none", "Kein"], ["vertical", "Vertikal"], ["horizontal", "Horizontal"], ["radial", "Radial"]], { onChange: onCh })),
+      field("Verlauf-Endfarbe", color(l, "fill2", { onChange: onCh })),
+      l.type === "rect" ? field("Eckenradius", num(l, "radius", { onChange: onCh })) : null,
+      h("div", { class: "two" },
+        field("Rahmenfarbe", color(l, "stroke", { onChange: onCh })),
+        field("Rahmen px", num(l, "stroke_width", { onChange: onCh }))),
+    ].filter(Boolean);
   }
 
-  function renderLayoutProps() {
-    const sizeKey = `${lay.width}x${lay.height}`;
-    const st = { preset: SIZE_PRESETS.some(([k]) => k === sizeKey) ? sizeKey : "custom" };
-    const cats = app.data.categories.map((c) => [c.id, c.name]);
-    propPane.append(
-      h("h4", null, "Layout"),
-      field("Name", text(lay, "name", { onChange: markDirty })),
-      field("Größe", sel(st, "preset", SIZE_PRESETS, {
-        onChange: (v) => {
-          if (v === "custom") return;
-          const [w, hh] = v.split("x").map(Number);
-          lay.width = w; lay.height = hh; markDirty(); fit(); renderProps();
-        },
-      })),
-      h("div", { class: "two" },
-        field("Breite", num(lay, "width", { onChange: () => { markDirty(); fit(); } })),
-        field("Höhe", num(lay, "height", { onChange: () => { markDirty(); fit(); } }))),
-      btn("Ebenen an Größe anpassen …", () => scaleLayersDialog(), "small"),
-      field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
-      field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
-      h("h4", null, "Verwendung"),
-      field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["static", "Statisch (Plakat / eigene Folie)"]], { onChange: markDirty })),
-      check(lay, "enabled", "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
-      field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: markDirty })),
-      field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
-      field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
-      h("p", { class: "muted", style: { fontSize: "12px" } },
-        "Tastatur: Pfeiltasten verschieben (Shift = 10 px), Entf löscht, Strg+D dupliziert. Alt beim Ziehen = ohne Raster. Shift beim Skalieren = Seitenverhältnis halten."),
-    );
+  // ---------------------------------------------------------------- layout settings (dialog)
+  function layoutSettings() {
+    const body = h("div", { class: "props" });
+    const draw = () => {
+      body.innerHTML = "";
+      const sizeKey = `${lay.width}x${lay.height}`;
+      const st = { preset: SIZE_PRESETS.some(([k]) => k === sizeKey) ? sizeKey : "custom" };
+      const cats = app.data.categories.map((c) => [c.id, c.name]);
+      body.append(
+        h("h4", { style: { marginTop: 0 } }, "Format"),
+        field("Größe", sel(st, "preset", SIZE_PRESETS, {
+          onChange: (v) => {
+            if (v === "custom") return;
+            const [w, hh] = v.split("x").map(Number);
+            lay.width = w; lay.height = hh; markDirty(); fit(); draw();
+          },
+        })),
+        h("div", { class: "two" },
+          field("Breite", num(lay, "width", { onChange: () => { markDirty(); fit(); } })),
+          field("Höhe", num(lay, "height", { onChange: () => { markDirty(); fit(); } }))),
+        btn("Ebenen an Größe anpassen …", () => scaleLayersDialog(), "small"),
+        h("h4", null, "Hintergrund"),
+        field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
+        field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
+        h("h4", null, "Verwendung"),
+        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["static", "Statisch (Plakat / eigene Folie)"]], { onChange: markDirty })),
+        check(lay, "enabled", "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
+        field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: markDirty })),
+        field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
+        field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
+      );
+    };
+    draw();
+    modal(app.root, "Layout-Einstellungen", body, [["Fertig", (c) => c(), "primary"]]);
   }
 
   function scaleLayersDialog() {
@@ -429,10 +667,10 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       if (l.stroke_width) l.stroke_width = Math.max(1, Math.round(l.stroke_width * sf));
       if (l.radius) l.radius = Math.round(l.radius * sf);
     }
-    onCh();
+    refresh();
   }
 
-  // ---------------------------------------------------------------- toolbar
+  // ---------------------------------------------------------------- header + preview bar
   const saveBtn = btn("Speichern", async () => {
     await onSave(lay);
     dirty = false;
@@ -441,33 +679,44 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   const itemSel = h("select", { onchange: (e) => { sampleId = e.target.value; scheduleRender(); } },
     app.data.items.map((i) => h("option", { value: i.id }, i.name)));
   itemSel.value = sampleId;
-  const toolbar = h("div", { class: "row", style: { marginBottom: "8px" } },
+
+  async function exportAs(fmt) {
+    const c = await renderToCanvas(lay, sampleData(), app.mediaMap(), 1);
+    const name = lay.name || "layout";
+    if (fmt === "jpeg") c.toBlob((b) => app.download(b, `${name}.jpg`), "image/jpeg", 0.92);
+    else c.toBlob((b) => app.download(b, `${name}.png`), "image/png");
+  }
+  const exportSel = h("select", {
+    class: "btn small", title: "Layout mit dem gewählten Vorschau-Produkt als Bild exportieren",
+    onchange: (e) => { const v = e.target.value; e.target.value = ""; if (v) exportAs(v); },
+  }, h("option", { value: "" }, "Export ▾"), h("option", { value: "jpeg" }, "als JPEG"), h("option", { value: "png" }, "als PNG"));
+
+  const previewBar = h("div", { class: "row", style: { marginBottom: "8px", gap: "8px" } },
     h("span", { class: "muted" }, "Vorschau mit:"), itemSel,
     check({ v: sampleHighlight }, "v", "als Aktion", { onChange: (v) => { sampleHighlight = v; scheduleRender(); } }),
     h("span", { class: "muted" }, "Raster"),
     h("select", { onchange: (e) => { snap = Number(e.target.value); } },
       [["1", "aus"], ["10", "10 px"], ["20", "20 px"], ["40", "40 px"]].map(([v, l]) => h("option", { value: v, selected: v === "10" }, l))),
     h("span", { class: "grow" }),
-    btn("PNG exportieren", async () => {
-      const c = await renderToCanvas(lay, sampleData(), app.mediaMap(), 1);
-      c.toBlob((b) => app.download(b, `${lay.name || "layout"}.png`), "image/png");
-    }),
+    exportSel);
+
+  const nameInp = h("input", { value: lay.name || "", title: "Layout-Name (klicken zum Ändern)",
+    oninput: (e) => { lay.name = e.target.value; markDirty(); } });
+  const header = h("div", { class: "le-head" },
+    h("div", { class: "title" }, h("span", null, "Layout:"), nameInp),
+    btn("⚙ Einstellungen", layoutSettings),
     btn("Schließen", async () => {
       if (dirty && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
       onClose();
     }),
     saveBtn);
 
-  // fonts
-  for (const f of GENERIC_FONTS) fontList.appendChild(h("option", { value: f }));
-  for (const f of app.data.fonts) fontList.appendChild(h("option", { value: f.family }));
+  const root = h("div", null,
+    h("style", null, EDITOR_CSS),
+    header,
+    h("div", { class: "le" }, layerPane, h("div", { class: "pane center" }, previewBar, ribbon, stageWrap), propPane));
 
-  const root = h("div", null, fontList,
-    h("div", { class: "row", style: { marginBottom: "8px" } }, h("h2", { style: { margin: 0, fontWeight: 400 } }, "Layout: ", lay.name)),
-    h("div", { class: "le" }, layerPane, h("div", { class: "pane center" }, toolbar, stageWrap), propPane));
-
-  renderLayers();
-  renderProps();
+  renderAll();
   loadFonts(app.fontList()).then(() => scheduleRender());
   const ro = new ResizeObserver(() => fit());
   ro.observe(stageWrap);
