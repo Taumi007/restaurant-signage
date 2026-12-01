@@ -54,6 +54,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "image_max_long_edge": 3840,
     "image_quality": 82,
     "ticker_style": {"background": "#000000cc", "color": "#ffffff", "size": 64},
+    "palette": [],  # [{name, color}] global colour favourites
 }
 
 

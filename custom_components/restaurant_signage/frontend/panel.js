@@ -1,6 +1,6 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
-  h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE,
+  h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
@@ -151,6 +151,7 @@ class SignagePanel extends HTMLElement {
   async refresh(rerender = true) {
     const res = await this.api("GET", "/data");
     this.data = res.data;
+    setPalette(this.data.settings.palette);
     this.status = res.status;
     this.version = res.version;
     if (rerender && !this.editor) this.render();
@@ -1148,67 +1149,166 @@ class SignagePanel extends HTMLElement {
     const s = clone(this.data.settings);
     s.cameras = s.cameras || [];
     s.ticker_style = s.ticker_style || {};
-    const camBox = h("div");
-    const camList = this.entityOptions(["camera"]);
-    const renderCams = () => {
-      camBox.innerHTML = "";
-      s.cameras.forEach((c, idx) => camBox.appendChild(h("div", { class: "row", style: { marginBottom: "6px" } },
-        text(c, "entity_id", { list: camList, placeholder: "camera.eingang" }), text(c, "name", { placeholder: "Anzeigename" }),
-        iconBtn(I.del, "Entfernen", () => { s.cameras.splice(idx, 1); renderCams(); }, "danger"))));
-      camBox.appendChild(btn("+ Kamera", () => { s.cameras.push({ entity_id: "", name: "" }); renderCams(); }, "small"));
-    };
-    renderCams();
+    s.palette = s.palette || [];
+    let dirty = false;
+    const mark = () => { if (!dirty) { dirty = true; saveBtn.textContent = "Speichern *"; } };
     const saveSettings = async () => {
       const body = clone(s);
       delete body.opening_hours; delete body.special_days;
       body.cameras = body.cameras.filter((c) => c.entity_id);
+      body.palette = body.palette.filter((p) => p.color);
       await this.api("PUT", "/settings", body);
-      await this.refresh(); this.toast("Gespeichert");
+      dirty = false;
+      await this.refresh(false);
+      saveBtn.textContent = "Speichern";
+      this.toast("Gespeichert");
     };
+    const saveBtn = btn("Speichern", saveSettings, "primary");
+    // any edit inside the page marks it dirty
+    const watch = (el) => { el.addEventListener("input", mark); el.addEventListener("change", mark); return el; };
+    const sec = (title) => h("h3", { class: "sec" }, title);
+
+    // ---------------------------------------------------------- Allgemein
+    const general = h("div", null,
+      h("div", { class: "grid2" }, field("Restaurantname (Platzhalter {restaurant})", text(s, "restaurant_name"))),
+      sec("Zahlen, Formate, Währung"),
+      h("div", { class: "grid2" },
+        field("Dezimaltrennzeichen", sel(s, "decimal_separator", [[",", "Komma"], [".", "Punkt"]])),
+        field("Nachkommastellen", num(s, "decimals", { min: 0, max: 3 })),
+        field("Währung", text(s, "currency")),
+        field("Währungsposition", sel(s, "currency_position", [["after", "12,90 €"], ["before", "€ 12,90"]]))),
+      sec("Player"),
+      h("div", { class: "grid2" },
+        field("Basis-URL für Player-Links", text(s, "base_url", { placeholder: "http://192.168.1.10:8123" }), "Leer = interne HA-URL. Die Display Casts müssen diese Adresse erreichen."),
+        field("Abfrageintervall der Player (s)", num(s, "poll_interval", { min: 5 }))),
+      sec("Bilder"),
+      h("div", { class: "grid2" },
+        field("Max. lange Kante (px)", num(s, "image_max_long_edge")),
+        field("WebP-Qualität (1–100)", num(s, "image_quality", { min: 1, max: 100 }))),
+      sec("Laufschrift"),
+      h("div", { class: "row" },
+        field("Hintergrund", color(s.ticker_style, "background", { onChange: mark })),
+        field("Textfarbe", color(s.ticker_style, "color", { onChange: mark })),
+        field("Schriftgröße (px)", num(s.ticker_style, "size"))));
+
+    // ---------------------------------------------------------- Präsentationen
+    const pres = h("div", { class: "grid2" },
+      field("Globale Standard-Präsentation", sel(s, "default_presentation_id", this.presentationOptions("– keine –"))),
+      field("Standard-Übergang", sel(s, "default_transition", TRANSITIONS.slice(1))),
+      field("Standard-Dauer pro Folie (s)", num(s, "default_duration", { min: 2 })),
+      field("Übergangsdauer (s)", num(s, "transition_duration", { step: 0.1 })));
+
+    // ---------------------------------------------------------- Farben
+    const palBox = h("div");
+    const renderPalette = () => {
+      palBox.innerHTML = "";
+      s.palette.forEach((p, idx) => palBox.appendChild(h("div", { class: "row", style: { marginBottom: "6px" } },
+        color(p, "color", { onChange: mark }),
+        h("span", { style: { flex: "1", minWidth: "160px" } }, text(p, "name", { placeholder: "Name, z. B. Firmenfarbe" })),
+        iconBtn(I.up, "Nach oben", () => { if (idx > 0) { [s.palette[idx - 1], s.palette[idx]] = [s.palette[idx], s.palette[idx - 1]]; mark(); renderPalette(); } }),
+        iconBtn(I.down, "Nach unten", () => { if (idx < s.palette.length - 1) { [s.palette[idx + 1], s.palette[idx]] = [s.palette[idx], s.palette[idx + 1]]; mark(); renderPalette(); } }),
+        iconBtn(I.del, "Entfernen", () => { s.palette.splice(idx, 1); mark(); renderPalette(); }, "danger"))));
+      if (!s.palette.length) palBox.appendChild(h("p", { class: "muted" }, "Noch keine Farben."));
+      palBox.appendChild(btn("+ Farbe", () => { s.palette.push({ color: "#d9a441", name: "" }); mark(); renderPalette(); }, "small"));
+    };
+    renderPalette();
+    const colors = h("div", null,
+      h("p", { class: "muted" }, "Favoriten für Firmen- und Akzentfarben. Sie stehen in jedem Farbwähler über den ★-Button bzw. im Farbmenü des Layout-Editors zur Auswahl."),
+      palBox);
+
+    // ---------------------------------------------------------- Kameras
+    const camBox = h("div");
+    const camStates = () => Object.keys(this._hass?.states || {}).filter((e) => e.startsWith("camera.")).sort()
+      .map((e) => [e, `${this._hass.states[e].attributes.friendly_name || e} (${e})`]);
+    const cameraPicker = (c) => {
+      if (customElements.get("ha-entity-picker")) {
+        const ep = document.createElement("ha-entity-picker");
+        ep.hass = this._hass;
+        ep.value = c.entity_id || "";
+        ep.includeDomains = ["camera"];
+        ep.allowCustomEntity = false;
+        ep.label = "Kamera";
+        ep.style.minWidth = "320px";
+        ep.addEventListener("value-changed", (e) => { c.entity_id = e.detail.value || ""; mark(); });
+        return ep;
+      }
+      const opts = camStates();
+      if (c.entity_id && !opts.some(([v]) => v === c.entity_id)) opts.unshift([c.entity_id, c.entity_id + " (nicht gefunden)"]);
+      return sel(c, "entity_id", [["", "– Kamera wählen –"], ...opts], { onChange: mark });
+    };
+    const renderCams = () => {
+      camBox.innerHTML = "";
+      s.cameras.forEach((c, idx) => camBox.appendChild(h("div", { class: "row", style: { marginBottom: "8px" } },
+        cameraPicker(c),
+        text(c, "name", { placeholder: "Anzeigename (optional)" }),
+        iconBtn(I.del, "Entfernen", () => { s.cameras.splice(idx, 1); mark(); renderCams(); }, "danger"))));
+      if (!s.cameras.length) camBox.appendChild(h("p", { class: "muted" }, "Noch keine Kameras freigegeben."));
+      camBox.appendChild(btn("+ Kamera", () => { s.cameras.push({ entity_id: "", name: "" }); renderCams(); }, "small"));
+    };
+    renderCams();
+    // HA loads its entity picker lazily; pull it in via the card helpers, then redraw
+    if (!customElements.get("ha-entity-picker") && window.loadCardHelpers) {
+      window.loadCardHelpers().then(async (helpers) => {
+        const card = await helpers.createCardElement({ type: "entities", entities: [] });
+        if (card.constructor.getConfigElement) await card.constructor.getConfigElement();
+        await customElements.whenDefined("ha-entity-picker");
+        renderCams();
+      }).catch(() => {});
+    }
+    const cams = h("div", null,
+      sec("Freigegebene Kameras"),
+      h("p", { class: "muted" }, "Nur freigegebene Kameras können an Gruppen/Fernsehern als „Kamera“ gewählt werden und sind über die Player-URL erreichbar."),
+      camBox);
+
+    // ---------------------------------------------------------- Export / Import
     const importInput = h("input", { type: "file", accept: ".zip,.json" });
-    return h("div", null,
-      h("div", { class: "card" },
-        h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Allgemein"), btn("Speichern", saveSettings, "primary")),
-        h("div", { class: "grid2", style: { marginTop: "12px" } },
-          field("Restaurantname ({restaurant})", text(s, "restaurant_name")),
-          field("Globale Standard-Präsentation", sel(s, "default_presentation_id", this.presentationOptions("– keine –"))),
-          field("Währung", text(s, "currency")),
-          field("Währungsposition", sel(s, "currency_position", [["after", "12,90 €"], ["before", "€ 12,90"]])),
-          field("Dezimaltrennzeichen", sel(s, "decimal_separator", [[",", "Komma"], [".", "Punkt"]])),
-          field("Nachkommastellen", num(s, "decimals", { min: 0, max: 3 })),
-          field("Standard-Dauer pro Folie (s)", num(s, "default_duration", { min: 2 })),
-          field("Standard-Übergang", sel(s, "default_transition", TRANSITIONS.slice(1))),
-          field("Übergangsdauer (s)", num(s, "transition_duration", { step: 0.1 })),
-          field("Abfrageintervall der Player (s)", num(s, "poll_interval", { min: 5 })),
-          field("Basis-URL für Player-Links", text(s, "base_url", { placeholder: "http://192.168.1.10:8123" }), "Leer = interne HA-URL. Display Casts müssen diese Adresse erreichen."),
-          field("Bilder: max. lange Kante (px)", num(s, "image_max_long_edge")),
-          field("Bilder: WebP-Qualität (1–100)", num(s, "image_quality", { min: 1, max: 100 }))),
-        h("div", { class: "row", style: { marginTop: "12px" } },
-          check(s, "blank_when_off", "Bildschirm schwarz, wenn Gruppe „aus“ (falls der TV selbst nicht abschaltbar ist)"),
-          check(s, "send_url_on_power_on", "Beim Einschalten URL-Skript ausführen")),
-        h("h3", { style: { marginTop: "16px" } }, "Laufschrift"),
-        h("div", { class: "row" },
-          field("Hintergrund", color(s.ticker_style, "background")), field("Textfarbe", color(s.ticker_style, "color")),
-          field("Schriftgröße px", num(s.ticker_style, "size"))),
-        h("h3", { style: { marginTop: "16px" } }, "Freigegebene Kameras (für Auswahl „Kamera“ an Gruppen/TVs)"),
-        camBox),
-      h("div", { class: "card" }, h("h2", null, "Export / Import"),
-        h("div", { class: "row" },
-          btn("Komplett-Export (ZIP inkl. Bilder & Schriften)", () => this.exportFile("/export", "signage-export.zip")),
-          btn("Nur Konfiguration (ZIP)", () => this.exportFile("/export?media=0", "signage-config.zip")),
-          btn("JSON", () => this.exportFile("/export?format=json", "signage-config.json"))),
-        h("div", { class: "row", style: { marginTop: "16px" } },
-          importInput,
-          btn("Importieren (ersetzt alles!)", async () => {
-            if (!importInput.files[0]) { this.toast("Datei wählen", true); return; }
-            if (!(await confirmBox(this.root, "Die gesamte aktuelle Konfiguration wird ersetzt. Vorher exportieren! Fortfahren?"))) return;
-            const fd = new FormData(); fd.append("file", importInput.files[0]);
-            try { await this.api("POST", "/import", fd, true); await this.refresh(); this.toast("Import erfolgreich"); } catch (e) { this.toast(/413|too large/i.test(e.message) ? "Datei zu groß für den Upload. ZIP nach /share kopieren und Dienst restaurant_signage.import_backup mit path: /share/<datei>.zip aufrufen." : e.message, true); }
-          }, "danger"))),
-      h("div", { class: "card" }, h("h2", null, "Home Assistant"),
-        h("p", null, "Entitäten: Schalter je Gruppe (TV ein/aus), Select je Gruppe und Fernseher (Präsentation), Buttons für Schnellaktionen, Sensoren (aktuelle Präsentation, Player online, Geöffnet) und ein Kalender."),
-        h("p", null, "Dienste: ", ["reload_players", "show_message", "set_item", "set_presentation", "set_power", "apply_schedule"].map((x) => h("span", { class: "pill mono" }, "restaurant_signage." + x))),
-        h("p", { class: "muted" }, "Version " + (this.version || ""))));
+    const exim = h("div", null,
+      sec("Export"),
+      h("div", { class: "row" },
+        btn("Komplett-Export (ZIP inkl. Bilder & Schriften)", () => this.exportFile("/export", "signage-export.zip")),
+        btn("Nur Konfiguration (ZIP)", () => this.exportFile("/export?media=0", "signage-config.zip")),
+        btn("JSON", () => this.exportFile("/export?format=json", "signage-config.json"))),
+      sec("Import"),
+      h("div", { class: "row" },
+        importInput,
+        btn("Importieren (ersetzt alles!)", async () => {
+          if (!importInput.files[0]) { this.toast("Datei wählen", true); return; }
+          if (!(await confirmBox(this.root, "Die gesamte aktuelle Konfiguration wird ersetzt. Vorher exportieren! Fortfahren?"))) return;
+          const fd = new FormData(); fd.append("file", importInput.files[0]);
+          try { await this.api("POST", "/import", fd, true); await this.refresh(); this.toast("Import erfolgreich"); } catch (e) { this.toast(/413|too large/i.test(e.message) ? "Datei zu groß für den Upload. ZIP nach /share kopieren und Dienst restaurant_signage.import_backup mit path: /share/<datei>.zip aufrufen." : e.message, true); }
+        }, "danger")),
+      h("p", { class: "muted" }, "Große Exporte (über ca. 16 MB): ZIP nach /share kopieren und den Dienst ", h("span", { class: "pill mono" }, "restaurant_signage.import_backup"), " mit path: /share/<datei>.zip aufrufen."));
+
+    // ---------------------------------------------------------- Home Assistant
+    const ha = h("div", null,
+      sec("Fernseher schalten"),
+      h("div", { class: "multicheck", style: { flexDirection: "column", alignItems: "flex-start", gap: "8px" } },
+        check(s, "blank_when_off", "Bildschirm schwarz, wenn Gruppe „aus“ (falls der TV selbst nicht abschaltbar ist)"),
+        check(s, "send_url_on_power_on", "Beim Einschalten URL-Skript ausführen")),
+      sec("Entitäten"),
+      h("p", null, "Schalter je Gruppe (TV ein/aus), Select je Gruppe und Fernseher (Präsentation), Buttons für Schnellaktionen, Sensoren (aktuelle Präsentation, Player online, Geöffnet), eine Vorschau-Kamera und ein Kalender."),
+      sec("Dienste"),
+      h("p", null, ["reload_players", "show_message", "set_item", "set_presentation", "set_power", "apply_schedule", "import_backup"].map((x) => h("span", { class: "pill mono" }, "restaurant_signage." + x))),
+      h("p", { class: "muted" }, "Version " + (this.version || "")));
+
+    // ---------------------------------------------------------- tabs
+    const TABS = [["general", "Allgemein", general], ["pres", "Präsentationen", pres], ["colors", "Farben", colors],
+      ["cams", "Kameras", cams], ["exim", "Export / Import", exim], ["ha", "Home Assistant", ha]];
+    if (!TABS.some(([k]) => k === this.settingsTab)) this.settingsTab = "general";
+    const body = h("div");
+    const tabBar = h("div", { class: "subtabs" });
+    const show = () => {
+      tabBar.innerHTML = "";
+      for (const [k, label] of TABS) tabBar.appendChild(h("button", { class: this.settingsTab === k ? "on" : "", onclick: () => { this.settingsTab = k; show(); } }, label));
+      body.innerHTML = "";
+      body.appendChild(TABS.find(([k]) => k === this.settingsTab)[2]);
+      saveBtn.style.visibility = this.settingsTab === "exim" ? "hidden" : "";
+    };
+    for (const [, , el] of TABS) watch(el);
+    show();
+    return h("div", { class: "card" },
+      h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Einstellungen"), saveBtn),
+      tabBar, body);
   }
 
   async exportFile(path, name) {

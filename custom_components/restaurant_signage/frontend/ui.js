@@ -78,23 +78,68 @@ export function check(obj, key, label, opts = {}) {
   return h("label", { class: "check" }, input, label ? h("span", null, label) : null);
 }
 
+// ---------------------------------------------------------------- colour palette (global favourites)
+let PALETTE = [];
+export function setPalette(list) { PALETTE = Array.isArray(list) ? list.filter((p) => p && p.color) : []; }
+export function getPalette() { return PALETTE; }
+
+/**
+ * Small popover with the palette swatches, "Weitere Farben…" (native picker) and optionally "Keine".
+ * anchor: element to position against; onPick(value, final) – value "" = no colour.
+ */
+export function colorPopover(anchor, { value = "", allowClear = false, onPick }) {
+  const root = anchor.getRootNode();
+  const host = root.host ? root : document.body;
+  const r = anchor.getBoundingClientRect();
+  const close = () => back.remove();
+  const native = h("input", { type: "color", value: /^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7) : "#ffffff",
+    style: { position: "absolute", opacity: 0, width: "1px", height: "1px", pointerEvents: "none" },
+    oninput: (e) => onPick(e.target.value, false), onchange: (e) => { onPick(e.target.value, true); close(); } });
+  const sw = (c, title) => h("button", { class: "sw" + (value && c.toLowerCase() === value.toLowerCase() ? " on" : ""), title,
+    style: { background: c }, onclick: () => { onPick(c, true); close(); } });
+  const panel = h("div", { class: "cpop", style: { left: Math.min(r.left, window.innerWidth - 236) + "px", top: (r.bottom + 4) + "px" } },
+    PALETTE.length
+      ? h("div", null, h("div", { class: "cpop-l" }, "Favoriten"), h("div", { class: "cpop-g" }, PALETTE.map((p) => sw(p.color, p.name || p.color))))
+      : h("div", { class: "cpop-l" }, "Keine Favoriten – unter Einstellungen → Farben anlegen."),
+    h("div", { class: "cpop-l" }, "Standard"),
+    h("div", { class: "cpop-g" }, ["#ffffff", "#000000", "#7f7f7f", "#d9a441", "#c0392b", "#27ae60", "#2980b9", "#8e44ad"].map((c) => sw(c, c))),
+    h("div", { class: "cpop-f" },
+      h("button", { class: "btn small", onclick: () => { native.style.pointerEvents = "auto"; native.click(); } }, "Weitere Farben…"),
+      allowClear ? h("button", { class: "btn small", onclick: () => { onPick("", true); close(); } }, "Keine") : null),
+    native);
+  const back = h("div", { class: "cpop-back", onmousedown: (e) => { if (e.target === back) close(); } }, panel);
+  host.appendChild(back);
+  // keep inside the viewport
+  requestAnimationFrame(() => {
+    const pr = panel.getBoundingClientRect();
+    if (pr.bottom > window.innerHeight - 8) panel.style.top = Math.max(8, r.top - pr.height - 4) + "px";
+  });
+  return close;
+}
+
 export function color(obj, key, opts = {}) {
   const val = obj[key] || "";
-  const rgb = /^#[0-9a-f]{6}/i.test(val) ? val.slice(0, 7) : "#000000";
+  const rgb = /^#[0-9a-f]{6}/i.test(val) ? val.slice(0, 7) : /^#[0-9a-f]{3}$/i.test(val) ? "#" + [...val.slice(1)].map((c) => c + c).join("") : "#000000";
   const txt = h("input", { type: "text", value: val, class: "colortxt", placeholder: "#rrggbb(aa)" });
   const pick = h("input", { type: "color", value: rgb });
-  pick.addEventListener("input", () => {
-    const alpha = /^#[0-9a-f]{8}$/i.test(txt.value) ? txt.value.slice(7) : "";
-    txt.value = pick.value + alpha;
+  const set = (v, final) => {
+    const alpha = v && /^#[0-9a-f]{8}$/i.test(txt.value) && v.length === 7 ? txt.value.slice(7) : "";
+    txt.value = v ? v + alpha : "";
+    if (v) pick.value = v.slice(0, 7);
     obj[key] = txt.value;
-    opts.onChange && opts.onChange(obj[key]);
-  });
+    opts.onChange && opts.onChange(obj[key], final);
+  };
+  pick.addEventListener("input", () => set(pick.value, false));
   txt.addEventListener("input", () => {
     obj[key] = txt.value;
     if (/^#[0-9a-f]{6}/i.test(txt.value)) pick.value = txt.value.slice(0, 7);
     opts.onChange && opts.onChange(obj[key]);
   });
-  return h("span", { class: "color" }, pick, txt);
+  const fav = h("button", { class: "favbtn", title: "Favoriten / Palette", onclick: (e) => {
+    e.preventDefault();
+    colorPopover(fav, { value: txt.value, allowClear: true, onPick: (v, final) => set(v, final) });
+  } }, "★");
+  return h("span", { class: "color" }, pick, txt, fav);
 }
 
 export function multiCheck(values, options, onChange) {
@@ -201,6 +246,19 @@ input[type=checkbox]{width:18px;height:18px;padding:0}
 input[type=color]{width:38px;height:34px;padding:2px}
 textarea{resize:vertical}
 .color{display:flex;gap:4px}.color .colortxt{width:110px}
+.favbtn{font:inherit;width:34px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:#d9a441;cursor:pointer;font-size:15px}
+.favbtn:hover{border-color:var(--acc)}
+.cpop-back{position:fixed;inset:0;z-index:1000}
+.cpop{position:fixed;width:220px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.35);padding:10px}
+.cpop-l{font-size:12px;color:var(--muted);margin:2px 0 6px}
+.cpop-g{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin-bottom:8px}
+.cpop .sw{width:22px;height:22px;border-radius:5px;border:1px solid rgba(127,127,127,.5);cursor:pointer;padding:0}
+.cpop .sw.on{outline:2px solid var(--acc);outline-offset:1px}
+.cpop-f{display:flex;gap:6px;justify-content:space-between}
+.subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
+.subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
+.subtabs button.on{color:var(--acc);border-color:var(--acc)}
+.card h3.sec{margin:18px 0 8px;font-size:15px;font-weight:500}
 .check{display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
 .multicheck{display:flex;flex-wrap:wrap;gap:4px 14px}
 .btn{font:inherit;font-size:14px;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;white-space:nowrap}

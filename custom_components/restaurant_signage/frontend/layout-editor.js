@@ -1,5 +1,5 @@
 // Layer based layout editor.
-import { h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, icon, I, clone, modal } from "./ui.js";
+import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
 
 const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie" };
@@ -136,16 +136,16 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   const seg = (obj, key, options, def, onChange) => h("span", { class: "seg" },
     options.map(([v, path, title]) => tbb(path, title, () => { obj[key] = v; onChange(); }, (obj[key] || def) === v)));
 
-  // color button with a bar showing the current colour (opens native picker)
+  // colour button with a bar showing the current colour; opens the palette popover
   const colorBtn = (obj, key, content, title, def, onChange, allowClear = false) => {
     const cur = obj[key] || "";
-    const picker = h("input", { type: "color", value: /^#[0-9a-f]{6}/i.test(cur) ? cur.slice(0, 7) : def,
-      oninput: (e) => { obj[key] = e.target.value; bar.style.background = e.target.value; onChange(false); },
-      onchange: () => onChange(true) });
     const bar = h("span", { class: "bar", style: { background: cur || (allowClear ? "transparent" : def), border: cur || !allowClear ? "" : "1px dashed var(--muted)" } });
-    const b = h("span", { class: "tbb", title: title + (allowClear ? " (Rechtsklick = keine)" : "") },
-      content.startsWith("M") ? icon(content) : h("span", { style: { fontWeight: 600 } }, content), bar, picker);
-    if (allowClear) b.addEventListener("contextmenu", (e) => { e.preventDefault(); obj[key] = ""; onChange(true); });
+    const b = h("button", { class: "tbb", title, onclick: (e) => {
+      e.preventDefault();
+      colorPopover(b, { value: obj[key] || "", allowClear, onPick: (v, final) => {
+        obj[key] = v; bar.style.background = v || "transparent"; onChange(final);
+      } });
+    } }, content.startsWith("M") ? icon(content) : h("span", { style: { fontWeight: 600 } }, content), bar);
     return b;
   };
 
