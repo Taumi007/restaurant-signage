@@ -1,4 +1,9 @@
 reload_players:
+  fields:
+    group:
+      example: "Gastraum"
+      selector:
+        text:
 show_message:
   fields:
     message:

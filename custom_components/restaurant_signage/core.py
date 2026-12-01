@@ -32,7 +32,9 @@ class Signage:
         self.last_seen: dict[str, float] = {}
         self.player_info: dict[str, dict[str, Any]] = {}
         self.reload_counter = 0
-        self.message: dict[str, Any] | None = None
+        self.reload_groups: dict[str, int] = {}
+        # ticker messages: "*" = all TVs, otherwise per group id (a group message wins over "*")
+        self.messages: dict[str, dict[str, Any]] = {}
         self._desired: dict[str, bool | None] = {}
         self._unsub_tick = None
         self.preview_image: bytes | None = None
@@ -42,7 +44,12 @@ class Signage:
     async def async_setup(self) -> None:
         """Load data and start scheduler."""
         await self.store.async_load()
-        self.message = self.data["runtime"].get("message")
+        runtime = self.data["runtime"]
+        self.messages = dict(runtime.get("messages") or {})
+        old = runtime.pop("message", None)  # migrate the single message of older versions
+        if old and old.get("text"):
+            for key in old.get("groups") or ["*"]:
+                self.messages.setdefault(key, {"text": old["text"], "until": old.get("until")})
 
         def _mkdirs() -> None:
             for directory in (self.media_dir, self.original_dir, self.font_dir):
@@ -135,19 +142,25 @@ class Signage:
 
     def signature(self, display: dict[str, Any]) -> str:
         """Signature to detect playlist changes."""
-        extra = f"{self.reload_counter}|{self.group_power(display.get('group_id'))}"
+        gid = display.get("group_id")
+        extra = f"{self.reload_counter}|{self.reload_groups.get(gid, 0)}|{self.group_power(gid)}"
         return engine.playlist_signature(self.data, display, dt_util.now(), extra)
 
+    def _purge_messages(self) -> None:
+        now = time.time()
+        for key in [k for k, m in self.messages.items() if m.get("until") and now > m["until"]]:
+            del self.messages[key]
+
+    @property
+    def message(self) -> dict[str, Any] | None:
+        """Message for all TVs (compatibility)."""
+        return self.messages.get("*")
+
     def current_message(self, display: dict[str, Any]) -> dict[str, Any] | None:
-        """Active ticker message for this display."""
-        msg = self.message
+        """Active ticker message for this display (its group's message, else the one for all)."""
+        self._purge_messages()
+        msg = self.messages.get(display.get("group_id") or "") or self.messages.get("*")
         if not msg:
-            return None
-        if msg.get("until") and time.time() > msg["until"]:
-            self.message = None
-            return None
-        groups = msg.get("groups") or []
-        if groups and display.get("group_id") not in groups:
             return None
         return {"text": msg.get("text", ""), "style": msg.get("style")}
 
@@ -198,23 +211,31 @@ class Signage:
 
     # ------------------------------------------------------------------ actions
     @callback
-    def reload_players(self) -> None:
-        """Force all players to reload."""
-        self.reload_counter += 1
+    def reload_players(self, group_id: str | None = None) -> None:
+        """Force the players (of one group, or all) to reload."""
+        if group_id:
+            self.reload_groups[group_id] = self.reload_groups.get(group_id, 0) + 1
+        else:
+            self.reload_counter += 1
         self.store.notify()
 
     @callback
     def show_message(self, text: str, duration: float | None = None, groups: list[str] | None = None) -> None:
-        """Show (or clear) a ticker message."""
+        """Show or clear a ticker message.
+
+        groups empty: the message for all TVs; clearing without groups removes every message.
+        """
+        keys = list(groups or []) or ["*"]
         if not text:
-            self.message = None
+            if groups:
+                for key in keys:
+                    self.messages.pop(key, None)
+            else:
+                self.messages.clear()
         else:
-            self.message = {
-                "text": text,
-                "until": time.time() + float(duration) if duration else None,
-                "groups": groups or [],
-            }
-        self.data["runtime"]["message"] = self.message
+            for key in keys:
+                self.messages[key] = {"text": text, "until": time.time() + float(duration) if duration else None}
+        self.data["runtime"]["messages"] = self.messages
         self.store.save(bump=False)
 
     async def async_set_group_power(self, group_id: str, on: bool, source: str = "manual") -> None:
@@ -265,10 +286,12 @@ class Signage:
             {"entity_id": script, "variables": {"url": self.display_url(display), "display": display.get("name")}},
         )
 
-    async def async_apply_schedule(self) -> None:
-        """Force the scheduled power state for all groups now."""
+    async def async_apply_schedule(self, group_id: str | None = None) -> None:
+        """Force the scheduled power state for all groups (or one) now."""
         now = dt_util.now()
         for group in self.data["groups"]:
+            if group_id and group["id"] != group_id:
+                continue
             desired = engine.group_desired_power(self.data, group, now)
             self._desired[group["id"]] = desired
             if desired is not None:
@@ -288,8 +311,7 @@ class Signage:
                 continue
             if desired is not None and desired != previous:
                 await self.async_set_group_power(group["id"], desired, "schedule")
-        if self.message and self.message.get("until") and time.time() > self.message["until"]:
-            self.message = None
+        self._purge_messages()
         # refresh online sensors / current presentation sensors
         self.store.notify()
 
@@ -319,6 +341,9 @@ class Signage:
                 "id": group["id"],
                 "power": self.group_power(group["id"]),
                 "desired": engine.group_desired_power(self.data, group, now),
+                "tags": sorted(engine.active_themes(engine.active_events(self.data, now, group["id"]))),
+                "events": [{"id": e.get("id"), "title": e.get("title"), "mode": e.get("mode")}
+                           for e in engine.active_events(self.data, now, group["id"])],
             })
         settings = self.data["settings"]
         return {
@@ -332,6 +357,7 @@ class Signage:
             "displays": displays,
             "groups": groups,
             "message": self.message,
+            "messages": self.messages,
             "themes": sorted(engine.active_themes(engine.active_events(self.data, now, None))),
             "active_events": [
                 e.get("id") for e in self.data["events"] if engine.event_active(e, now)

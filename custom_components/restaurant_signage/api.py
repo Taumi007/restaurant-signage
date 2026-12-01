@@ -239,9 +239,9 @@ class ActionView(HomeAssistantView):
             if display:
                 await sig.async_send_url(display)
         elif action == "reload":
-            sig.reload_players()
+            sig.reload_players(body.get("group_id"))
         elif action == "apply_schedule":
-            await sig.async_apply_schedule()
+            await sig.async_apply_schedule(body.get("group_id"))
         elif action == "message":
             sig.show_message(body.get("text", ""), body.get("duration"), body.get("groups"))
         elif action == "select":

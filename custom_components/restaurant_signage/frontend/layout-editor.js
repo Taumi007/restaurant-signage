@@ -774,11 +774,11 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         ov ? null : field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
         ov ? null : field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
         h("h4", null, "Verwendung"),
-        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["static", "Statisch (Plakat / eigene Folie)"], ["overlay", "Overlay (Deko über allen Layouts eines Themas)"]], { onChange: () => { markDirty(); draw(); renderPreviewBar(); scheduleRender(); } })),
-        field("Tags (Themen)", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
+        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["static", "Statisch (Plakat / eigene Folie)"], ["overlay", "Overlay (Deko über allen Layouts, solange seine Tags aktiv sind)"]], { onChange: () => { markDirty(); draw(); renderPreviewBar(); scheduleRender(); } })),
+        field("Tags", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
         h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, lay.purpose === "overlay"
-          ? "Ein Overlay wird gezeigt, solange im Kalender ein Thema mit einem dieser Tags aktiv ist – über jedem Produkt-Layout, in jedem Format angepasst."
-          : "Ohne Tag: normales Layout. Mit Tag: wird nur verwendet, solange im Kalender ein Thema mit diesem Tag aktiv ist (und ersetzt dann die normalen Layouts)."),
+          ? "Ein Overlay wird gezeigt, solange im Kalender einer dieser Tags aktiv ist – über jedem Produkt-Layout, in jedem Format angepasst."
+          : "Ohne Tag: normales Layout. Mit Tag: wird nur verwendet, solange im Kalender dieser Tag aktiv ist (und ersetzt dann die normalen Layouts)."),
         check(lay, "enabled", ov ? "Aktiv" : "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
         ov ? null : field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: markDirty })),
         ov ? null : field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),

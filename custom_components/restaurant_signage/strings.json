@@ -13,7 +13,13 @@
   "services": {
     "reload_players": {
       "name": "Player neu laden",
-      "description": "Lädt die Seite auf allen Fernsehern neu."
+      "description": "Lädt die Seite auf allen Fernsehern neu.",
+      "fields": {
+        "group": {
+          "name": "Gruppe",
+          "description": "Nur diese Gruppe (Name oder ID), leer = alle"
+        }
+      }
     },
     "show_message": {
       "name": "Laufschrift anzeigen",

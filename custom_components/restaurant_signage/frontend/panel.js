@@ -12,7 +12,7 @@ const MEDIA_URL = "/restaurant_signage_media";
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WEEKDAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schieben ←"], ["slideup", "Schieben ↑"], ["zoom", "Zoom"], ["kenburns", "Ken Burns (langsamer Zoom)"], ["cut", "Harter Schnitt"]];
-const MODES = [["theme", "Thema (Layouts & Overlays mit Tag)"], ["poster", "Plakat / Folie einblenden"], ["highlight", "Produkte hervorheben"], ["override", "Präsentation ersetzen"]];
+const MODES = [["theme", "Tags aktivieren (Layouts & Overlays)"], ["poster", "Plakat / Folie einblenden"], ["highlight", "Produkte hervorheben"], ["override", "Präsentation ersetzen"]];
 const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
 const TABS = [
@@ -278,64 +278,122 @@ class SignagePanel extends HTMLElement {
   }
 
   // ================================================================== OVERVIEW
+  // ticker message popup; group = null → all TVs
+  messageDialog(group) {
+    const st = this.status || {};
+    const cur = (st.messages || {})[group ? group.id : "*"];
+    const m = { text: cur ? cur.text : "", minutes: cur && cur.until ? Math.max(1, Math.round((cur.until * 1000 - Date.now()) / 60000)) : 10 };
+    const send = (body) => this.action({ action: "message", ...body, groups: group ? [group.id] : undefined });
+    modal(this.root, "Laufschrift – " + (group ? group.name : "alle Fernseher"), h("div", null,
+      field("Text", text(m, "text", { placeholder: "z. B. Heute Live-Musik ab 20 Uhr!" })),
+      h("div", { class: "row", style: { marginTop: "8px" } },
+        field("Anzeigedauer (Minuten, leer = bis zum Entfernen)", num(m, "minutes", { min: 1, width: "120px" }))),
+      h("p", { class: "muted", style: { fontSize: "12px" } }, group
+        ? "Gilt nur für diese Gruppe und hat dort Vorrang vor der Laufschrift für alle."
+        : "Gilt für alle Fernseher; eine eigene Laufschrift einer Gruppe hat dort Vorrang.")), [
+      ...(cur ? [["Entfernen", (c) => { c(); send({ text: "" }); }, "danger"]] : []),
+      ["Abbrechen", (c) => c()],
+      ["Anzeigen", (c) => {
+        if (!m.text.trim()) { this.toast("Text fehlt", true); return; }
+        c(); send({ text: m.text.trim(), duration: m.minutes ? m.minutes * 60 : null });
+      }, "primary"],
+    ]);
+  }
+
+  // "⋮" button opening a menu
+  dotsMenu(items, title = "Mehr") {
+    return h("button", { class: "iconbtn", title, onclick: (e) => contextMenu(e, items()) },
+      iconSvg("M12 8a2 2 0 110-4 2 2 0 010 4m0 6a2 2 0 110-4 2 2 0 010 4m0 6a2 2 0 110-4 2 2 0 010 4z"));
+  }
+
+  messageLine(msg, onEdit) {
+    if (!msg) return null;
+    const until = msg.until ? " · bis " + new Date(msg.until * 1000).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) : "";
+    return h("div", { class: "msgline", onclick: onEdit, title: "Bearbeiten" }, "📢 ", h("span", { class: "grow" }, msg.text), h("span", { class: "muted" }, until));
+  }
+
   tab_overview() {
     const st = this.status || { displays: [], groups: [] };
-    const msg = { text: (st.message && st.message.text) || "", duration: 600 };
+    const msgs = st.messages || {};
+    const tagPills = (tags) => (tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "4px" } }, t));
     const wrap = h("div");
     wrap.append(
       h("div", { class: "card" },
         h("div", { class: "row" },
           h("h2", { class: "grow", style: { margin: 0 } }, st.open ? "🟢 Geöffnet" : "🔴 Geschlossen",
-            h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || "") + this.nextChangeText(st)),
-            (st.themes || []).length ? h("span", { style: { fontSize: "14px", marginLeft: "12px" } }, "Thema: ", st.themes.map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "4px" } }, t))) : null),
-          btn("Player neu laden", () => this.action({ action: "reload" })),
+            h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || "") + this.nextChangeText(st))),
+          btn("📢 Laufschrift", () => this.messageDialog(null)),
           btn("Alle ein", () => this.action({ action: "all_power", on: true })),
           btn("Alle aus", () => this.action({ action: "all_power", on: false })),
-          btn("Zeitplan anwenden", () => this.action({ action: "apply_schedule" }))),
-        h("div", { class: "row", style: { marginTop: "12px" } },
-          h("span", { class: "muted" }, "Laufschrift:"),
-          h("span", { class: "grow" }, text(msg, "text", { placeholder: "z. B. Heute Live-Musik ab 20 Uhr!" })),
-          num(msg, "duration", { width: "90px" }), h("span", { class: "muted" }, "s"),
-          btn("Anzeigen", () => this.action({ action: "message", text: msg.text, duration: msg.duration || null }), "primary"),
-          btn("Entfernen", () => this.action({ action: "message", text: "" })))),
+          this.dotsMenu(() => [
+            ["Alle Player neu laden", () => this.action({ action: "reload" })],
+            ["Zeitplan für alle anwenden", () => this.action({ action: "apply_schedule" })],
+            ["Laufschrift für alle …", () => this.messageDialog(null)],
+            Object.keys(msgs).length ? ["Alle Laufschriften entfernen", () => this.action({ action: "message", text: "" }), "danger"] : null,
+          ], "Alle Fernseher")),
+        this.messageLine(msgs["*"], () => this.messageDialog(null))),
     );
-    for (const g of this.data.groups) {
+    const groupCard = (g) => {
       const gs = st.groups.find((x) => x.id === g.id) || {};
       const gsel = { v: g.select_override || "auto" };
-      const card = h("div", { class: "card" },
+      const displays = this.data.displays.filter((d) => d.group_id === g.id);
+      return h("div", { class: "card" },
         h("div", { class: "row" },
-          h("h2", { class: "grow", style: { margin: 0 } }, g.name),
+          h("h2", { style: { margin: 0 } }, g.name),
+          h("span", { class: "grow", style: { fontSize: "14px" } },
+            (gs.tags || []).length ? h("span", { style: { marginRight: "14px" } }, h("span", { class: "muted" }, "Tags: "), tagPills(gs.tags)) : null,
+            (gs.events || []).some((e) => e.mode !== "theme")
+              ? h("span", null, h("span", { class: "muted" }, "Events: "), (gs.events || []).filter((e) => e.mode !== "theme").map((e) => e.title).join(", "))
+              : null),
           h("span", { class: "muted" }, gs.desired === null || gs.desired === undefined ? "manuell" : `Zeitplan: ${gs.desired ? "an" : "aus"}`),
           h("span", { class: "muted" }, "Präsentation:"),
           sel(gsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "groups", id: g.id, value: v }) }),
           h("button", { class: "btn " + (gs.power ? "primary" : ""), onclick: () => this.action({ action: "group_power", group_id: g.id, on: !gs.power }) },
-            gs.power ? "⏻ Ein" : "⏻ Aus")),
-        h("div", { class: "grid", style: { marginTop: "12px" } },
-          this.data.displays.filter((d) => d.group_id === g.id).map((d) => this.displayCard(d, st))));
-      wrap.appendChild(card);
-    }
+            gs.power ? "⏻ Ein" : "⏻ Aus"),
+          this.dotsMenu(() => [
+            ["Player dieser Gruppe neu laden", () => this.action({ action: "reload", group_id: g.id })],
+            ["Zeitplan anwenden", () => this.action({ action: "apply_schedule", group_id: g.id })],
+            ["Laufschrift für diese Gruppe …", () => this.messageDialog(g)],
+            msgs[g.id] ? ["Laufschrift dieser Gruppe entfernen", () => this.action({ action: "message", text: "", groups: [g.id] }), "danger"] : null,
+          ], "Gruppe " + g.name)),
+        this.messageLine(msgs[g.id], () => this.messageDialog(g)),
+        displays.length ? this.displayTable(displays, st) : h("p", { class: "muted" }, "Keine Fernseher in dieser Gruppe."));
+    };
+    for (const g of this.data.groups) wrap.appendChild(groupCard(g));
     const loose = this.data.displays.filter((d) => !this.data.groups.some((g) => g.id === d.group_id));
-    if (loose.length) wrap.appendChild(h("div", { class: "card" }, h("h2", null, "Ohne Gruppe"), h("div", { class: "grid" }, loose.map((d) => this.displayCard(d, st)))));
+    if (loose.length) wrap.appendChild(h("div", { class: "card" }, h("h2", null, "Ohne Gruppe"), this.displayTable(loose, st)));
     if (!this.data.displays.length) wrap.appendChild(h("div", { class: "card" }, "Noch keine Fernseher angelegt – siehe Reiter „Fernseher“."));
     return wrap;
   }
 
-  displayCard(d, st) {
-    const ds = st.displays.find((x) => x.id === d.id) || {};
-    const dsel = { v: d.select_override || "auto" };
-    return h("div", { class: "card", style: { margin: 0, background: "var(--bg)" } },
-      h("div", { class: "row" }, h("span", { class: "dot " + (ds.online ? "on" : "off"), title: ds.online ? "online" : "offline" }),
-        h("b", { class: "grow" }, d.name), h("span", { class: "pill" }, `${d.width}×${d.height}${d.rotation ? " ⟳" + d.rotation + "°" : ""}`)),
-      h("div", { style: { margin: "8px 0", fontSize: "13px" } },
-        ds.blank ? "⬛ Schwarz" : `▶ ${(ds.presentation && ds.presentation.name) || "–"} `,
-        h("span", { class: "muted" }, ds.presentation ? `(${ds.presentation.source}) · ${ds.slides} Folien` : ""),
-        (ds.events || []).length ? h("div", null, ds.events.map((e) => h("span", { class: "pill acc" }, e.title))) : null),
-      sel(dsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "displays", id: d.id, value: v }) }),
-      h("div", { class: "row", style: { marginTop: "8px" } },
-        btn("Vorschau", () => this.previewDisplay(d), "small"),
-        btn("Öffnen", () => window.open(`/signage/${d.token}?debug=1&preview=1`, "_blank"), "small"),
-        iconBtn(I.copy, "URL kopieren", () => this.copy(ds.url || ""))),
-      ds.last_seen ? h("small", { class: "muted" }, "Zuletzt gesehen: " + new Date(ds.last_seen * 1000).toLocaleString()) : h("small", { class: "muted" }, "Noch nie verbunden"));
+  displayTable(displays, st) {
+    return h("table", { style: { marginTop: "10px" } },
+      h("tr", null, ["", "Fernseher", "Läuft gerade", "Auswahl", "Zuletzt gesehen", ""].map((t) => h("th", null, t))),
+      displays.map((d) => {
+        const ds = st.displays.find((x) => x.id === d.id) || {};
+        const dsel = { v: d.select_override || "auto" };
+        const menu = () => [
+          ["Vorschau", () => this.previewDisplay(d)],
+          ["Im Browser öffnen", () => window.open(`/signage/${d.token}?debug=1&preview=1`, "_blank")],
+          ["Player-URL kopieren", () => this.copy(ds.url || "")],
+          "-",
+          ["Einschalten", () => this.action({ action: "display_power", display_id: d.id, on: true })],
+          ["Ausschalten", () => this.action({ action: "display_power", display_id: d.id, on: false })],
+          d.url_script ? ["URL an den Display Cast senden", () => this.action({ action: "send_url", display_id: d.id })] : null,
+        ];
+        return withMenu(h("tr", null,
+          h("td", null, h("span", { class: "dot " + (ds.online ? "on" : "off"), title: ds.online ? "online" : "offline" })),
+          h("td", null, h("b", null, d.name), h("div", { class: "muted", style: { fontSize: "12px" } }, `${d.width}×${d.height}${d.rotation ? " · ⟳" + d.rotation + "°" : ""}`)),
+          h("td", { style: { fontSize: "13px" } },
+            ds.blank ? "⬛ Schwarz" : `▶ ${(ds.presentation && ds.presentation.name) || "–"}`,
+            h("div", { class: "muted", style: { fontSize: "12px" } }, ds.presentation ? `${ds.presentation.source} · ${ds.slides} Folien` : "")),
+          h("td", null, sel(dsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "displays", id: d.id, value: v }) })),
+          h("td", { class: "muted", style: { fontSize: "12px", whiteSpace: "nowrap" } }, ds.last_seen ? new Date(ds.last_seen * 1000).toLocaleString("de-AT") : "noch nie"),
+          h("td", { style: { whiteSpace: "nowrap" } },
+            iconBtn(I.play, "Vorschau", () => this.previewDisplay(d)),
+            iconBtn(I.copy, "Player-URL kopieren", () => this.copy(ds.url || "")),
+            this.dotsMenu(menu, d.name))), menu);
+      }));
   }
 
   copy(t) {
@@ -866,7 +924,7 @@ class SignagePanel extends HTMLElement {
       ["Zweck: Produkt", async () => { await this.save("layouts", { id: lay.id, purpose: "item" }); this.render(); }, "", (lay.purpose || "item") === "item"],
       ["Zweck: Aktion", async () => { await this.save("layouts", { id: lay.id, purpose: "highlight" }); this.render(); }, "", lay.purpose === "highlight"],
       ["Zweck: Statisch", async () => { await this.save("layouts", { id: lay.id, purpose: "static" }); this.render(); }, "", lay.purpose === "static"],
-      ["Zweck: Overlay (Deko für Themen)", async () => { await this.save("layouts", { id: lay.id, purpose: "overlay" }); this.render(); }, "", lay.purpose === "overlay"],
+      ["Zweck: Overlay (Deko für Tags)", async () => { await this.save("layouts", { id: lay.id, purpose: "overlay" }); this.render(); }, "", lay.purpose === "overlay"],
       "-",
       ["Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"],
     ];
@@ -932,7 +990,7 @@ class SignagePanel extends HTMLElement {
           h("option", { value: "imp" }, "Layouts importieren …"))),
       h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
         sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
-        sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["static", "Statisch (Plakat / Folie)"], ["overlay", "Overlay (Deko für Themen)"]], { onChange: fill }),
+        sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["static", "Statisch (Plakat / Folie)"], ["overlay", "Overlay (Deko für Tags)"]], { onChange: fill }),
         sel(f, "tag", [["", "Alle Tags"], ["__none", "Ohne Tag (Standard)"], ...this.allTags().map((t) => [t, "Tag: " + t])], { onChange: fill }),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive (Zufallsauswahl)"], ["no", "Nur inaktive"]], { onChange: fill }),
         h("span", { class: "grow" }),
@@ -1316,7 +1374,7 @@ class SignagePanel extends HTMLElement {
           btn("›", () => { this.calMonth = new Date(year, month + 1, 1); this.render(); }, "small"),
           btn("Heute", () => { this.calMonth = new Date(); this.render(); }, "small"),
           h("span", { class: "grow" }),
-          h("span", { class: "ev poster", style: { display: "inline" } }, "Plakat"), h("span", { class: "ev highlight", style: { display: "inline" } }, "Hervorhebung"), h("span", { class: "ev override", style: { display: "inline" } }, "Präsentation"), h("span", { class: "ev theme", style: { display: "inline" } }, "Thema"),
+          h("span", { class: "ev poster", style: { display: "inline" } }, "Plakat"), h("span", { class: "ev highlight", style: { display: "inline" } }, "Hervorhebung"), h("span", { class: "ev override", style: { display: "inline" } }, "Präsentation"), h("span", { class: "ev theme", style: { display: "inline" } }, "Tags"),
           btn("+ Event", () => this.editEvent({ mode: "poster", enabled: true, date_from: todayIso, every_n: 4 }), "primary")),
         cal, h("small", { class: "muted" }, "Doppelklick auf einen Tag legt ein Event an.")),
       h("div", { class: "card" },
@@ -1328,7 +1386,7 @@ class SignagePanel extends HTMLElement {
           rows.map((e) => withMenu(h("tr", { class: e.enabled === false ? "inactive" : "", ondblclick: () => this.editEvent(clone(e)) },
             h("td", null, h("span", { class: "dot " + (active.has(e.id) ? "on" : ""), title: active.has(e.id) ? "gerade aktiv" : "" })),
             h("td", null, h("b", null, e.title), e.power_on ? h("span", { class: "pill" }, "TVs ein") : null),
-            h("td", null, e.mode === "theme" ? ["Thema ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
+            h("td", null, e.mode === "theme" ? ["Tags ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
             h("td", null, `${fmtDate(e.date_from) || "∞"} – ${fmtDate(e.date_to) || "∞"}`, (e.weekdays || []).length ? h("div", { class: "muted" }, e.weekdays.map((w) => WEEKDAYS[w]).join(", ")) : null),
             h("td", null, e.time_from || e.time_to ? `${e.time_from || "00:00"}–${e.time_to || "24:00"}` : "ganztägig"),
             h("td", null, (e.groups || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : "alle"),
@@ -1441,7 +1499,7 @@ class SignagePanel extends HTMLElement {
           info,
           h("p", { class: "muted", style: { fontSize: "12px" } },
             "Solange das Event aktiv ist, werden Produkt-Layouts mit diesen Tags verwendet (gibt es keine, die normalen) und alle Overlays mit diesen Tags darübergelegt. ",
-            "Ohne aktives Thema laufen nur Layouts ohne Tag."));
+            "Ohne aktive Tags laufen nur Layouts ohne Tag."));
       } else if (e.mode === "override") {
         modeBox.append(
           h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },

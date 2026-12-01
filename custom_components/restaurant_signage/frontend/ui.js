@@ -329,6 +329,8 @@ textarea{resize:vertical}
 .tags input:focus{outline:none}
 .tag{display:inline-flex;align-items:center;gap:2px;background:rgba(3,169,244,.18);color:var(--acc);border-radius:12px;padding:2px 4px 2px 10px;font-size:13px}
 .tag button{border:0;background:none;color:inherit;cursor:pointer;font-size:15px;line-height:1;padding:0 4px}
+.msgline{display:flex;gap:8px;align-items:center;margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(3,169,244,.10);cursor:pointer;font-size:14px}
+.msgline:hover{background:rgba(3,169,244,.18)}
 .subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
 .subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
 .subtabs button.on{color:var(--acc);border-color:var(--acc)}

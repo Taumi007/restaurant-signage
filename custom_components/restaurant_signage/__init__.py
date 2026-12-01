@@ -96,10 +96,13 @@ def _find(sig: Signage, coll: str, ref: str) -> dict:
 
 def _register_services(hass: HomeAssistant) -> None:
     async def reload_players(call: ServiceCall) -> None:
-        _sig(hass).reload_players()
+        sig = _sig(hass)
+        sig.reload_players(_find(sig, "groups", call.data["group"])["id"] if call.data.get("group") else None)
 
     async def show_message(call: ServiceCall) -> None:
-        _sig(hass).show_message(call.data.get("message", ""), call.data.get("duration"), call.data.get("groups"))
+        sig = _sig(hass)
+        groups = [_find(sig, "groups", g)["id"] for g in call.data.get("groups") or []]
+        sig.show_message(call.data.get("message", ""), call.data.get("duration"), groups)
 
     async def set_item(call: ServiceCall) -> None:
         sig = _sig(hass)
@@ -143,7 +146,9 @@ def _register_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(f"Import fehlgeschlagen: {err}") from err
         _LOGGER.info("Signage-Export importiert aus %s", path)
 
-    hass.services.async_register(DOMAIN, "reload_players", reload_players)
+    hass.services.async_register(DOMAIN, "reload_players", reload_players, vol.Schema({
+        vol.Optional("group"): cv.string,
+    }))
     hass.services.async_register(DOMAIN, "show_message", show_message, vol.Schema({
         vol.Optional("message", default=""): cv.string,
         vol.Optional("duration"): vol.Coerce(float),

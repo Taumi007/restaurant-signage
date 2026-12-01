@@ -340,11 +340,11 @@ async def ws_action(hass, connection, msg) -> None:
     sig = _sig(hass)
     action = msg["action"]
     if action == "reload":
-        sig.reload_players()
+        sig.reload_players(msg.get("group_id"))
     elif action == "apply_schedule":
-        await sig.async_apply_schedule()
+        await sig.async_apply_schedule(msg.get("group_id"))
     elif action == "message":
-        sig.show_message(msg.get("text", ""), msg.get("duration"))
+        sig.show_message(msg.get("text", ""), msg.get("duration"), [msg["group_id"]] if msg.get("group_id") else None)
     elif action == "group_power":
         await sig.async_set_group_power(msg["group_id"], bool(msg.get("on")))
     elif action == "all_power":
