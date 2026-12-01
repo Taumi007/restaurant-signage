@@ -10,7 +10,9 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
+from . import prices
 from .const import COLLECTIONS, STORAGE_KEY, STORAGE_VERSION
 
 
@@ -267,6 +269,11 @@ class SignageStore:
             disp.setdefault("select_override", "auto")
         for grp in data["groups"]:
             grp.setdefault("select_override", "auto")
+        # price versions (1.17): start entry for items of older versions, mirror today's price
+        today = dt_util.now().date()
+        for item in data["items"]:
+            prices.ensure_history(item, today)
+            prices.sync(item, today)
         return data
 
     # ------------------------------------------------------------------ listeners
@@ -330,6 +337,8 @@ class SignageStore:
         if not obj.get("id"):
             obj["id"] = new_id()
         existing = self.get(name, obj["id"])
+        if name == "items":
+            return self._upsert_item(obj, existing, save)
         if existing is not None:
             existing.update(obj)
             obj = existing
@@ -343,6 +352,37 @@ class SignageStore:
         if save:
             self.save()
         return obj
+
+    def _upsert_item(self, payload: dict[str, Any], existing: dict[str, Any] | None, save: bool) -> dict[str, Any]:
+        """Items: keep price, price2 and the price history consistent.
+
+        - payload with price_history (price dialog, planned changes): history wins, price/price2 mirror it
+        - payload with price/price2 only (editor, inline edit, service, CSV): recorded as a change from today
+        """
+        today = dt_util.now().date()
+        if existing is None:
+            item = payload
+            self.data["items"].append(item)
+            if item.get("price_history"):
+                prices.sync(item, today)
+            else:
+                prices.ensure_history(item, today)
+        else:
+            before = (prices._num(existing.get("price")), prices._num(existing.get("price2")))
+            existing.update(payload)
+            item = existing
+            if "price_history" in payload:
+                prices.sync(item, today)
+            elif ("price" in payload or "price2" in payload) and before != (prices._num(item.get("price")), prices._num(item.get("price2"))):
+                if not item.get("price_history"):
+                    # first change of an item from an older version: keep the old price as start entry
+                    old = dict(item, price=before[0], price2=before[1])
+                    prices.ensure_history(old, today)
+                    item["price_history"] = old.get("price_history") or []
+                prices.record_direct_change(item, today)
+        if save:
+            self.save()
+        return item
 
     @callback
     def delete(self, name: str, obj_id: str) -> bool:

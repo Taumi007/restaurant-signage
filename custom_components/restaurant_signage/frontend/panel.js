@@ -481,6 +481,8 @@ class SignagePanel extends HTMLElement {
             h("td", null, m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" })),
             h("td", null,
               this.inline(h("b", null, i.name), { value: i.name, onSave: (v) => this.saveField("items", i.id, { name: v }) }),
+              plannedPrices(i).map((e) => h("span", { class: "sched", title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
+                `⏱ ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`)),
               h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))),
             h("td", null,
               this.inline(h("div", null, this.catName(i.category) || "–"), { kind: "select", value: i.category || "",
@@ -516,12 +518,13 @@ class SignagePanel extends HTMLElement {
       ["Exportieren als CSV (Excel, Trennzeichen ;)", () => this.exportCsv()],
       ["Importieren aus CSV …", () => this.importCsv()],
     ], "Import / Export");
-    const tab = this.itemsTab === "cats" ? "cats" : "items";
+    const tab = ["cats", "prices"].includes(this.itemsTab) ? this.itemsTab : "items";
     const tabBar = h("div", { class: "subtabs" },
-      [["items", "Speisen & Getränke"], ["cats", "Kategorien"]].map(([k, l]) =>
+      [["items", "Speisen & Getränke"], ["cats", "Kategorien"], ["prices", "Preise ändern"]].map(([k, l]) =>
         h("button", { class: tab === k ? "on" : "", onclick: () => { this.itemsTab = k; this.render(); } }, l)));
     const head = h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Speisekarte"), ioMenu);
     if (tab === "cats") return this.categoriesCard(head, tabBar);
+    if (tab === "prices") return this.pricesCard(head, tabBar);
     const wrap = h("div", { class: "card" },
       head,
       tabBar,
@@ -587,6 +590,172 @@ class SignagePanel extends HTMLElement {
   async saveField(coll, id, patch) {
     await this.save(coll, { id, ...patch });
     this.render();
+  }
+
+  // ================================================================== PRICE VERSIONS
+  pricesCard(head, tabBar) {
+    const f = this.priceFilter = this.priceFilter || { q: "", category: "" };
+    const edits = this.priceEdits = this.priceEdits || {}; // {item_id: {price, price2}} as typed
+    const today = todayIso();
+    const saveBtn = btn("Neue Preise übernehmen …", () => this.applyPricesDialog(), "primary act-save");
+    const changes = () => this.data.items.filter((i) => {
+      const e = edits[i.id]; if (!e) return false;
+      const cur = priceAt(i, today);
+      return (e.price !== undefined && e.price !== null && e.price !== cur.price) || (e.price2 !== undefined && e.price2 !== null && e.price2 !== cur.price2);
+    });
+    this.dirtyCheck = () => changes().length > 0;
+    const info = h("span", { class: "muted", style: { fontSize: "13px" } });
+    const refreshState = () => { const n = changes().length; setDirty(saveBtn, n > 0); saveBtn.disabled = !n; info.textContent = n ? `${n} Produkt(e) mit neuen Preisen · leere Felder bleiben unverändert` : "Neue Preise eintragen – leere Felder bleiben unverändert. Enter springt ins nächste Feld."; };
+    const dec = Number(this.data.settings.decimals ?? 2);
+    const fmtIn = (v) => (v === null || v === undefined ? "" : Number(v).toFixed(dec).replace(".", this.data.settings.decimal_separator || ","));
+    const diffTxt = (cur, nv) => {
+      if (nv === null || nv === undefined || cur === null || !cur || nv === cur) return "";
+      const d = ((nv - cur) / cur) * 100;
+      return h("span", { class: d > 0 ? "up" : "dn" }, `${d > 0 ? "+" : ""}${d.toFixed(1).replace(".", ",")} %`);
+    };
+    const listBox = h("div");
+    const draw = () => {
+      listBox.innerHTML = "";
+      const q = f.q.toLowerCase();
+      const items = this.data.items
+        .filter((i) => (!f.category || i.category === f.category) && (!q || i.name.toLowerCase().includes(q)))
+        .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name, "de"));
+      const inputs = [];
+      const cell = (i, key, cur) => {
+        const e = edits[i.id] || {};
+        const diff = h("td", { class: "diff" }, diffTxt(cur, e[key]));
+        const inp = h("input", { class: "newp" + (e[key] !== undefined && e[key] !== null && e[key] !== cur ? " chg" : ""), inputmode: "decimal",
+          value: fmtIn(e[key]), placeholder: cur === null ? "–" : fmtIn(cur),
+          oninput: (ev) => {
+            const v = ev.target.value.trim() === "" ? null : Number(ev.target.value.replace(/\s/g, "").replace(",", "."));
+            edits[i.id] = { ...(edits[i.id] || {}), [key]: v === null || isNaN(v) ? null : v };
+            ev.target.classList.toggle("chg", v !== null && !isNaN(v) && v !== cur);
+            diff.innerHTML = ""; const d = diffTxt(cur, edits[i.id][key]); if (d) diff.appendChild(d);
+            refreshState();
+          },
+          onkeydown: (ev) => { if (ev.key === "Enter") { ev.preventDefault(); const k = inputs.indexOf(ev.target); if (inputs[k + 1]) inputs[k + 1].focus(); } } });
+        inputs.push(inp);
+        return [h("td", null, inp), diff];
+      };
+      listBox.appendChild(h("table", { class: "pricetab" },
+        h("tr", null, ["Produkt", "Kategorie", "Preis aktuell", "Neuer Preis", "", "2. Preis aktuell", "Neuer 2. Preis", ""].map((t) => h("th", null, t))),
+        items.map((i) => {
+          const cur = priceAt(i, today);
+          return h("tr", { class: i.active === false ? "inactive" : "" },
+            h("td", null, h("b", null, i.name), plannedPrices(i, today).map((e) => h("span", { class: "sched", title: e.label || "" },
+              `⏱ ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`))),
+            h("td", null, this.catName(i.category)),
+            h("td", { style: { whiteSpace: "nowrap" } }, cur.price === null ? "–" : this.formatPrice(cur.price), i.price_label ? h("span", { class: "muted" }, ` ${i.price_label}`) : null),
+            ...cell(i, "price", cur.price),
+            h("td", { style: { whiteSpace: "nowrap" } }, cur.price2 === null ? h("span", { class: "muted" }, "–") : this.formatPrice(cur.price2), i.price2_label ? h("span", { class: "muted" }, ` ${i.price2_label}`) : null),
+            ...cell(i, "price2", cur.price2));
+        })));
+    };
+    draw();
+    refreshState();
+    const cats = [["", "Alle Kategorien"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])];
+    return h("div", { class: "card" },
+      head, tabBar,
+      h("div", { class: "row", style: { margin: "0 0 12px" } },
+        h("span", { class: "grow" }, text(f, "q", { placeholder: "Suchen…", onChange: draw })),
+        sel(f, "category", cats, { onChange: draw }),
+        btn("Eingaben verwerfen", () => { for (const k of Object.keys(edits)) delete edits[k]; this.render(); }),
+        saveBtn),
+      info, listBox);
+  }
+
+  applyPricesDialog() {
+    const today = todayIso();
+    const edits = this.priceEdits || {};
+    const changed = this.data.items.map((i) => {
+      const e = edits[i.id] || {}; const cur = priceAt(i, today);
+      const np = e.price !== undefined && e.price !== null && e.price !== cur.price ? e.price : null;
+      const np2 = e.price2 !== undefined && e.price2 !== null && e.price2 !== cur.price2 ? e.price2 : null;
+      return np === null && np2 === null ? null : { i, cur, np, np2 };
+    }).filter(Boolean);
+    if (!changed.length) return;
+    const next1 = new Date(); next1.setMonth(next1.getMonth() + 1, 1);
+    const st = { when: "date", date: isoDate(next1), label: "" };
+    const nPrices = changed.reduce((t, c) => t + (c.np !== null) + (c.np2 !== null), 0);
+    const arrow = (a, b) => (b === null ? h("span", { class: "muted" }, "–") : `${a === null ? "–" : this.formatPrice(a)} → ${this.formatPrice(b)}`);
+    const dateInp = text(st, "date", { type: "date" });
+    const radio = (v, label, extra) => h("label", { class: "check", style: { display: "flex", margin: "8px 0", alignItems: "center" } },
+      h("input", { type: "radio", name: "pwhen", checked: st.when === v, onchange: () => { st.when = v; dateInp.disabled = v !== "date"; } }), h("span", null, label), extra || null);
+    modal(this.root, "Ab wann gelten die neuen Preise?", h("div", null,
+      h("p", null, `${nPrices} Preis(e) bei ${changed.length} Produkt(en) werden geändert.`),
+      radio("now", "Sofort (ab heute)"),
+      radio("date", "Ab Stichtag:", h("span", { style: { marginLeft: "8px" } }, dateInp, h("span", { class: "muted", style: { marginLeft: "8px" } }, "ab 00:00 Uhr dieses Tages"))),
+      field("Bezeichnung (optional, für den Preisverlauf)", text(st, "label", { placeholder: "z. B. Preisanpassung 2027" })),
+      h("table", { style: { marginTop: "12px" } },
+        h("tr", null, ["Produkt", "Preis", "2. Preis"].map((t) => h("th", null, t))),
+        changed.map((c) => h("tr", null, h("td", null, c.i.name), h("td", null, arrow(c.cur.price, c.np)), h("td", null, arrow(c.cur.price2, c.np2))))),
+      h("p", { class: "muted", style: { fontSize: "12px" } }, "Bis zum Stichtag bleiben die aktuellen Preise sichtbar. Geplante Änderungen sind mit ⏱ markiert und lassen sich im Produkt unter „Preisverlauf“ bearbeiten oder verwerfen.")), [
+      ["Abbrechen", (c) => c()],
+      ["Speichern", async (close) => {
+        const from = st.when === "now" ? today : st.date;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(from || "")) { this.toast("Datum fehlt", true); return; }
+        if (from < today) { this.toast("Der Stichtag liegt in der Vergangenheit", true); return; }
+        const payload = changed.map(({ i, np, np2 }) => {
+          const it = clone(i);
+          const base = priceAt(it, from); // values valid on that day (keeps the other price)
+          setPriceEntry(it, { valid_from: from, price: np !== null ? np : base.price, price2: np2 !== null ? np2 : base.price2, label: st.label || "" });
+          return { id: it.id, price_history: it.price_history };
+        });
+        try { await this.api("POST", "/c/items", payload); } catch (e) { this.toast(e.message, true); return; }
+        this.priceEdits = {};
+        close();
+        await this.refresh();
+        this.toast(from === today ? "Neue Preise gelten ab sofort" : `Neue Preise ab ${fmtDate(from)} geplant`);
+      }, "primary"],
+    ]);
+  }
+
+  // price history section of the product dialog (it = working copy)
+  priceHistoryBox(it) {
+    const box = h("div");
+    const today = todayIso();
+    const editEntry = (entry) => {
+      const e = { ...entry, valid_from: entry.valid_from || entry._date || "" };
+      modal(this.root, entry.valid_from ? "Geplante Preisänderung bearbeiten" : "Preisänderung planen", h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
+        field("Gültig ab (00:00 Uhr)", text(e, "valid_from", { type: "date" })),
+        field("Bezeichnung", text(e, "label", { placeholder: "z. B. Preisanpassung 2027" })),
+        field("Preis", num(e, "price", { step: 0.1 })),
+        field("2. Preis", num(e, "price2", { step: 0.1 }))), [
+        ["Abbrechen", (c) => c()],
+        ["Übernehmen", (c) => {
+          if (!e.valid_from || e.valid_from <= today) { this.toast("Datum muss in der Zukunft liegen", true); return; }
+          if (entry.valid_from && entry.valid_from !== e.valid_from) it.price_history = priceHist(it).filter((x) => x.valid_from !== entry.valid_from);
+          setPriceEntry(it, { valid_from: e.valid_from, price: num_(e.price), price2: num_(e.price2), label: e.label || "" });
+          c(); draw();
+        }, "primary"],
+      ]);
+    };
+    const draw = () => {
+      box.innerHTML = "";
+      const hist = priceHist(it).reverse();
+      const cur = priceAt(it, today).entry;
+      box.append(
+        hist.length ? h("table", null,
+          h("tr", null, ["Gültig ab", "Preis", "2. Preis", "Bezeichnung", ""].map((t) => h("th", null, t))),
+          hist.map((e) => {
+            const planned = e.valid_from > today, isCur = e === cur;
+            return h("tr", { class: !planned && !isCur ? "muted" : "" },
+              h("td", null, planned ? h("b", null, fmtDate(e.valid_from)) : fmtDate(e.valid_from),
+                planned ? h("span", { class: "sched" }, "⏱ geplant") : isCur ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "aktuell") : null),
+              h("td", null, num_(e.price) === null ? "–" : this.formatPrice(e.price)),
+              h("td", null, num_(e.price2) === null ? "–" : this.formatPrice(e.price2)),
+              h("td", null, e.label || ""),
+              h("td", null, planned ? [iconBtn(I.edit, "Bearbeiten", () => editEntry(e)),
+                iconBtn(I.del, "Verwerfen", () => { it.price_history = priceHist(it).filter((x) => x !== e); draw(); }, "danger")] : null));
+          })) : h("p", { class: "muted" }, "Noch kein Preisverlauf – er entsteht beim ersten Speichern."),
+        h("div", { class: "row", style: { marginTop: "8px" } },
+          btn("+ Preisänderung planen", () => {
+            const t = new Date(); t.setDate(t.getDate() + 1);
+            editEntry({ valid_from: "", price: num_(it.price), price2: num_(it.price2), label: "", _date: isoDate(t) });
+          }, "small")));
+    };
+    draw();
+    return box;
   }
 
   catSort(id) { const c = this.data.categories.find((x) => x.id === id); return c ? (c.sort || 0) : 9999; }
@@ -672,7 +841,7 @@ class SignagePanel extends HTMLElement {
     const renderImg = () => {
       imgBox.innerHTML = "";
       const m = this.mediaById(it.image_id);
-      imgBox.append(
+      imgBox.append(...[
         m ? this.thumbImg(m, { loading: "eager", style: { maxWidth: "100%", maxHeight: "220px", borderRadius: "6px", display: "block" } })
           : h("div", { class: "drop" }, "Kein Foto"),
         h("div", { class: "row", style: { marginTop: "8px" } },
@@ -685,9 +854,10 @@ class SignagePanel extends HTMLElement {
             if (res) { await this.refresh(false); renderImg(); }
           }, "small") : null,
           m ? btn("Entfernen", () => { it.image_id = ""; renderImg(); }, "small danger") : null),
-        m ? h("small", { class: "muted" }, `${m.width}×${m.height} · ${fmtBytes(m.bytes)} (Original ${fmtBytes(m.orig_bytes)})`) : null);
+        m ? h("small", { class: "muted" }, `${m.width}×${m.height} · ${fmtBytes(m.bytes)} (Original ${fmtBytes(m.orig_bytes)})`) : null].filter(Boolean));
     };
     renderImg();
+    if (it.active === undefined) it.active = true;
     const catOpts = [["", "– keine –"], ...this.data.categories.map((c) => [c.id, `${c.name} (${c.type === "drink" ? "Getränke" : "Speisen"})`])];
     const content = h("div", { class: "grid2" },
       h("div", null,
@@ -696,17 +866,24 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
           field("Typ", sel(it, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
           field("Kategorie", sel(it, "category", catOpts)),
-          field("Preis", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })),
-          field("Preis 2", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })),
+          field("Preis (aktuell)", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })),
+          field("Preis 2 (aktuell)", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })),
           field("Allergene", text(it, "allergens", { placeholder: "A, C, G" })), field("Tags", text(it, "tags", { placeholder: "vegan, scharf" })),
           field("Badge", text(it, "badge", { placeholder: "NEU" })), field("Sortierung", num(it, "sort"))),
         check(it, "active", "Aktiv (wird angezeigt)", { invert: false })),
-      h("div", null, h("div", { class: "field" }, h("span", { class: "lbl" }, "Foto")), imgBox));
+      h("div", null, h("div", { class: "field" }, h("span", { class: "lbl" }, "Foto")), imgBox),
+      h("div", { style: { gridColumn: "1 / -1" } }, h("h3", { class: "sec" }, "Preisverlauf"), this.priceHistoryBox(it)));
     if (it.active === undefined) it.active = true;
+    const orig = { price: num_(item.price), price2: num_(item.price2) };
     modal(this.root, it.id ? "Produkt bearbeiten" : "Neues Produkt", content, [
       ["Abbrechen", (close) => close()],
       ["Speichern", async (close) => {
         if (!it.name) { this.toast("Name fehlt", true); return; }
+        // a changed current price counts as a change from today (keeps the history consistent)
+        if (num_(it.price) !== orig.price || num_(it.price2) !== orig.price2 || !(it.price_history || []).length) {
+          setPriceEntry(it, { valid_from: todayIso(), price: num_(it.price), price2: num_(it.price2), label: item.id ? "Direkte Änderung" : "Erstanlage" });
+        }
+        syncPrice(it);
         await this.save("items", it); close(); this.render();
       }, "primary"],
     ], { wide: true });
@@ -2213,6 +2390,21 @@ function iconSvg(path) {
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", path); s.appendChild(p);
   return s;
 }
+// ---------------------------------------------------------------- price versions (mirror of prices.py)
+const num_ = (v) => (v === null || v === undefined || v === "" ? null : Number(String(v).replace(",", ".")));
+function todayIso() { return isoDate(new Date()); }
+function priceHist(it) { return [...(it.price_history || [])].filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(String(e.valid_from))).sort((a, b) => String(a.valid_from).localeCompare(String(b.valid_from))); }
+function priceAt(it, iso) {
+  let cur = null;
+  for (const e of priceHist(it)) if (e.valid_from <= iso) cur = e;
+  return cur ? { price: num_(cur.price), price2: num_(cur.price2), entry: cur } : { price: num_(it.price), price2: num_(it.price2), entry: null };
+}
+function plannedPrices(it, iso = todayIso()) { return priceHist(it).filter((e) => e.valid_from > iso); }
+function setPriceEntry(it, entry) {
+  it.price_history = [...priceHist(it).filter((e) => e.valid_from !== entry.valid_from), entry].sort((a, b) => a.valid_from.localeCompare(b.valid_from));
+}
+function syncPrice(it, iso = todayIso()) { const p = priceAt(it, iso); if (p.entry) { it.price = p.price; it.price2 = p.price2; } }
+
 function specialIntervals(x) {
   if ((x.intervals || []).length) return x.intervals.filter((iv) => iv.open && iv.close);
   return x.open && x.close ? [{ open: x.open, close: x.close }] : [];

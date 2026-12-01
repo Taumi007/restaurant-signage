@@ -36,6 +36,7 @@ class Signage:
         # ticker messages: "*" = all TVs, otherwise per group id (a group message wins over "*")
         self.messages: dict[str, dict[str, Any]] = {}
         self._desired: dict[str, bool | None] = {}
+        self._price_day = None
         self._unsub_tick = None
         self.preview_image: bytes | None = None
         self.preview_entity_id = "camera.restaurant_signage_vorschau"
@@ -312,6 +313,12 @@ class Signage:
             if desired is not None and desired != previous:
                 await self.async_set_group_power(group["id"], desired, "schedule")
         self._purge_messages()
+        # planned prices become current at 00:00: mirror them into price / price2 once per day
+        if self._price_day != now.date():
+            self._price_day = now.date()
+            from . import prices
+            if any([prices.sync(i, now.date()) for i in self.data["items"]]):
+                self.store.save()
         # refresh online sensors / current presentation sensors
         self.store.notify()
 

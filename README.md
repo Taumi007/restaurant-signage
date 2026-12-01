@@ -66,6 +66,14 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * `{opening_hours}` / `{opening_hours_compact}`: reguläre Öffnungszeiten, aufeinanderfolgende gleiche Tage zusammengefasst
   („Mittwoch bis Sonntag: 11:30 bis 14:00 und 17:00 bis 22:00“); optional durch eigenen Text ersetzbar.
 
+### Preise mit Stichtag (Preisverlauf)
+
+* *Speisekarte → „Preise ändern“*: neue Preise in die Tabelle eintragen (Änderung in % wird angezeigt), dann
+  „Neue Preise übernehmen …“ → **sofort** oder **ab Stichtag** (gilt ab 00:00 Uhr), optional mit Bezeichnung.
+* Geplante Änderungen sind mit ⏱ markiert und im Produkt unter „Preisverlauf“ bearbeit- oder verwerfbar.
+* Das Produkt bleibt dasselbe – Präsentationen, Fotos und Events müssen nicht angepasst werden.
+* Direkte Preisänderungen (Produkt-Dialog, Inline-Bearbeitung, CSV, Dienst `set_item`) landen als Eintrag „ab heute“ im Verlauf.
+
 ### Welche Präsentation läuft?
 
 Priorität (höchste zuerst): manuelle Auswahl am Fernseher → manuelle Auswahl an der Gruppe → Kalender-Event

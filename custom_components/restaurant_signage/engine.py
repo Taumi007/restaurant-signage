@@ -8,6 +8,8 @@ import random
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from . import prices
+
 AUTO = "auto"
 BLANK = "blank"
 CAMERA_PREFIX = "camera:"
@@ -318,9 +320,10 @@ def group_desired_power(data: dict[str, Any], group: dict[str, Any], now: dateti
 
 
 # ---------------------------------------------------------------------- playlist
-def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str) -> dict[str, Any]:
-    """Data fields of an item as used by layout templates."""
+def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day: date | None = None) -> dict[str, Any]:
+    """Data fields of an item as used by layout templates (prices valid on ``day``)."""
     settings = data["settings"]
+    price, price2 = prices.effective_prices(item, day) if day else (item.get("price"), item.get("price2"))
     cat = _by_id(data.get("categories", []), item.get("category"))
     img = _by_id(data.get("media", []), item.get("image_id"))
     image = ""
@@ -332,10 +335,10 @@ def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str) -> d
         "description": item.get("description", ""),
         "type": TYPE_LABELS.get(item.get("type", ""), item.get("type", "")),
         "category": cat.get("name", "") if cat else "",
-        "price": format_price(item.get("price"), settings),
-        "price_raw": item.get("price"),
+        "price": format_price(price, settings),
+        "price_raw": price,
         "price_label": item.get("price_label", ""),
-        "price2": format_price(item.get("price2"), settings),
+        "price2": format_price(price2, settings),
         "price2_label": item.get("price2_label", ""),
         "allergens": item.get("allergens", ""),
         "tags": item.get("tags", ""),
@@ -516,7 +519,7 @@ def build_playlist(
                 highlight.setdefault(item_id, ev)
 
     def item_slide(item: dict[str, Any], base: dict[str, Any], force_layout: str = "") -> dict[str, Any]:
-        fields = item_fields(item, data, media_url)
+        fields = item_fields(item, data, media_url, now.date())
         hl = highlight.get(item["id"])
         layouts: list[str]
         if force_layout:

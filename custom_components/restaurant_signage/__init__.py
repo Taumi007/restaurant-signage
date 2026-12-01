@@ -107,10 +107,8 @@ def _register_services(hass: HomeAssistant) -> None:
     async def set_item(call: ServiceCall) -> None:
         sig = _sig(hass)
         item = _find(sig, "items", call.data["item"])
-        for key in ("active", "price", "price2", "name", "description", "badge"):
-            if key in call.data:
-                item[key] = call.data[key]
-        sig.store.save()
+        patch = {key: call.data[key] for key in ("active", "price", "price2", "name", "description", "badge") if key in call.data}
+        sig.store.upsert("items", {"id": item["id"], **patch})  # price changes are recorded in the price history
 
     async def set_presentation(call: ServiceCall) -> None:
         sig = _sig(hass)

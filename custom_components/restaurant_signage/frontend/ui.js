@@ -410,6 +410,11 @@ tr.dragrow .handle .ico{width:20px;height:20px;fill:currentColor}
 .inl:hover{background:rgba(3,169,244,.10);outline:1px dashed rgba(3,169,244,.5)}
 .inl-edit{font:inherit;padding:3px 6px;width:100%;max-width:260px;box-sizing:border-box}
 .ohprev{margin:0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px;font:inherit;font-size:13px;white-space:pre-wrap;min-height:110px;background:rgba(127,127,127,.06)}
+.sched{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:rgba(194,94,0,.22);color:#ffb74d;margin-left:6px;white-space:nowrap}
+.pricetab .newp{width:90px;text-align:right}
+.pricetab .newp.chg{border-color:#c25e00;background:rgba(194,94,0,.12)}
+.pricetab .diff{font-size:12px;white-space:nowrap}
+.up{color:#e57373}.dn{color:#81c784}
 .subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
 .subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
 .subtabs button.on{color:var(--acc);border-color:var(--acc)}
