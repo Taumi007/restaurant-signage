@@ -1,7 +1,7 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
-  contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn,
+  contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
@@ -12,7 +12,8 @@ const MEDIA_URL = "/restaurant_signage_media";
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WEEKDAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schieben ←"], ["slideup", "Schieben ↑"], ["zoom", "Zoom"], ["kenburns", "Ken Burns (langsamer Zoom)"], ["cut", "Harter Schnitt"]];
-const MODES = [["theme", "Tags aktivieren (Layouts & Overlays)"], ["poster", "Plakat / Folie einblenden"], ["highlight", "Produkte hervorheben"], ["override", "Präsentation ersetzen"]];
+const MODES = [["theme", "Tags aktivieren (Layouts & Overlays)"], ["poster", "Plakat / Folie einblenden"],
+  ["promo_items", "Aktion (Produkte)"], ["promo_cat", "Aktion (Kategorie)"], ["highlight", "Produkt hervorheben"], ["override", "Präsentation ersetzen"]];
 const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
 const TABS = [
@@ -168,6 +169,7 @@ class SignagePanel extends HTMLElement {
       id: item.id, name: item.name || "", description: item.description || "",
       type: { food: "Speisen", drink: "Getränke" }[item.type] || item.type || "",
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
+      price_regular: "", price2_regular: "", on_sale: false,
       price_label: item.price_label || "", price2: this.formatPrice(item.price2), price2_label: item.price2_label || "",
       allergens: item.allergens || "", tags: item.tags || "", badge: item.badge || "",
       image: img ? (thumbs ? this.thumbUrl(img) : this.mediaUrl(img)) : "", restaurant: this.data.settings.restaurant_name || "",
@@ -232,7 +234,7 @@ class SignagePanel extends HTMLElement {
     this.nav = h("nav");
     this.root.append(style, h("div", { class: "app" },
       h("header", null,
-        h("button", { class: "menu", onclick: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) }, "☰"),
+        h("button", { class: "menu", onclick: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) }, icon(I.menu)),
         h("h1", null, "Restaurant Signage")),
       this.nav, this.main));
     try {
@@ -363,7 +365,7 @@ class SignagePanel extends HTMLElement {
   messageLine(msg, onEdit) {
     if (!msg) return null;
     const until = msg.until ? " · bis " + new Date(msg.until * 1000).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) : "";
-    return h("div", { class: "msgline", onclick: onEdit, title: "Bearbeiten" }, "📢 ", h("span", { class: "grow" }, msg.text), h("span", { class: "muted" }, until));
+    return h("div", { class: "msgline", onclick: onEdit, title: "Bearbeiten" }, ii(I.megaphone), h("span", { class: "grow" }, msg.text), h("span", { class: "muted" }, until));
   }
 
   tab_overview() {
@@ -374,7 +376,7 @@ class SignagePanel extends HTMLElement {
     wrap.append(
       h("div", { class: "card" },
         h("div", { class: "row" },
-          h("h2", { class: "grow", style: { margin: 0 } }, st.open ? "🟢 Geöffnet" : "🔴 Geschlossen",
+          h("h2", { class: "grow", style: { margin: 0 } }, ii(I.dot, { color: st.open ? "#2ecc71" : "#e74c3c" }), st.open ? "Geöffnet" : "Geschlossen",
             h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || "") + this.nextChangeText(st))),
           this.dotsMenu(() => [
             ["Alle Player neu laden", () => this.action({ action: "reload" })],
@@ -382,7 +384,7 @@ class SignagePanel extends HTMLElement {
             ["Laufschrift für alle …", () => this.messageDialog(null)],
             Object.keys(msgs).length ? ["Alle Laufschriften entfernen", () => this.action({ action: "message", text: "" }), "danger"] : null,
           ], "Alle Fernseher"),
-          btn("📢 Laufschrift", () => this.messageDialog(null)),
+          icoBtn(I.megaphone, "Laufschrift", () => this.messageDialog(null)),
           btn("Alle aus", () => this.action({ action: "all_power", on: false })),
           btn("Alle ein", () => this.action({ action: "all_power", on: true }), "primary")),
         this.messageLine(msgs["*"], () => this.messageDialog(null))),
@@ -408,8 +410,7 @@ class SignagePanel extends HTMLElement {
             ["Laufschrift für diese Gruppe …", () => this.messageDialog(g)],
             msgs[g.id] ? ["Laufschrift dieser Gruppe entfernen", () => this.action({ action: "message", text: "", groups: [g.id] }), "danger"] : null,
           ], "Gruppe " + g.name),
-          h("button", { class: "btn " + (gs.power ? "primary" : ""), onclick: () => this.action({ action: "group_power", group_id: g.id, on: !gs.power }) },
-            gs.power ? "⏻ Ein" : "⏻ Aus")),
+          icoBtn(I.power, gs.power ? "Ein" : "Aus", () => this.action({ action: "group_power", group_id: g.id, on: !gs.power }), gs.power ? "primary" : "")),
         this.messageLine(msgs[g.id], () => this.messageDialog(g)),
         displays.length ? this.displayTable(displays, st) : h("p", { class: "muted" }, "Keine Fernseher in dieser Gruppe."));
     };
@@ -439,7 +440,7 @@ class SignagePanel extends HTMLElement {
           h("td", null, h("span", { class: "dot " + (ds.online ? "on" : "off"), title: ds.online ? "online" : "offline" })),
           h("td", null, h("b", null, d.name), h("div", { class: "muted", style: { fontSize: "12px" } }, `${d.width}×${d.height}${d.rotation ? " · ⟳" + d.rotation + "°" : ""}`)),
           h("td", { style: { fontSize: "13px" } },
-            ds.blank ? "⬛ Schwarz" : `▶ ${(ds.presentation && ds.presentation.name) || "–"}`,
+            ds.blank ? h("span", null, ii(I.eyeoff), "Schwarz") : h("span", null, ii(I.play), (ds.presentation && ds.presentation.name) || "–"),
             h("div", { class: "muted", style: { fontSize: "12px" } }, ds.presentation ? `${ds.presentation.source} · ${ds.slides} Folien` : "")),
           h("td", null, sel(dsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "displays", id: d.id, value: v }) })),
           h("td", { class: "muted", style: { fontSize: "12px", whiteSpace: "nowrap" } }, ds.last_seen ? new Date(ds.last_seen * 1000).toLocaleString("de-AT") : "noch nie"),
@@ -482,7 +483,7 @@ class SignagePanel extends HTMLElement {
             h("td", null,
               this.inline(h("b", null, i.name), { value: i.name, onSave: (v) => this.saveField("items", i.id, { name: v }) }),
               plannedPrices(i).map((e) => h("span", { class: "sched", title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
-                `⏱ ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`)),
+                ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`)),
               h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))),
             h("td", null,
               this.inline(h("div", null, this.catName(i.category) || "–"), { kind: "select", value: i.category || "",
@@ -643,7 +644,7 @@ class SignagePanel extends HTMLElement {
           const cur = priceAt(i, today);
           return h("tr", { class: i.active === false ? "inactive" : "" },
             h("td", null, h("b", null, i.name), plannedPrices(i, today).map((e) => h("span", { class: "sched", title: e.label || "" },
-              `⏱ ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`))),
+              ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`))),
             h("td", null, this.catName(i.category)),
             h("td", { style: { whiteSpace: "nowrap" } }, cur.price === null ? "–" : this.formatPrice(cur.price), i.price_label ? h("span", { class: "muted" }, ` ${i.price_label}`) : null),
             ...cell(i, "price", cur.price),
@@ -689,7 +690,7 @@ class SignagePanel extends HTMLElement {
       h("table", { style: { marginTop: "12px" } },
         h("tr", null, ["Produkt", "Preis", "2. Preis"].map((t) => h("th", null, t))),
         changed.map((c) => h("tr", null, h("td", null, c.i.name), h("td", null, arrow(c.cur.price, c.np)), h("td", null, arrow(c.cur.price2, c.np2))))),
-      h("p", { class: "muted", style: { fontSize: "12px" } }, "Bis zum Stichtag bleiben die aktuellen Preise sichtbar. Geplante Änderungen sind mit ⏱ markiert und lassen sich im Produkt unter „Preisverlauf“ bearbeiten oder verwerfen.")), [
+      h("p", { class: "muted", style: { fontSize: "12px" } }, "Bis zum Stichtag bleiben die aktuellen Preise sichtbar. Geplante Änderungen sind mit Uhr-Symbol markiert und lassen sich im Produkt unter „Preisverlauf“ bearbeiten oder verwerfen.")), [
       ["Abbrechen", (c) => c()],
       ["Speichern", async (close) => {
         const from = st.when === "now" ? today : st.date;
@@ -741,7 +742,7 @@ class SignagePanel extends HTMLElement {
             const planned = e.valid_from > today, isCur = e === cur;
             return h("tr", { class: !planned && !isCur ? "muted" : "" },
               h("td", null, planned ? h("b", null, fmtDate(e.valid_from)) : fmtDate(e.valid_from),
-                planned ? h("span", { class: "sched" }, "⏱ geplant") : isCur ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "aktuell") : null),
+                planned ? h("span", { class: "sched" }, ii(I.clock), "geplant") : isCur ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "aktuell") : null),
               h("td", null, num_(e.price) === null ? "–" : this.formatPrice(e.price)),
               h("td", null, num_(e.price2) === null ? "–" : this.formatPrice(e.price2)),
               h("td", null, e.label || ""),
@@ -1297,7 +1298,7 @@ class SignagePanel extends HTMLElement {
         content.appendChild(grid);
       } else {
         content.appendChild(h("table", null,
-          h("tr", null, ["", "Name", "Format", "Zweck", "Tags", "Aktiv", "Gewichtung", ""].map((t) => h("th", null, t))),
+          h("tr", null, ["", "Name", "Format", "Zweck", "Tags", "Aktiv", "Gewichtung", "Anteil", ""].map((t) => h("th", null, t))),
           list.map((lay) => withMenu(h("tr", { class: lay.enabled === false ? "inactive" : "", ondblclick: () => this.openLayout(lay) },
             h("td", null, preview(lay, 120, { height: "48px", width: "auto", display: "block" })),
             h("td", null, h("b", null, lay.name)),
@@ -1307,6 +1308,11 @@ class SignagePanel extends HTMLElement {
             h("td", null, h("input", { type: "checkbox", checked: lay.enabled !== false, title: "Aktiv (wird in der Zufallsauswahl verwendet)",
               onchange: async (e) => { await this.save("layouts", { id: lay.id, enabled: e.target.checked }); } })),
             h("td", null, lay.weight || 1),
+            h("td", { style: { whiteSpace: "nowrap" } }, (() => {
+              const sh = this.layoutShare(lay);
+              return sh ? h("span", { title: sh.text + (sh.restricted ? " – eingeschränkt auf bestimmte Kategorien/Typen, dort entsprechend mehr" : "") },
+                `${sh.pct} %${sh.restricted ? " *" : ""}`) : "–";
+            })()),
             h("td", null, actions(lay))), () => layMenu(lay)))));
       }
     };
@@ -1475,12 +1481,12 @@ class SignagePanel extends HTMLElement {
     const add = (slides) => { p.slides.push(...slides); dirty(); renderSlides(); };
 
     const describe = (s) => {
-      if (s.kind === "item") { const i = this.data.items.find((x) => x.id === s.item_id); return i ? ["Produkt", i.name + (i.active === false ? " (inaktiv)" : "")] : ["Produkt", "⚠ gelöscht"]; }
+      if (s.kind === "item") { const i = this.data.items.find((x) => x.id === s.item_id); return i ? ["Produkt", i.name + (i.active === false ? " (inaktiv)" : "")] : ["Produkt", "(gelöscht)"]; }
       if (s.kind === "category") {
         const n = this.data.items.filter((i) => i.category === s.category && i.active !== false).length;
         return ["Kategorie (dynamisch)", `${this.catName(s.category) || "?"} – ${n} Produkte`];
       }
-      if (s.kind === "media") { const m = this.mediaById(s.media_id); return ["Plakat/Bild", m ? m.name : "⚠ gelöscht"]; }
+      if (s.kind === "media") { const m = this.mediaById(s.media_id); return ["Plakat/Bild", m ? m.name : "(gelöscht)"]; }
       if (s.kind === "camera") return ["Kamera", (s.camera_entities || []).map((e) => this.camName(e)).join(", ")];
       if (s.kind === "layout") { const l = this.data.layouts.find((x) => x.id === s.layout_id); return ["Statische Folie", l ? l.name : "?"]; }
       return [s.kind, ""];
@@ -1692,7 +1698,7 @@ class SignagePanel extends HTMLElement {
     const W = 3840, H = 2160, sc = cv.width / W;
     ctx.scale(sc, sc);
     if (s.kind === "media") { const m = this.mediaById(s.media_id); if (m) await renderMedia(ctx, W, H, this.thumbUrl(m), s.fit || "contain", s.background || "#000"); return; }
-    if (s.kind === "camera") { ctx.fillStyle = "#223"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#fff"; ctx.font = "500px sans-serif"; ctx.textAlign = "center"; ctx.fillText("📷", W / 2, H * 0.7); return; }
+    if (s.kind === "camera") { ctx.fillStyle = "#223"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#fff"; ctx.translate(W / 2 - 480, H / 2 - 480); ctx.scale(40, 40); ctx.fill(new Path2D(I.camera)); return; }
     let item = null;
     if (s.kind === "item") item = this.data.items.find((i) => i.id === s.item_id);
     if (s.kind === "category") item = this.data.items.find((i) => i.category === s.category && i.active !== false);
@@ -1783,7 +1789,7 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "row", style: { marginTop: "8px" } },
           h("small", { class: "muted grow" }, "Doppelklick auf einen Tag legt ein Event an."),
           h("span", { class: "muted", style: { fontSize: "13px" } }, "Legende:"),
-          [["poster", "Plakat / Folie"], ["highlight", "Hervorhebung"], ["override", "Präsentation"], ["theme", "Tags"]].map(([k, l]) => h("span", { class: "ev legend " + k }, l)))),
+          [["poster", "Plakat / Folie"], ["promo_items", "Aktion"], ["highlight", "Hervorhebung"], ["override", "Präsentation"], ["theme", "Tags"]].map(([k, l]) => h("span", { class: "ev legend " + k }, l)))),
       h("div", { class: "card" },
         h("div", { class: "row", style: { marginBottom: "8px" } },
           h("h2", { class: "grow", style: { margin: 0 } }, "Alle Events"),
@@ -1848,11 +1854,11 @@ class SignagePanel extends HTMLElement {
               const lay = this.data.layouts.find((l) => l.id === en.id);
               pic = h("canvas", { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } });
               if (lay) this.thumb(pic, lay, { restaurant: this.data.settings.restaurant_name }, 240);
-              label = lay ? "Layout: " + lay.name : "⚠ Layout gelöscht";
+              label = lay ? "Layout: " + lay.name : "Layout (gelöscht)";
             } else {
               const m = this.mediaById(en.id);
               pic = this.thumbImg(m, { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } });
-              label = m ? m.name : "⚠ Bild gelöscht";
+              label = m ? m.name : "Bild (gelöscht)";
             }
             thumbs.appendChild(withMenu(h("div", { style: { width: "124px" } }, pic,
               h("div", { class: "muted", style: { fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: label }, label),
@@ -1878,15 +1884,61 @@ class SignagePanel extends HTMLElement {
             field("Alle n Folien einblenden", num(e, "every_n", { min: 0 }), "0 = einmal pro Durchlauf am Ende"),
             field("Dauer (s)", num(e, "duration", { placeholder: "Standard" })),
             field("Bilder einpassen", sel(e, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]]))));
-      } else if (e.mode === "highlight") {
-        const layOpts = [["", "Automatisch (Aktions-Layouts, sonst normale)"], ...this.data.layouts.map((l) => [l.id, l.name])];
-        modeBox.append(
-          h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
-            field("Aktions-Text ({highlight_label})", text(e, "label", { placeholder: "z. B. Spargelwochen" })),
-            field("Layout", sel(e, "layout_id", layOpts)),
-            field("Zusätzlich alle n Folien einschieben", num(e, "every_n", { min: 0 }), "0 = nur in bestehender Präsentation markieren"),
-            field("Dauer (s)", num(e, "duration", { placeholder: "Standard" }))),
-          this.itemPickerTable(e));
+      } else if (["highlight", "promo_items", "promo_cat"].includes(e.mode)) {
+        const promo = e.mode !== "highlight";
+        const layOpts = [["", "Automatisch (Aktions-Layouts, sonst normale)"], ...this.data.layouts.filter((l) => !["static", "overlay"].includes(l.purpose)).map((l) => [l.id, l.name])];
+        const common = h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
+          field("Aktions-Text ({highlight_label})", text(e, "label", { placeholder: promo ? "z. B. Pizza-Woche" : "z. B. Spargelwochen" })),
+          field("Layout", sel(e, "layout_id", layOpts)),
+          field(promo ? "Alle n Folien eine Aktionsfolie einschieben" : "Zusätzlich alle n Folien einschieben", num(e, "every_n", { min: 0 }),
+            "0 = nur in der laufenden Präsentation markieren; sonst der Reihe nach durch die Produkte"),
+          field("Dauer (s)", num(e, "duration", { placeholder: "Standard" })));
+        if (!promo) { modeBox.append(common, this.itemPickerTable(e)); }
+        else {
+          // price
+          if (!e.price_mode) e.price_mode = e.mode === "promo_items" ? "fixed" : "fixed";
+          if (e.mode === "promo_cat" && e.price_mode === "each") e.price_mode = "fixed";
+          e.item_prices = e.item_prices || {};
+          if (e.rounding === undefined) e.rounding = 0.1;
+          const priceBox = h("div", { style: { marginTop: "10px" } });
+          let picker = null;
+          const drawPrice = () => {
+            priceBox.innerHTML = "";
+            const modes = [["fixed", "Ein Aktionspreis für alle"], ...(e.mode === "promo_items" ? [["each", "Eigener Preis pro Produkt"]] : []), ["percent", "Rabatt in %"], ["", "Kein Aktionspreis (nur hervorheben)"]];
+            priceBox.append(h("div", { class: "grid2", style: { gridTemplateColumns: "1.4fr 1fr 1fr" } },
+              field("Preisanpassung", sel(e, "price_mode", modes, { onChange: () => { drawPrice(); drawItems(); } })),
+              e.price_mode === "fixed" ? field("Aktionspreis", num(e, "promo_price", { step: 0.1, placeholder: "z. B. 11" })) : null,
+              e.price_mode === "percent" ? field("Rabatt (%)", num(e, "percent", { min: 0, max: 100, placeholder: "z. B. 20" })) : null,
+              e.price_mode === "percent" ? field("Runden auf", sel(e, "rounding", [[0.01, "0,01 €"], [0.05, "0,05 €"], [0.1, "0,10 €"], [0.5, "0,50 €"], [1, "1,00 €"]], { onChange: (v) => { e.rounding = Number(v); } })) : null,
+              e.price_mode === "each" ? h("p", { class: "muted", style: { fontSize: "12px", alignSelf: "end" } }, "Preis pro Produkt in der Tabelle unten eintragen.") : null));
+            priceBox.append(h("p", { class: "muted", style: { fontSize: "12px" } },
+              "Auf den Fernsehern: {price} = Aktionspreis, {price_regular} = Normalpreis (z. B. durchgestrichen mit Bedingung „Nur bei Aktionspreis“). Prozent-Rabatte gelten auch für den 2. Preis."));
+          };
+          const itemsBox = h("div");
+          const drawItems = () => {
+            itemsBox.innerHTML = "";
+            if (e.mode === "promo_items") {
+              picker = this.itemPickerTable(e, { prices: e.price_mode === "each" ? e.item_prices : null });
+              itemsBox.append(picker);
+            } else {
+              e.categories = e.categories || []; e.exclude_ids = e.exclude_ids || [];
+              const inCats = () => this.data.items.filter((i) => e.categories.includes(i.category));
+              picker = this.itemPickerTable(e, {
+                key: "exclude_ids", only: inCats, label: "Produkte der gewählten Kategorien – Haken = von der Aktion ausnehmen",
+                selLabel: "Nur ausgenommene", unselLabel: "Nur in der Aktion",
+                empty: "Oben eine oder mehrere Kategorien wählen.",
+                countText: (n) => `${inCats().length - inCats().filter((i) => e.exclude_ids.includes(i.id)).length} in der Aktion · ${n} ausgenommen`,
+              });
+              itemsBox.append(
+                field("Kategorien (neue Produkte sind automatisch dabei)", multiCheck(e.categories,
+                  [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name]),
+                  (v) => { e.categories = v; picker.redraw(); })),
+                picker);
+            }
+          };
+          drawPrice(); drawItems();
+          modeBox.append(common, priceBox, itemsBox);
+        }
       } else if (e.mode === "theme") {
         e.tags = e.tags || [];
         const info = h("div", { style: { marginTop: "10px" } });
@@ -1926,11 +1978,12 @@ class SignagePanel extends HTMLElement {
         field("Datum von", text(e, "date_from", { type: "date" })), field("Datum bis", text(e, "date_to", { type: "date" })),
         field("Zeit von", text(e, "time_from", { type: "time" })), field("Zeit bis", text(e, "time_to", { type: "time" }))),
       h("small", { class: "muted" }, "Leere Felder = unbegrenzt / ganztägig. Zeitfenster über Mitternacht (z. B. 18:00–02:00) werden unterstützt."),
-      h("div", { class: "field", style: { marginTop: "10px" } }, h("span", { class: "lbl" }, "Wochentage"), wdBox));
-    const right = h("div", null,
+      h("div", { class: "field", style: { marginTop: "10px" } }, h("span", { class: "lbl" }, "Wochentage"), wdBox),
+      h("div", { style: { height: "14px" } }),
       sec("Player"),
       field("Gruppen (leer = alle)", multiCheck(e.groups, this.data.groups.map((g) => [g.id, g.name]), (v) => (e.groups = v))),
-      h("div", { style: { margin: "6px 0 12px" } }, check(e, "power_on", "Fernseher während des Events einschalten (auch außerhalb der Öffnungszeiten)")),
+      h("div", { style: { margin: "6px 0 12px" } }, check(e, "power_on", "Fernseher während des Events einschalten (auch außerhalb der Öffnungszeiten)")));
+    const right = h("div", null,
       sec("Einstellungen"),
       field("Art", sel(e, "mode", MODES, { onChange: renderMode })),
       h("div", { style: { marginTop: "8px" } }, modeBox));
@@ -1948,15 +2001,45 @@ class SignagePanel extends HTMLElement {
   }
 
   // filterable / sortable product table with checkboxes (bound to obj.item_ids)
-  itemPickerTable(obj) {
+  /**
+   * Filterable / sortable product table with checkboxes.
+   * opts.key: array of obj holding the checked ids (default item_ids)
+   * opts.only: () => item list to show (e.g. products of the chosen categories)
+   * opts.prices: object {item_id: price} → extra column with an input for checked rows
+   * opts.label / opts.countText: texts
+   */
+  /** Share of a layout among the layouts competing with it (same purpose, format and tag group). */
+  layoutShare(lay) {
+    const purpose = lay.purpose || "item";
+    if (lay.enabled === false || ["static", "overlay"].includes(purpose)) return null;
+    const asp = (l) => (l.width || 1) / (l.height || 1);
+    const tagKey = (l) => [...(l.tags || [])].sort().join("|");
+    const all = this.data.layouts.map((l) => (l.id === lay.id ? lay : l));
+    if (!lay.id) all.push(lay);
+    const pool = all.filter((l) => l.enabled !== false && (l.purpose || "item") === purpose
+      && Math.abs(asp(l) - asp(lay)) < 0.15 && tagKey(l) === tagKey(lay));
+    const w = (l) => Math.max(1, parseInt(l.weight, 10) || 1);
+    const sum = pool.reduce((a, l) => a + w(l), 0);
+    const rule = lay.applies_to || {};
+    return {
+      pct: Math.round((w(lay) / sum) * 100), count: pool.length,
+      restricted: !!((rule.types || []).length || (rule.categories || []).length),
+      text: `≈ ${Math.round((w(lay) / sum) * 100)} % der ${purpose === "highlight" ? "Aktionsfolien" : "Produktfolien"} im ${asp(lay) >= 1 ? "Querformat" : "Hochformat"}`
+        + ((lay.tags || []).length ? ` (Tags ${(lay.tags || []).join(", ")})` : ""),
+    };
+  }
+
+  itemPickerTable(obj, opts = {}) {
+    const key = opts.key || "item_ids";
+    obj[key] = obj[key] || [];
     const st = { q: "", category: "", only: "", sort: "category", dir: 1 };
     const box = h("div");
     const info = h("span", { class: "muted", style: { fontSize: "12px" } });
     const draw = () => {
       box.innerHTML = "";
-      const chosen = new Set(obj.item_ids);
+      const chosen = new Set(obj[key]);
       const q = st.q.toLowerCase();
-      const list = this.data.items
+      const list = (opts.only ? opts.only() : this.data.items)
         .filter((i) => !q || `${i.name} ${i.description || ""}`.toLowerCase().includes(q))
         .filter((i) => !st.category || i.category === st.category)
         .filter((i) => !st.only || (st.only === "sel" ? chosen.has(i.id) : !chosen.has(i.id)))
@@ -1973,32 +2056,39 @@ class SignagePanel extends HTMLElement {
       box.appendChild(h("div", { class: "pickt" }, h("table", null,
         h("tr", null,
           h("th", null, h("input", { type: "checkbox", checked: allOn, title: "Alle angezeigten auswählen", onchange: (ev) => {
-            const ids = new Set(obj.item_ids);
+            const ids = new Set(obj[key]);
             for (const i of list) ev.target.checked ? ids.add(i.id) : ids.delete(i.id);
-            obj.item_ids = [...ids]; draw();
+            obj[key] = [...ids]; draw(); if (opts.onChange) opts.onChange();
           } })),
-          head("name", "Produkt"), head("category", "Kategorie"), head("price", "Preis")),
+          head("name", "Produkt"), head("category", "Kategorie"), head("price", "Preis"),
+          opts.prices ? h("th", null, "Aktionspreis") : null),
         list.map((i) => h("tr", { class: i.active === false ? "inactive" : "", style: { cursor: "pointer" }, onclick: (ev) => {
           if (ev.target.tagName === "INPUT") return;
-          obj.item_ids = chosen.has(i.id) ? obj.item_ids.filter((x) => x !== i.id) : [...obj.item_ids, i.id]; draw();
+          obj[key] = chosen.has(i.id) ? obj[key].filter((x) => x !== i.id) : [...obj[key], i.id]; draw(); if (opts.onChange) opts.onChange();
         } },
           h("td", null, h("input", { type: "checkbox", checked: chosen.has(i.id), onchange: (ev) => {
-            obj.item_ids = ev.target.checked ? [...obj.item_ids, i.id] : obj.item_ids.filter((x) => x !== i.id); draw();
+            obj[key] = ev.target.checked ? [...obj[key], i.id] : obj[key].filter((x) => x !== i.id); draw(); if (opts.onChange) opts.onChange();
           } })),
-          h("td", null, i.name), h("td", null, this.catName(i.category)), h("td", { style: { whiteSpace: "nowrap" } }, this.formatPrice(i.price)))))));
-      if (!list.length) box.appendChild(h("p", { class: "muted" }, "Keine Produkte für diesen Filter."));
-      info.textContent = `${obj.item_ids.length} ausgewählt`;
+          h("td", null, i.name), h("td", null, this.catName(i.category)), h("td", { style: { whiteSpace: "nowrap" } }, this.formatPrice(i.price)),
+          opts.prices ? h("td", null, chosen.has(i.id) ? h("input", { class: "newp", inputmode: "decimal", style: { width: "90px", textAlign: "right" },
+            value: opts.prices[i.id] === undefined || opts.prices[i.id] === null ? "" : String(opts.prices[i.id]).replace(".", ","), placeholder: "Preis",
+            onclick: (ev) => ev.stopPropagation(),
+            oninput: (ev) => { const v = num_(ev.target.value); if (v === null || isNaN(v)) delete opts.prices[i.id]; else opts.prices[i.id] = v; } }) : null) : null)))));
+      if (!list.length) box.appendChild(h("p", { class: "muted" }, opts.empty || "Keine Produkte für diesen Filter."));
+      info.textContent = opts.countText ? opts.countText(obj[key].length) : `${obj[key].length} ausgewählt`;
     };
     draw();
     const cats = [["", "Alle Kategorien"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])];
-    return h("div", { class: "field", style: { marginTop: "8px" } },
-      h("span", { class: "lbl" }, "Produkte"),
+    const wrap = h("div", { class: "field", style: { marginTop: "8px" } },
+      h("span", { class: "lbl" }, opts.label || "Produkte"),
       h("div", { class: "row", style: { gap: "6px", marginBottom: "6px" } },
         h("span", { style: { flex: "1", minWidth: "120px" } }, text(st, "q", { placeholder: "Suchen…", onChange: draw })),
         sel(st, "category", cats, { onChange: draw }),
-        sel(st, "only", [["", "Alle"], ["sel", "Nur ausgewählte"], ["unsel", "Nur nicht ausgewählte"]], { onChange: draw }),
+        sel(st, "only", [["", "Alle"], ["sel", opts.selLabel || "Nur ausgewählte"], ["unsel", opts.unselLabel || "Nur nicht ausgewählte"]], { onChange: draw }),
         info),
       box);
+    wrap.redraw = draw;
+    return wrap;
   }
 
   // ================================================================== HOURS
@@ -2279,7 +2369,7 @@ class SignagePanel extends HTMLElement {
     renderPalette();
     const colors = h("div", null,
       sec("Favoriten"),
-      h("p", { class: "muted" }, "Firmen- und Akzentfarben. Sie stehen in jedem Farbwähler über den ★-Button bzw. im Farbmenü des Layout-Editors zur Auswahl."),
+      h("p", { class: "muted" }, "Firmen- und Akzentfarben. Sie stehen in jedem Farbwähler über den Stern-Button bzw. im Farbmenü des Layout-Editors zur Auswahl."),
       palBox,
       sec("Laufschrift"),
       h("div", { class: "row" },

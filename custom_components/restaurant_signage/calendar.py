@@ -10,7 +10,7 @@ from homeassistant.util import dt as dt_util
 from . import engine
 from .entity import SignageEntity
 
-MODE_LABEL = {"poster": "Plakat", "highlight": "Hervorhebung", "override": "Präsentation"}
+MODE_LABEL = {"poster": "Plakat", "highlight": "Hervorhebung", "promo_items": "Aktion", "promo_cat": "Aktion", "override": "Präsentation", "theme": "Tags"}
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:

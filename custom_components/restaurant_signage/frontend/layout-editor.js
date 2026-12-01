@@ -1,5 +1,5 @@
 // Layer based layout editor.
-import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
+import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
@@ -12,6 +12,7 @@ const SHOW_IF = [
   ["", "Immer"], ["highlighted", "Nur bei Aktion/Hervorhebung"], ["not_highlighted", "Nur ohne Hervorhebung"],
   ["has_image", "Nur wenn Foto vorhanden"], ["no_image", "Nur wenn kein Foto"], ["has_description", "Nur mit Beschreibung"],
   ["has_price2", "Nur mit 2. Preis"], ["has_badge", "Nur mit Badge"], ["has_allergens", "Nur mit Allergenen"],
+  ["on_sale", "Nur bei Aktionspreis"], ["not_on_sale", "Nur ohne Aktionspreis"],
 ];
 const GENERIC_FONTS = ["sans-serif", "serif", "monospace", "system-ui", "cursive"];
 const WEIGHTS = [["100", "Dünn"], ["300", "Leicht"], ["400", "Normal"], ["500", "Mittel"], ["600", "Halbfett"],
@@ -183,7 +184,12 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   function sampleData() {
     const item = app.data.items.find((i) => i.id === sampleId);
     const d = item ? app.itemFields(item) : app.itemFields({ name: "Beispielgericht", description: "Leckere Beschreibung", price: 12.9 });
-    if (sampleHighlight) { d.highlighted = true; d.highlight_label = d.highlight_label || "Aktion"; }
+    if (sampleHighlight) {
+      // preview of a promotion: example price 20 % off, regular price for {price_regular}
+      d.highlighted = true; d.highlight_label = d.highlight_label || "Aktion";
+      const raw = Number(d.price_raw);
+      if (!isNaN(raw) && raw > 0) { d.on_sale = true; d.price_regular = d.price; d.price = app.formatPrice(Math.round(raw * 8) / 10); }
+    }
     return d;
   }
 
@@ -497,7 +503,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         iconBtn(l.visible === false ? I.eyeoff : I.eye, "Sichtbar", (e) => {
           e.stopPropagation(); l.visible = l.visible === false; markDirty(); renderLayers(); updateBoxes(); scheduleRender();
         }),
-        h("span", { class: "n" }, l.locked ? h("span", { title: "Gesperrt (Rechtsklick → Entsperren)" }, "🔒 ") : null, h("span", { class: "muted" }, TYPE_LABEL[l.type] + " · "), l.name || ""),
+        h("span", { class: "n" }, l.locked ? h("span", { title: "Gesperrt (Rechtsklick → Entsperren)" }, ii(I.lock)) : null, h("span", { class: "muted" }, TYPE_LABEL[l.type] + " · "), l.name || ""),
         iconBtn(I.up, "Nach vorne", (e) => { e.stopPropagation(); move(l.id, 1); }),
         iconBtn(I.down, "Nach hinten", (e) => { e.stopPropagation(); move(l.id, -1); })));
     });
@@ -564,7 +570,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (!l) {
       propPane.append(
         h("p", { class: "muted" }, "Kein Element ausgewählt."),
-        h("p", { class: "muted", style: { fontSize: "12px" } }, "Größe, Hintergrund und Verwendung des Layouts: oben „⚙ Einstellungen“."),
+        h("p", { class: "muted", style: { fontSize: "12px" } }, "Größe, Hintergrund und Verwendung des Layouts: oben „Einstellungen“."),
         h("p", { class: "muted", style: { fontSize: "12px" } },
           "Tastatur: Pfeiltasten verschieben (Shift = 10 px), Entf löscht, Strg+D dupliziert, Esc hebt die Auswahl auf. ",
           "Alt beim Ziehen = ohne Raster. Shift beim Skalieren = Seitenverhältnis halten."));
@@ -760,7 +766,16 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
   // ---------------------------------------------------------------- layout settings (dialog)
   function layoutSettings() {
+    const shareBox = h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } });
+    const shareInfo = () => {
+      const sh = app.layoutShare ? app.layoutShare(lay) : null;
+      shareBox.textContent = !sh ? "Inaktiv – wird nicht verwendet."
+        : sh.text + (sh.count > 1 ? ` (${sh.count} Layouts im Wechsel)` : " (einziges Layout)")
+          + (sh.restricted ? ". Auf bestimmte Kategorien/Typen eingeschränkt – dort entsprechend häufiger, sonst nie." : ".");
+    };
     const body = h("div", { class: "props" });
+    const later = () => setTimeout(shareInfo, 0);
+    body.addEventListener("input", later); body.addEventListener("change", later); body.addEventListener("click", later);
     const draw = () => {
       body.innerHTML = "";
       const sizeKey = `${lay.width}x${lay.height}`;
@@ -790,12 +805,13 @@ export function layoutEditor(app, original, { onSave, onClose }) {
           ? "Ein Overlay wird gezeigt, solange im Kalender einer dieser Tags aktiv ist – über jedem Produkt-Layout, in jedem Format angepasst."
           : "Ohne Tag: normales Layout. Mit Tag: wird nur verwendet, solange im Kalender dieser Tag aktiv ist (und ersetzt dann die normalen Layouts)."),
         check(lay, "enabled", ov ? "Aktiv" : "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
-        ov ? null : field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: markDirty })),
+        ov ? null : field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: () => { markDirty(); shareInfo(); } })),
+        ov ? null : shareBox,
         ov ? null : field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
         ov ? null : field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
       ].filter(Boolean));
     };
-    draw();
+    draw(); shareInfo();
     modal(app.root, "Layout-Einstellungen", body, [["Fertig", (c) => c(), "primary"]]);
   }
 
@@ -849,7 +865,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   renderPreviewBar();
   const previewBar = h("div", { class: "row", style: { marginBottom: "8px", gap: "8px" } },
     h("span", { class: "muted" }, "Vorschau mit:"), itemSel, baseWrap,
-    check({ v: sampleHighlight }, "v", "als Aktion", { onChange: (v) => { sampleHighlight = v; scheduleRender(); } }),
+    check({ v: sampleHighlight }, "v", "als Aktion (−20 %)", { onChange: (v) => { sampleHighlight = v; scheduleRender(); } }),
     h("span", { class: "muted" }, "Raster"),
     h("select", { onchange: (e) => { snap = Number(e.target.value); } },
       [["1", "aus"], ["10", "10 px"], ["20", "20 px"], ["40", "40 px"]].map(([v, l]) => h("option", { value: v, selected: v === "10" }, l))),
@@ -861,7 +877,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   const header = h("div", { class: "le-head" },
     h("div", { class: "title" }, h("span", null, "Layout:"), nameInp),
     h("button", { class: "btn", onclick: layoutSettings, style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
-      h("span", { style: { fontSize: "20px", lineHeight: "1" } }, "⚙"), "Einstellungen"),
+      icon(I.cog), "Einstellungen"),
     btn("Schließen", async () => {
       if (isDirty() && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
       onClose();

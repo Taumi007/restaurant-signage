@@ -66,6 +66,8 @@ export function layerVisible(layer, data) {
     case "has_price2": return !!d.price2;
     case "has_badge": return !!d.badge;
     case "has_allergens": return !!d.allergens;
+    case "on_sale": return !!d.on_sale;
+    case "not_on_sale": return !d.on_sale;
     default: return true;
   }
 }
@@ -388,6 +390,7 @@ export const FIELDS = [
   ["restaurant", "Restaurantname"], ["time", "Uhrzeit"], ["date", "Datum"], ["weekday", "Wochentag"],
   ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Grund (Liste)"],
   ["opening_hours", "Öffnungszeiten"], ["opening_hours_compact", "Öffnungszeiten (kompakt)"],
+  ["price_regular", "Normalpreis (bei Aktion)"], ["price2_regular", "Normalpreis 2 (bei Aktion)"],
 ];
 
 // --- minimal ZIP writer (store only) for bulk PNG export -------------------

@@ -320,6 +320,44 @@ def group_desired_power(data: dict[str, Any], group: dict[str, Any], now: dateti
 
 
 # ---------------------------------------------------------------------- playlist
+PROMO_MODES = ("promo_items", "promo_cat")
+HIGHLIGHT_MODES = ("highlight", *PROMO_MODES)
+
+
+def event_item_ids(ev: dict[str, Any], data: dict[str, Any]) -> list[str]:
+    """Items an highlight/promotion event applies to (category promotions are dynamic)."""
+    if ev.get("mode") == "promo_cat":
+        cats = set(ev.get("categories") or [])
+        excluded = set(ev.get("exclude_ids") or [])
+        items = [i for i in data.get("items", []) if i.get("category") in cats and i.get("id") not in excluded]
+        items.sort(key=lambda i: (str(i.get("category")), i.get("sort") or 0, str(i.get("name", ""))))
+        return [i["id"] for i in items]
+    return list(ev.get("item_ids") or [])
+
+
+def _round_to(value: float, step: float) -> float:
+    if not step:
+        return round(value, 2)
+    return round(round(value / step) * step, 2)
+
+
+def promo_price(ev: dict[str, Any], item_id: str, regular: Any) -> Any:
+    """Promotional price of an item under a promotion event (None = no promotional price)."""
+    mode = ev.get("price_mode") or ""
+    try:
+        reg = float(str(regular).replace(",", ".")) if regular not in (None, "") else None
+    except ValueError:
+        reg = None
+    if mode == "fixed":
+        return ev.get("promo_price")
+    if mode == "each":
+        return (ev.get("item_prices") or {}).get(item_id)
+    if mode == "percent" and reg is not None:
+        pct = float(ev.get("percent") or 0)
+        return _round_to(reg * (1 - pct / 100), float(ev.get("rounding") or 0.1))
+    return None
+
+
 def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day: date | None = None) -> dict[str, Any]:
     """Data fields of an item as used by layout templates (prices valid on ``day``)."""
     settings = data["settings"]
@@ -347,6 +385,9 @@ def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day:
         "restaurant": settings.get("restaurant_name", ""),
         "highlight_label": "",
         "highlighted": False,
+        "price_regular": "",
+        "price2_regular": "",
+        "on_sale": False,
     }
 
 
@@ -514,8 +555,8 @@ def build_playlist(
 
     highlight: dict[str, dict[str, Any]] = {}
     for ev in events:
-        if ev.get("mode") == "highlight":
-            for item_id in ev.get("item_ids") or []:
+        if ev.get("mode") in HIGHLIGHT_MODES:
+            for item_id in event_item_ids(ev, data):
                 highlight.setdefault(item_id, ev)
 
     def item_slide(item: dict[str, Any], base: dict[str, Any], force_layout: str = "") -> dict[str, Any]:
@@ -537,6 +578,17 @@ def build_playlist(
         if hl:
             fields["highlighted"] = True
             fields["highlight_label"] = hl.get("label") or hl.get("title", "")
+            if hl.get("mode") in PROMO_MODES:
+                regular, regular2 = prices.effective_prices(item, now.date())
+                promo = promo_price(hl, item["id"], regular)
+                if promo not in (None, ""):
+                    fields["price_regular"] = format_price(regular, settings)
+                    fields["price"] = format_price(promo, settings)
+                    fields["price_raw"] = promo
+                    fields["on_sale"] = True
+                if hl.get("price_mode") == "percent" and regular2 not in (None, ""):
+                    fields["price2_regular"] = format_price(regular2, settings)
+                    fields["price2"] = format_price(promo_price(hl, item["id"], regular2), settings)
         return {
             "kind": "item",
             "item_id": item["id"],
@@ -614,9 +666,10 @@ def build_playlist(
                     }))
             if posters:
                 rules.append((every, posters))
-        elif ev.get("mode") == "highlight" and every > 0:
+        elif ev.get("mode") in HIGHLIGHT_MODES and every > 0:
+            # one promotion slide every n slides, rotating through the event's products
             hl_slides = []
-            for item_id in ev.get("item_ids") or []:
+            for item_id in event_item_ids(ev, data):
                 item = items_by_id.get(item_id)
                 if item and item.get("active", True):
                     hl_slides.append(item_slide(item, {"duration": ev.get("duration")}))
