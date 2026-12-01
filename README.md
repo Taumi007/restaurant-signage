@@ -44,6 +44,7 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 | TV-Steuerung | Pro Gruppe: nach Öffnungszeiten, eigener Zeitplan, immer an, manuell. Geschaltet wird nur bei Zeitplan-Wechseln, eine manuelle Änderung bleibt also bis zum nächsten Wechsel bestehen |
 | Player | Überblenden/Schieben/Zoom/Ken Burns, Vorladen, Offline-Cache (läuft bei HA-Neustart weiter), Laufschrift, Schwarzbild, Kamera-Wand, täglicher Reload um 04:00 |
 | Export/Import | ZIP komplett (inkl. Bilder & Schriften), nur Konfiguration oder JSON |
+| Layouts teilen | Einzelne oder mehrere Layouts als `.signage-layout.json` exportieren und auf einem anderen System importieren – verwendete Bilder und Schriften reisen mit |
 
 ### Welche Präsentation läuft?
 

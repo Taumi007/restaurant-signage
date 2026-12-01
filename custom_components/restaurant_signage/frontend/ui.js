@@ -196,6 +196,41 @@ export function modal(root, title, content, buttons = [], opts = {}) {
   return { close, el: back };
 }
 
+/**
+ * Right-click menu. items: [label, onClick, cls?] | "-" (separator) | null (skipped).
+ * Use: el.addEventListener("contextmenu", (e) => contextMenu(e, [...]))
+ */
+export function contextMenu(ev, items) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const host = ev.currentTarget && ev.currentTarget.getRootNode ? ev.currentTarget.getRootNode() : document.body;
+  const parent = host.host ? host : document.body;
+  const close = () => back.remove();
+  const menu = h("div", { class: "cmenu" },
+    items.filter(Boolean).map((it) => it === "-"
+      ? h("div", { class: "cmenu-sep" })
+      : h("button", { class: "cmenu-i " + (it[2] || ""), disabled: !!it[3], onclick: () => { close(); it[1](); } }, it[0])));
+  const back = h("div", { class: "cpop-back", onmousedown: (e) => { if (e.target === back) close(); },
+    oncontextmenu: (e) => { e.preventDefault(); close(); } }, menu);
+  parent.appendChild(back);
+  const vw = window.innerWidth, vh = window.innerHeight;
+  menu.style.left = ev.clientX + "px"; menu.style.top = ev.clientY + "px";
+  requestAnimationFrame(() => {
+    const r = menu.getBoundingClientRect();
+    if (r.right > vw - 4) menu.style.left = Math.max(4, vw - r.width - 4) + "px";
+    if (r.bottom > vh - 4) menu.style.top = Math.max(4, vh - r.height - 4) + "px";
+  });
+  const key = (e) => { if (e.key === "Escape") { close(); window.removeEventListener("keydown", key); } };
+  window.addEventListener("keydown", key);
+  return close;
+}
+
+/** Attach a context menu built lazily by fn() to an element. */
+export function withMenu(el, fn) {
+  el.addEventListener("contextmenu", (e) => contextMenu(e, fn()));
+  return el;
+}
+
 export function toast(root, msg, isError = false) {
   const t = h("div", { class: "toast " + (isError ? "err" : "") }, msg);
   root.appendChild(t);
@@ -255,6 +290,12 @@ textarea{resize:vertical}
 .cpop .sw{width:22px;height:22px;border-radius:5px;border:1px solid rgba(127,127,127,.5);cursor:pointer;padding:0}
 .cpop .sw.on{outline:2px solid var(--acc);outline-offset:1px}
 .cpop-f{display:flex;gap:6px;justify-content:space-between}
+.cmenu{position:fixed;min-width:200px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35);padding:4px;z-index:1001}
+.cmenu-i{display:block;width:100%;text-align:left;font:inherit;font-size:14px;background:none;border:0;color:inherit;padding:7px 12px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.cmenu-i:hover{background:rgba(3,169,244,.16)}
+.cmenu-i.danger{color:var(--err)}
+.cmenu-i:disabled{opacity:.4;cursor:default;background:none}
+.cmenu-sep{height:1px;background:var(--line);margin:4px 2px}
 .subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
 .subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
 .subtabs button.on{color:var(--acc);border-color:var(--acc)}

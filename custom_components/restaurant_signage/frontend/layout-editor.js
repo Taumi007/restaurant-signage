@@ -1,5 +1,5 @@
 // Layer based layout editor.
-import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal } from "./ui.js";
+import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal, contextMenu } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
@@ -303,6 +303,12 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     }
   });
   overlay.addEventListener("pointerup", () => { drag = null; });
+  overlay.addEventListener("contextmenu", (e) => {
+    const box = e.target.closest(".box");
+    if (!box) { e.preventDefault(); return; }
+    const l = lay.layers.find((x) => x.id === box.dataset.id);
+    if (l) layerMenu(e, l);
+  });
 
   stage.addEventListener("keydown", (e) => {
     const list = selectedAll();
@@ -374,6 +380,39 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     markDirty(); renderAll(); scheduleRender();
   }
 
+  function moveToEnd(id, front) {
+    const i = lay.layers.findIndex((l) => l.id === id);
+    if (i < 0) return;
+    const [l] = lay.layers.splice(i, 1);
+    if (front) lay.layers.push(l); else lay.layers.unshift(l);
+    markDirty(); renderLayers(); updateBoxes(); scheduleRender();
+  }
+
+  // right-click menu for a layer (list or canvas); acts on the whole selection where it makes sense
+  function layerMenu(e, l) {
+    if (!selIds.includes(l.id)) select(l.id);
+    const n = selIds.length;
+    const i = lay.layers.indexOf(l);
+    contextMenu(e, [
+      [n > 1 ? `${n} Elemente kopieren` : "Kopieren (Strg+D)", duplicateSelected],
+      "-",
+      ["Ganz nach vorne", () => moveToEnd(l.id, true), "", i === lay.layers.length - 1],
+      ["Eine Ebene nach vorne", () => move(l.id, 1), "", i === lay.layers.length - 1],
+      ["Eine Ebene nach hinten", () => move(l.id, -1), "", i === 0],
+      ["Ganz nach hinten", () => moveToEnd(l.id, false), "", i === 0],
+      "-",
+      ["Horizontal zentrieren", () => centerSel("h")],
+      ["Vertikal zentrieren", () => centerSel("v")],
+      n > 1 ? ["Horizontal verteilen", () => distributeSel("h")] : null,
+      n > 1 ? ["Vertikal verteilen", () => distributeSel("v")] : null,
+      "-",
+      [l.visible === false ? "Einblenden" : "Ausblenden", () => { l.visible = l.visible === false; markDirty(); renderAll(); scheduleRender(); }],
+      [l.locked ? "Entsperren" : "Sperren (auf der Fläche nicht mehr anklickbar)", () => { l.locked = !l.locked; markDirty(); renderAll(); }],
+      "-",
+      [n > 1 ? `${n} Elemente löschen` : "Löschen (Entf)", removeSelected, "danger"],
+    ]);
+  }
+
   function move(id, dir) {
     const i = lay.layers.findIndex((l) => l.id === id);
     const j = i + dir;
@@ -429,16 +468,17 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       layerPane.appendChild(h("div", {
         class: "layer" + (selIds.includes(l.id) ? " sel" : ""),
         onclick: (e) => ((e.shiftKey || e.ctrlKey || e.metaKey) ? toggleSelect(l.id) : select(l.id)),
+        oncontextmenu: (e) => layerMenu(e, l),
       },
         iconBtn(l.visible === false ? I.eyeoff : I.eye, "Sichtbar", (e) => {
           e.stopPropagation(); l.visible = l.visible === false; markDirty(); renderLayers(); updateBoxes(); scheduleRender();
         }),
-        h("span", { class: "n" }, h("span", { class: "muted" }, TYPE_LABEL[l.type] + " · "), l.name || ""),
+        h("span", { class: "n" }, l.locked ? h("span", { title: "Gesperrt (Rechtsklick → Entsperren)" }, "🔒 ") : null, h("span", { class: "muted" }, TYPE_LABEL[l.type] + " · "), l.name || ""),
         iconBtn(I.up, "Nach vorne", (e) => { e.stopPropagation(); move(l.id, 1); }),
         iconBtn(I.down, "Nach hinten", (e) => { e.stopPropagation(); move(l.id, -1); })));
     });
     if (!lay.layers.length) layerPane.append(h("p", { class: "muted", style: { fontSize: "13px" } }, "Noch keine Ebenen."));
-    layerPane.append(h("p", { class: "multi-hint" }, "Strg/Shift + Klick: mehrere auswählen"));
+    layerPane.append(h("p", { class: "multi-hint" }, "Strg/Shift + Klick: mehrere auswählen · Rechtsklick: Menü"));
     layerPane.append(
       h("h4", { style: { margin: "14px 0 6px", fontSize: "12px", color: "var(--muted)" } }, "HINZUFÜGEN"),
       h("div", { class: "addbar" },

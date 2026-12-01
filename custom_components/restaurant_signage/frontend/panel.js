@@ -1,6 +1,7 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
+  contextMenu, withMenu,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
@@ -362,7 +363,7 @@ class SignagePanel extends HTMLElement {
         h("tr", null, ["", "Name", "Kategorie", "Preis", "Aktiv", ""].map((t) => h("th", null, t))),
         items.map((i) => {
           const m = this.mediaById(i.image_id);
-          return h("tr", { class: i.active === false ? "inactive" : "" },
+          return withMenu(h("tr", { class: i.active === false ? "inactive" : "", ondblclick: () => this.editItem(i) },
             h("td", null, m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" })),
             h("td", null, h("b", null, i.name), h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))),
             h("td", null, this.catName(i.category), h("div", { class: "muted", style: { fontSize: "12px" } }, i.type === "drink" ? "Getränk" : "Speise")),
@@ -373,7 +374,17 @@ class SignagePanel extends HTMLElement {
               iconBtn(I.edit, "Bearbeiten", () => this.editItem(i)),
               iconBtn(I.copy, "Duplizieren", () => this.editItem({ ...clone(i), id: undefined, name: i.name + " (Kopie)" })),
               iconBtn(I.download, "Plakat als PNG", () => this.exportItemPng(i)),
-              iconBtn(I.del, "Löschen", () => this.remove("items", i.id, i.name), "danger")));
+              iconBtn(I.del, "Löschen", () => this.remove("items", i.id, i.name), "danger"))), () => [
+            ["Bearbeiten", () => this.editItem(i)],
+            ["Duplizieren", () => this.editItem({ ...clone(i), id: undefined, name: i.name + " (Kopie)" })],
+            [i.active === false ? "Aktivieren" : "Deaktivieren (ausverkauft)", async () => { await this.save("items", { id: i.id, active: i.active === false }); this.render(); }],
+            "-",
+            ["Plakat als PNG", () => this.exportItemPng(i)],
+            m ? ["Foto bearbeiten / zuschneiden", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }] : null,
+            ["Kategorie filtern: " + (this.catName(i.category) || "–"), () => { f.category = i.category || ""; this.render(); }],
+            "-",
+            ["Löschen", () => this.remove("items", i.id, i.name), "danger"],
+          ]);
         })));
       if (!items.length) listBox.appendChild(h("p", { class: "muted" }, "Keine Einträge."));
     };
@@ -414,10 +425,16 @@ class SignagePanel extends HTMLElement {
       tabBar || null,
       h("table", { style: { marginTop: "8px" } },
         h("tr", null, ["Name", "Typ", "Sortierung", "Produkte", ""].map((t) => h("th", null, t))),
-        cats.map((c) => h("tr", null, h("td", null, c.name), h("td", null, c.type === "drink" ? "Getränke" : "Speisen"),
+        cats.map((c) => withMenu(h("tr", { ondblclick: () => this.editCategory(clone(c)) }, h("td", null, c.name), h("td", null, c.type === "drink" ? "Getränke" : "Speisen"),
           h("td", null, c.sort || 0), h("td", null, this.data.items.filter((i) => i.category === c.id).length),
           h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editCategory(clone(c))),
-            iconBtn(I.del, "Löschen", () => this.remove("categories", c.id, c.name), "danger"))))));
+            iconBtn(I.del, "Löschen", () => this.remove("categories", c.id, c.name), "danger"))), () => [
+          ["Bearbeiten", () => this.editCategory(clone(c))],
+          ["Produkte dieser Kategorie anzeigen", () => { this.itemsTab = "items"; this.itemFilter.category = c.id; this.render(); }],
+          ["Neues Produkt in dieser Kategorie", () => this.editItem({ type: c.type || "food", active: true, category: c.id })],
+          "-",
+          ["Löschen", () => this.remove("categories", c.id, c.name), "danger"],
+        ]))));
   }
 
   editCategory(c) {
@@ -647,7 +664,21 @@ class SignagePanel extends HTMLElement {
     const draggableCard = (el, m) => {
       el.draggable = true;
       el.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-signage-media", m.id); e.dataTransfer.effectAllowed = "move"; });
-      return el;
+      el.addEventListener("dblclick", async () => { if (await openPhotoEditor(this, m)) this.refresh(); });
+      return withMenu(el, () => {
+        const used = this.mediaUsage(m.id);
+        return [
+          ["Zuschneiden / bearbeiten", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }],
+          ["Umbenennen", () => this.editMediaMeta(m)],
+          ["Original herunterladen", () => { const a = h("a", { href: `${ORIGINAL_URL}/${m.original}`, download: m.filename || m.original }); this.root.appendChild(a); a.click(); a.remove(); }],
+          "-",
+          ...MEDIA_KINDS.filter(([k]) => k !== kindOf(m)).map(([k, lbl]) => [`Verschieben nach „${lbl}“`, async () => { await this.save("media", { id: m.id, kind: k }); this.toast(`„${m.name}“ verschoben`); this.render(); }]),
+          used ? "-" : null,
+          used ? [`Verwendet in: ${used.length > 60 ? used.slice(0, 57) + "…" : used}`, () => {}, "", true] : null,
+          "-",
+          ["Löschen", () => this.remove("media", m.id, m.name + (used ? " (wird verwendet!)" : "")), "danger"],
+        ];
+      });
     };
 
     const fill = () => {
@@ -810,10 +841,25 @@ class SignagePanel extends HTMLElement {
     for (const l of sorted) if (!formats.some(([k]) => k === fmtKey(l))) formats.push([fmtKey(l), this.formatLabel(l.width, l.height)]);
     const sample = this.data.items.find((i) => i.image_id) || this.data.items[0];
     const content = h("div");
+    const dup = async (lay) => { const c = clone(lay); delete c.id; c.name += " (Kopie)"; await this.save("layouts", c); this.render(); };
+    const layMenu = (lay) => [
+      ["Bearbeiten", () => this.openLayout(lay)],
+      ["Duplizieren", () => dup(lay)],
+      ["Exportieren …", () => this.exportLayouts([lay])],
+      "-",
+      [lay.enabled === false ? "Aktivieren (Zufallsauswahl)" : "Deaktivieren", async () => { await this.save("layouts", { id: lay.id, enabled: lay.enabled === false }); this.render(); }],
+      ["Zweck: Produkt", async () => { await this.save("layouts", { id: lay.id, purpose: "item" }); this.render(); }, "", (lay.purpose || "item") === "item"],
+      ["Zweck: Aktion", async () => { await this.save("layouts", { id: lay.id, purpose: "highlight" }); this.render(); }, "", lay.purpose === "highlight"],
+      ["Zweck: Statisch", async () => { await this.save("layouts", { id: lay.id, purpose: "static" }); this.render(); }, "", lay.purpose === "static"],
+      "-",
+      ["Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"],
+    ];
     const actions = (lay) => h("span", { style: { whiteSpace: "nowrap" } },
       iconBtn(I.edit, "Bearbeiten", () => this.openLayout(lay)),
-      iconBtn(I.copy, "Duplizieren", async () => { const c = clone(lay); delete c.id; c.name += " (Kopie)"; await this.save("layouts", c); this.render(); }),
+      iconBtn(I.copy, "Duplizieren", () => dup(lay)),
+      iconBtn(I.download, "Exportieren (mit Bildern und Schriften)", () => this.exportLayouts([lay])),
       iconBtn(I.del, "Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"));
+    let shown = [];
     const preview = (lay, width, style) => {
       const cv = h("canvas", { style: { borderRadius: "6px", background: "#000", aspectRatio: `${lay.width}/${lay.height}`, objectFit: "contain", ...style } });
       this.lazyDraw(cv, () => this.thumb(cv, lay, sample ? this.itemFields(sample, true) : {}, width));
@@ -821,25 +867,25 @@ class SignagePanel extends HTMLElement {
     };
     const fill = () => {
       content.innerHTML = "";
-      const list = sorted.filter((l) => (!f.format || fmtKey(l) === f.format)
+      const list = shown = sorted.filter((l) => (!f.format || fmtKey(l) === f.format)
         && (!f.purpose || (l.purpose || "item") === f.purpose)
         && (!f.active || (f.active === "yes" ? l.enabled !== false : l.enabled === false)));
       if (!list.length) { content.appendChild(h("p", { class: "muted" }, "Keine Layouts für diesen Filter.")); return; }
       if (this.layoutView === "grid") {
         const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" } });
         for (const lay of list) {
-          grid.appendChild(h("div", { class: "card", style: { margin: 0, cursor: "pointer" }, ondblclick: () => this.openLayout(lay) },
+          grid.appendChild(withMenu(h("div", { class: "card", style: { margin: 0, cursor: "pointer" }, ondblclick: () => this.openLayout(lay) },
             preview(lay, 300, { width: "100%", maxHeight: "300px" }),
             h("div", { class: "row", style: { marginTop: "8px" } },
               h("div", { class: "grow" }, h("b", null, lay.name), h("br"),
                 h("span", { class: "muted", style: { fontSize: "12px" } }, `${this.formatLabel(lay.width, lay.height)} · ${PURPOSE[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`)),
-              actions(lay))));
+              actions(lay))), () => layMenu(lay)));
         }
         content.appendChild(grid);
       } else {
         content.appendChild(h("table", null,
           h("tr", null, ["", "Name", "Format", "Zweck", "Aktiv", "Gewichtung", ""].map((t) => h("th", null, t))),
-          list.map((lay) => h("tr", { class: lay.enabled === false ? "inactive" : "", ondblclick: () => this.openLayout(lay) },
+          list.map((lay) => withMenu(h("tr", { class: lay.enabled === false ? "inactive" : "", ondblclick: () => this.openLayout(lay) },
             h("td", null, preview(lay, 120, { height: "48px", width: "auto", display: "block" })),
             h("td", null, h("b", null, lay.name)),
             h("td", { style: { whiteSpace: "nowrap" } }, this.formatLabel(lay.width, lay.height)),
@@ -847,7 +893,7 @@ class SignagePanel extends HTMLElement {
             h("td", null, h("input", { type: "checkbox", checked: lay.enabled !== false, title: "Aktiv (wird in der Zufallsauswahl verwendet)",
               onchange: async (e) => { await this.save("layouts", { id: lay.id, enabled: e.target.checked }); } })),
             h("td", null, lay.weight || 1),
-            h("td", null, actions(lay))))));
+            h("td", null, actions(lay))), () => layMenu(lay)))));
       }
     };
     fill();
@@ -857,15 +903,98 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "row", style: { marginBottom: "12px" } },
         h("h2", { class: "grow", style: { margin: 0 } }, "Layouts"),
         btn("+ Querformat", () => this.openLayout({ name: "Neues Layout", width: 3840, height: 2160, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
-        btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }))),
+        btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] })),
+        h("select", {
+          class: "btn", title: "Import / Export",
+          onchange: (e) => { const v = e.target.value; e.target.value = ""; if (v === "exp") this.exportLayouts(shown); else if (v === "expall") this.exportLayouts(sorted); else if (v === "imp") this.importLayouts(); },
+        }, h("option", { value: "" }, "Import/Export ▾"),
+          h("option", { value: "exp" }, "Angezeigte Layouts exportieren"),
+          h("option", { value: "expall" }, "Alle Layouts exportieren"),
+          h("option", { value: "imp" }, "Layouts importieren …"))),
       h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
         sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
         sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["static", "Statisch (Plakat / Folie)"]], { onChange: fill }),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive (Zufallsauswahl)"], ["no", "Nur inaktive"]], { onChange: fill }),
         h("span", { class: "grow" }),
-        h("span", { class: "muted", style: { fontSize: "12px" } }, "Aktive Produkt-Layouts wechseln sich zufällig ab."),
+        h("span", { class: "muted", style: { fontSize: "12px" } }, "Aktive Produkt-Layouts wechseln sich zufällig ab. Rechtsklick = Menü."),
         viewBtns),
       content);
+  }
+
+  // ------------------------------------------------------------------ layout export / import
+  // File format: JSON with the layouts plus every image and font they use (base64), so a layout
+  // can be moved to another Home Assistant without re-assigning anything.
+  async exportLayouts(layouts) {
+    if (!layouts.length) { this.toast("Keine Layouts", true); return; }
+    const toB64 = async (url) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(url + ": " + r.status);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return btoa(bin);
+    };
+    const mediaIds = new Set(), families = new Set();
+    for (const l of layouts) {
+      if (l.background_media_id) mediaIds.add(l.background_media_id);
+      for (const x of l.layers || []) {
+        if (x.media_id) mediaIds.add(x.media_id);
+        if (x.type === "text" && x.font_family) families.add(x.font_family);
+      }
+    }
+    const out = { type: "restaurant-signage-layouts", version: 1, exported: new Date().toISOString(), layouts: clone(layouts), media: [], fonts: [] };
+    try {
+      for (const id of mediaIds) {
+        const m = this.mediaById(id);
+        if (!m) continue;
+        out.media.push({ id, name: m.name, kind: m.kind || "image", filename: m.filename || m.original, data: await toB64(`${ORIGINAL_URL}/${m.original}`) });
+      }
+      for (const f of this.data.fonts.filter((x) => families.has(x.family))) {
+        out.fonts.push({ family: f.family, weight: f.weight, style: f.style, filename: f.filename || f.file, data: await toB64(`${MEDIA_URL}/fonts/${f.file}`) });
+      }
+    } catch (e) { this.toast("Export fehlgeschlagen: " + e.message, true); return; }
+    for (const l of out.layouts) delete l.id;
+    const name = layouts.length === 1 ? (layouts[0].name || "layout").replace(/[^\wäöüÄÖÜß -]+/g, "_") : `layouts-${layouts.length}`;
+    this.download(new Blob([JSON.stringify(out)], { type: "application/json" }), `${name}.signage-layout.json`);
+  }
+
+  importLayouts() {
+    const input = h("input", { type: "file", accept: ".json,application/json", multiple: true, style: { display: "none" } });
+    input.onchange = async () => {
+      let n = 0;
+      for (const file of input.files) {
+        try {
+          const pack = JSON.parse(await file.text());
+          if (pack.type !== "restaurant-signage-layouts" || !Array.isArray(pack.layouts)) throw new Error("keine Layout-Exportdatei");
+          const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          // fonts: only add families that are missing here
+          for (const f of pack.fonts || []) {
+            if (this.data.fonts.some((x) => x.family === f.family && String(x.weight) === String(f.weight) && x.style === f.style)) continue;
+            await this.upload([new File([fromB64(f.data)], f.filename || f.family + ".ttf")], "font", { family: f.family, weight: f.weight, style: f.style });
+          }
+          // images: upload and remember new ids
+          const idMap = {};
+          for (const m of pack.media || []) {
+            const [res] = await this.upload([new File([fromB64(m.data)], m.filename || m.name + ".png")], m.kind || "image", { name: m.name });
+            if (res) idMap[m.id] = res.id;
+          }
+          for (const l of pack.layouts) {
+            const lay = clone(l);
+            delete lay.id;
+            if (lay.background_media_id) lay.background_media_id = idMap[lay.background_media_id] || "";
+            for (const x of lay.layers || []) if (x.media_id) x.media_id = idMap[x.media_id] || "";
+            if (this.data.layouts.some((x) => x.name === lay.name)) lay.name += " (Import)";
+            await this.api("POST", "/c/layouts", lay);
+            n++;
+          }
+        } catch (e) { this.toast(`${file.name}: ${e.message}`, true); }
+      }
+      input.remove();
+      await this.refresh();
+      if (n) this.toast(`${n} Layout(s) importiert`);
+    };
+    this.root.appendChild(input);
+    input.click();
   }
 
   async thumb(canvas, layout, data, width) {
@@ -895,9 +1024,16 @@ class SignagePanel extends HTMLElement {
           const p = await this.save("presentations", { name: "Neue Präsentation", shuffle: false, default_duration: this.data.settings.default_duration, default_transition: "", slides: [] });
           this.presId = p.id; this.render();
         }, "primary small")),
-      this.data.presentations.map((p) => h("div", { class: "layer", style: { padding: "8px", borderRadius: "6px", cursor: "pointer", background: p.id === this.presId ? "rgba(3,169,244,.15)" : "" }, onclick: () => { this.presId = p.id; this.render(); } },
+      this.data.presentations.map((p) => withMenu(h("div", { class: "layer", style: { padding: "8px", borderRadius: "6px", cursor: "pointer", background: p.id === this.presId ? "rgba(3,169,244,.15)" : "" }, onclick: () => { this.presId = p.id; this.render(); } },
         h("b", null, p.name), " ", h("span", { class: "muted" }, `· ${(p.slides || []).length} Einträge`),
-        p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null)));
+        p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null), () => [
+        ["Öffnen", () => { this.presId = p.id; this.render(); }],
+        ["Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; const r = await this.save("presentations", c); this.presId = r.id; this.render(); }],
+        ["Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }, "", p.id === this.data.settings.default_presentation_id],
+        ["Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)],
+        "-",
+        ["Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { if (this.presId === p.id) this.presId = null; this.render(); } }, "danger"],
+      ])));
     const pres = this.data.presentations.find((p) => p.id === this.presId) || this.data.presentations[0];
     if (pres) this.presId = pres.id;
     return h("div", { style: { display: "grid", gridTemplateColumns: "minmax(220px,280px) 1fr", gap: "16px", alignItems: "start" } },
@@ -944,6 +1080,19 @@ class SignagePanel extends HTMLElement {
           iconBtn(I.up, "Nach oben", () => { if (idx > 0) { [p.slides[idx - 1], p.slides[idx]] = [p.slides[idx], p.slides[idx - 1]]; dirty(); renderSlides(); } }),
           iconBtn(I.down, "Nach unten", () => { if (idx < p.slides.length - 1) { [p.slides[idx + 1], p.slides[idx]] = [p.slides[idx], p.slides[idx + 1]]; dirty(); renderSlides(); } }),
           iconBtn(I.del, "Entfernen", () => { p.slides.splice(idx, 1); dirty(); renderSlides(); }, "danger"));
+        const moveTo = (to) => { const [m] = p.slides.splice(idx, 1); p.slides.splice(to, 0, m); dirty(); renderSlides(); };
+        withMenu(row, () => [
+          ["Nach oben", () => moveTo(idx - 1), "", idx === 0],
+          ["Nach unten", () => moveTo(idx + 1), "", idx === p.slides.length - 1],
+          ["An den Anfang", () => moveTo(0), "", idx === 0],
+          ["Ans Ende", () => moveTo(p.slides.length - 1), "", idx === p.slides.length - 1],
+          "-",
+          ["Duplizieren", () => { p.slides.splice(idx + 1, 0, { ...clone(s), id: Math.random().toString(36).slice(2, 10) }); dirty(); renderSlides(); }],
+          [s.enabled === false ? "Aktivieren" : "Deaktivieren", () => { s.enabled = s.enabled === false; dirty(); renderSlides(); }],
+          s.kind === "item" ? ["Produkt bearbeiten", () => { const it = this.data.items.find((x) => x.id === s.item_id); if (it) this.editItem(it); }] : null,
+          "-",
+          ["Entfernen", () => { p.slides.splice(idx, 1); dirty(); renderSlides(); }, "danger"],
+        ]);
         row.addEventListener("dragstart", (e) => { dragIdx = idx; e.dataTransfer.effectAllowed = "move"; });
         row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("dragover"); });
         row.addEventListener("dragleave", () => row.classList.remove("dragover"));
@@ -1125,8 +1274,14 @@ class SignagePanel extends HTMLElement {
       const evs = this.data.events.filter((e) => e.enabled !== false && occursOn(e, d));
       cal.appendChild(h("div", { class: "d" + (d.getMonth() !== month ? " other" : "") + (iso === todayIso ? " today" : ""), ondblclick: () => this.editEvent({ date_from: iso, date_to: iso, mode: "poster", enabled: true, every_n: 4 }) },
         h("div", null, d.getDate()),
-        evs.map((e) => h("span", { class: "ev " + e.mode, title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}`, onclick: () => this.editEvent(clone(e)) },
-          (e.time_from ? e.time_from + " " : "") + e.title))));
+        evs.map((e) => withMenu(h("span", { class: "ev " + e.mode, title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}`, onclick: () => this.editEvent(clone(e)) },
+          (e.time_from ? e.time_from + " " : "") + e.title), () => [
+          ["Bearbeiten", () => this.editEvent(clone(e))],
+          ["Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })],
+          ["Deaktivieren", async () => { await this.save("events", { id: e.id, enabled: false }); this.render(); }],
+          "-",
+          ["Löschen", () => this.remove("events", e.id, e.title), "danger"],
+        ]))));
     }
     const pastCount = this.data.events.filter((e) => e.date_to && e.date_to < todayIso).length;
     const rows = [...this.data.events]
@@ -1150,7 +1305,7 @@ class SignagePanel extends HTMLElement {
           check({ v: !!this.showPastEvents }, "v", `Vergangene Events anzeigen (${pastCount})`, { onChange: (v) => { this.showPastEvents = v; this.render(); } })),
         rows.length ? null : h("p", { class: "muted" }, "Keine anstehenden Events."),
         h("table", null, h("tr", null, ["", "Titel", "Art", "Zeitraum", "Zeit", "Gruppen", ""].map((t) => h("th", null, t))),
-          rows.map((e) => h("tr", { class: e.enabled === false ? "inactive" : "" },
+          rows.map((e) => withMenu(h("tr", { class: e.enabled === false ? "inactive" : "", ondblclick: () => this.editEvent(clone(e)) },
             h("td", null, h("span", { class: "dot " + (active.has(e.id) ? "on" : ""), title: active.has(e.id) ? "gerade aktiv" : "" })),
             h("td", null, h("b", null, e.title), e.power_on ? h("span", { class: "pill" }, "TVs ein") : null),
             h("td", null, (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
@@ -1159,7 +1314,14 @@ class SignagePanel extends HTMLElement {
             h("td", null, (e.groups || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : "alle"),
             h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editEvent(clone(e))),
               iconBtn(I.copy, "Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })),
-              iconBtn(I.del, "Löschen", () => this.remove("events", e.id, e.title), "danger")))))));
+              iconBtn(I.del, "Löschen", () => this.remove("events", e.id, e.title), "danger"))), () => [
+            ["Bearbeiten", () => this.editEvent(clone(e))],
+            ["Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })],
+            [e.enabled === false ? "Aktivieren" : "Deaktivieren", async () => { await this.save("events", { id: e.id, enabled: e.enabled === false }); this.render(); }],
+            e.date_from ? ["Im Kalender zeigen", () => { const [y, mo] = e.date_from.split("-").map(Number); this.calMonth = new Date(y, mo - 1, 1); this.render(); }] : null,
+            "-",
+            ["Löschen", () => this.remove("events", e.id, e.title), "danger"],
+          ])))));
   }
 
   editEvent(e) {
