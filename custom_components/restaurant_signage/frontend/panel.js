@@ -1187,12 +1187,7 @@ class SignagePanel extends HTMLElement {
       sec("Bilder"),
       h("div", { class: "grid2" },
         field("Max. lange Kante (px)", num(s, "image_max_long_edge")),
-        field("WebP-Qualität (1–100)", num(s, "image_quality", { min: 1, max: 100 }))),
-      sec("Laufschrift"),
-      h("div", { class: "row" },
-        field("Hintergrund", color(s.ticker_style, "background", { onChange: mark })),
-        field("Textfarbe", color(s.ticker_style, "color", { onChange: mark })),
-        field("Schriftgröße (px)", num(s.ticker_style, "size"))));
+        field("WebP-Qualität (1–100)", num(s, "image_quality", { min: 1, max: 100 }))));
 
     // ---------------------------------------------------------- Präsentationen
     const pres = h("div", { class: "grid2" },
@@ -1216,8 +1211,14 @@ class SignagePanel extends HTMLElement {
     };
     renderPalette();
     const colors = h("div", null,
-      h("p", { class: "muted" }, "Favoriten für Firmen- und Akzentfarben. Sie stehen in jedem Farbwähler über den ★-Button bzw. im Farbmenü des Layout-Editors zur Auswahl."),
-      palBox);
+      sec("Favoriten"),
+      h("p", { class: "muted" }, "Firmen- und Akzentfarben. Sie stehen in jedem Farbwähler über den ★-Button bzw. im Farbmenü des Layout-Editors zur Auswahl."),
+      palBox,
+      sec("Laufschrift"),
+      h("div", { class: "row" },
+        field("Hintergrund", color(s.ticker_style, "background", { onChange: mark })),
+        field("Textfarbe", color(s.ticker_style, "color", { onChange: mark })),
+        field("Schriftgröße (px)", num(s.ticker_style, "size"))));
 
     // ---------------------------------------------------------- Kameras
     const camBox = h("div");
