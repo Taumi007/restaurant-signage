@@ -1,7 +1,7 @@
 // Layer based layout editor.
 import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
-import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, runEffects } from "./effects.js";
+import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
 const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt" };
 const SIZE_PRESETS = [
@@ -205,7 +205,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
   // animated preview of effect layers (restarted only when they or the zoom change)
   function updateEffects() {
-    const layers = lay.layers.filter((l) => l.type === "effect" && l.visible !== false);
+    const layers = resolveEffectLayers(lay.layers).filter((l) => l.type === "effect" && l.visible !== false);
     const dpr = window.devicePixelRatio || 1;
     const key = JSON.stringify([layers, canvas.width, canvas.height]);
     if (key === fxKey) return;
@@ -537,39 +537,61 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     const kind = l.effect || "snow";
     const pre = EFFECT_PRESETS[kind] || EFFECT_PRESETS.snow;
     const range = (key, min, max, step, unit = "") => slider(l, key, { min, max, step, factor: 1, def: pre[key], suffix: unit, onChange: onCh });
-    // slider ranges per effect: [density, size, speed]
-    const R = {
-      snow: [[5, 300, 5], [2, 60, 1], [10, 400, 5]],
-      sparkle: [[5, 200, 5], [4, 80, 1], [10, 300, 5]],
-      confetti: [[5, 300, 5], [4, 60, 1], [20, 500, 10]],
-      balloons: [[1, 60, 1], [40, 400, 10], [20, 400, 10]],
-      bubbles: [[2, 100, 1], [10, 200, 5], [10, 300, 5]],
-      fireworks: [[1, 60, 1], [100, 800, 10], [40, 300, 10]],
-    }[kind];
-    const rate = EFFECT_RATE.has(kind);
-    const multi = ["confetti", "balloons", "fireworks"].includes(kind);
+    // per effect: [label, min, max, step] for density, size, speed
+    const C = {
+      snow: [["Menge (pro Full-HD-Fläche)", 5, 300, 5], ["Größe (px)", 2, 60, 1], ["Geschwindigkeit", 10, 400, 5]],
+      sparkle: [["Menge (pro Full-HD-Fläche)", 5, 200, 5], ["Größe (px)", 4, 80, 1], ["Tempo", 10, 300, 5]],
+      confetti: [["Menge (pro Full-HD-Fläche)", 5, 300, 5], ["Größe (px)", 4, 60, 1], ["Geschwindigkeit", 20, 500, 10]],
+      balloons: [["Häufigkeit (pro Minute)", 1, 60, 1], ["Größe (px)", 40, 400, 10], ["Geschwindigkeit", 20, 400, 10]],
+      bubbles: [["Menge (pro Full-HD-Fläche)", 2, 100, 1], ["Größe (px)", 10, 200, 5], ["Geschwindigkeit", 10, 300, 5]],
+      fireworks: [["Häufigkeit (pro Minute)", 1, 60, 1], ["Größe der Explosion (px)", 100, 800, 10], ["Geschwindigkeit", 40, 300, 10]],
+      leaves: [["Menge (pro Full-HD-Fläche)", 2, 150, 1], ["Größe (px)", 10, 120, 2], ["Geschwindigkeit", 20, 300, 5]],
+      petals: [["Menge (pro Full-HD-Fläche)", 2, 150, 1], ["Größe (px)", 8, 80, 2], ["Geschwindigkeit", 20, 300, 5]],
+      hearts: [["Menge (pro Full-HD-Fläche)", 2, 120, 1], ["Größe (px)", 8, 120, 2], ["Geschwindigkeit", 10, 300, 5]],
+      lights: [["Lämpchen (pro Full-HD-Breite)", 6, 80, 1], ["Größe (px)", 8, 80, 1], ["Tempo des Glimmens", 10, 300, 5]],
+      steam: [["Dampfschwaden", 3, 40, 1], ["Größe (px)", 20, 300, 5], ["Geschwindigkeit", 10, 200, 5]],
+      shine: [["Alle n Sekunden", 1, 60, 1], ["Breite des Streifens (px)", 20, 600, 10], ["Geschwindigkeit", 20, 400, 10]],
+      bunny: [["Häufigkeit (pro Minute)", 0.5, 20, 0.5], ["Größe (Höhe in px)", 120, 1200, 10], ["Tempo", 40, 250, 5]],
+      eggs: [["Häufigkeit (pro Minute)", 0.5, 30, 0.5], ["Größe (Höhe in px)", 40, 500, 5], ["Geschwindigkeit", 30, 400, 10]],
+      chick: [["Häufigkeit (pro Minute)", 0.5, 20, 0.5], ["Größe (px)", 80, 800, 10], ["Tempo", 40, 250, 5]],
+    }[kind] || [["Menge", 1, 300, 1], ["Größe (px)", 2, 400, 1], ["Geschwindigkeit", 10, 400, 5]];
+    const multi = ["confetti", "balloons", "fireworks", "leaves", "lights", "eggs"].includes(kind);
     if (multi && l.multicolor === undefined) l.multicolor = pre.multicolor;
-    const hasWind = ["snow", "confetti", "balloons", "bubbles"].includes(kind);
+    const hasWind = ["snow", "confetti", "balloons", "bubbles", "leaves", "petals", "hearts"].includes(kind);
+    const targets = lay.layers.filter((x) => x.type !== "effect");
+    const hints = {
+      shine: "Tipp: unter „Auf Element“ z. B. das Preis-Badge wählen – der Glanz übernimmt dessen Position, Größe und Form.",
+      steam: "Tipp: auf das Produktfoto legen oder die Fläche klein über Teller/Tasse ziehen.",
+      lights: "Die Lichterkette hängt am oberen Rand der Fläche.",
+      bunny: "Der Hase schaut am unteren Rand der Fläche herein, hüpft hinauf und hoppelt seitlich hinaus.",
+      eggs: "Die Eier rollen am unteren Rand der Fläche entlang.",
+      chick: "Das Küken taucht am unteren, linken oder rechten Rand der Fläche auf.",
+    };
     return [
       field("Art", sel(l, "effect", EFFECTS, { onChange: (v) => {
         // switching type: take over the starting values of that effect
         Object.assign(l, EFFECT_PRESETS[v] || {});
-        l.name = (EFFECTS.find(([k]) => k === v) || [0, l.name])[1];
+        l.name = (EFFECTS.find(([k]) => k === v) || [0, l.name])[1].replace(/^Ostern: /, "");
+        if (!EFFECT_TARGETABLE.has(v)) delete l.target;
         onCh(); renderLayers(); renderProps();
       } })),
-      field(rate ? "Häufigkeit (pro Minute)" : "Menge (pro Full-HD-Fläche)", range("density", ...R[0])),
-      field(kind === "fireworks" ? "Größe der Explosion (px)" : "Größe (px)", range("size", ...R[1], "px")),
-      field("Geschwindigkeit", range("speed", ...R[2])),
+      EFFECT_TARGETABLE.has(kind) ? field("Auf Element", sel(l, "target", [["", "– eigene Fläche (Tab Position) –"],
+        ...targets.map((x) => [x.id, `${TYPE_LABEL[x.type]} · ${x.name || ""}`])], { onChange: onCh })) : null,
+      field(C[0][0], range("density", C[0][1], C[0][2], C[0][3])),
+      field(C[1][0], range("size", C[1][1], C[1][2], C[1][3], "px")),
+      field(C[2][0], range("speed", C[2][1], C[2][2], C[2][3])),
       hasWind ? field("Wind (− links · + rechts)", range("wind", -150, 150, 5)) : null,
       multi ? h("div", { class: "multicheck", style: { margin: "4px 0 8px" } },
-        check(l, "multicolor", "Bunt (zufällige Partyfarben)", { onChange: () => { onCh(); renderProps(); } })) : null,
-      (!multi || !l.multicolor) ? field("Farbe", color(l, "color", { onChange: onCh })) : null,
+        check(l, "multicolor", kind === "leaves" ? "Herbstfarben (gemischt)" : "Bunt (gemischte Farben)", { onChange: () => { onCh(); renderProps(); } })) : null,
+      (!multi || !l.multicolor) ? field(["bunny", "chick"].includes(kind) ? "Farbe (Fell / Gefieder)" : "Farbe", color(l, "color", { onChange: onCh })) : null,
+      hints[kind] ? h("p", { class: "muted", style: { fontSize: "12px" } }, hints[kind]) : null,
       h("p", { class: "muted", style: { fontSize: "12px" } },
         "Der Effekt läuft auf den Fernsehern und hier in der Vorschau animiert; in Vorschaubildern und beim Export erscheint ein Standbild. ",
-        "Effekte liegen immer über allen anderen Ebenen und lassen sich kombinieren (z. B. Konfetti + Luftballons als zwei Effekt-Ebenen). ",
-        "Für „dezent“ die Deckkraft oben auf 40–70 % stellen; die Fläche lässt sich über Position/Größe begrenzen."),
+        "Effekte liegen immer über allen anderen Ebenen und lassen sich kombinieren (mehrere Effekt-Ebenen). ",
+        "Für „dezent“ die Deckkraft oben auf 40–70 % stellen."),
     ].filter(Boolean);
   }
+
 
 
   function textTab(l) {

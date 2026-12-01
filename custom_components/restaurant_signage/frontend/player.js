@@ -1,6 +1,6 @@
 // Signage player – runs on the UniFi Display Cast (or any browser).
 import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown } from "./render.js";
-import { runEffects } from "./effects.js";
+import { runEffects, resolveEffectLayers } from "./effects.js";
 
 const API = window.SIGNAGE_API;
 const params = new URLSearchParams(location.search);
@@ -216,7 +216,7 @@ function stopEffects() {
 
 // animated effect layers of the slide shown now (overlay canvas above the slide)
 function startEffects(geo, slide, ms) {
-  const layers = geo && geo.layout ? (geo.layout.layers || []).filter((l) => l.type === "effect" && layerShown(l, slide.data)) : [];
+  const layers = geo && geo.layout ? resolveEffectLayers(geo.layout.layers).filter((l) => l.type === "effect" && layerShown(l, slide.data)) : [];
   // same effect on consecutive slides keeps running (no flicker between slides)
   const key = JSON.stringify([layers, geo && [geo.s, geo.ox, geo.oy]]);
   if (fxRun && key === fxKey) return;

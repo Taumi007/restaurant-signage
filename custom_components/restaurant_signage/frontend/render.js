@@ -1,5 +1,5 @@
 // Shared canvas renderer for layouts (editor, player, PNG export).
-import { drawEffectStatic } from "./effects.js";
+import { drawEffectStatic, resolveEffectLayers } from "./effects.js";
 
 const imageCache = new Map();
 const loadedFonts = new Set();
@@ -249,7 +249,7 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
     const bg = await loadImage(media[layout.background_media_id]);
     drawImageFit(ctx, bg, 0, 0, W, H, "cover");
   }
-  const ordered = [...(layout.layers || [])].sort((a, b) => (a.type === "effect") - (b.type === "effect"));
+  const ordered = resolveEffectLayers(layout.layers).sort((a, b) => (a.type === "effect") - (b.type === "effect"));
   for (const l of ordered) {
     if (!opts.showHidden && !layerVisible(l, data)) continue;
     ctx.save();
