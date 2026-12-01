@@ -1,7 +1,7 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
-  contextMenu, withMenu, tagInput, setDirty, ACT,
+  contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
@@ -16,7 +16,7 @@ const MODES = [["theme", "Tags aktivieren (Layouts & Overlays)"], ["poster", "Pl
 const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
 const TABS = [
-  ["overview", "Übersicht"], ["items", "Speisen & Getränke"], ["media", "Medien"], ["layouts", "Layouts"],
+  ["overview", "Übersicht"], ["items", "Speisekarte"], ["media", "Medien"], ["layouts", "Layouts"],
   ["presentations", "Präsentationen"], ["calendar", "Kalender"], ["hours", "Öffnungszeiten"],
   ["displays", "Fernseher"], ["settings", "Einstellungen"],
 ];
@@ -30,7 +30,7 @@ class SignagePanel extends HTMLElement {
     this.status = null;
     this.editor = null;
     this.calMonth = new Date();
-    this.itemFilter = { q: "", type: "", category: "" };
+    this.itemFilter = { q: "", type: "", category: "", active: "" };
     this.mediaFilter = "";
     this.presId = null;
   }
@@ -418,6 +418,7 @@ class SignagePanel extends HTMLElement {
       const q = f.q.toLowerCase();
       const items = this.data.items
         .filter((i) => (!f.type || i.type === f.type) && (!f.category || i.category === f.category))
+        .filter((i) => !f.active || (f.active === "yes" ? i.active !== false : i.active === false))
         .filter((i) => !q || `${i.name} ${i.description}`.toLowerCase().includes(q))
         .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name));
       listBox.appendChild(h("table", null,
@@ -450,27 +451,25 @@ class SignagePanel extends HTMLElement {
       if (!items.length) listBox.appendChild(h("p", { class: "muted" }, "Keine Einträge."));
     };
     const cats = [["", "Alle Kategorien"], ...this.data.categories.map((c) => [c.id, c.name])];
-    const ioSel = h("select", {
-      class: "btn", title: "Import / Export",
-      onchange: (e) => { const v = e.target.value; e.target.value = ""; if (v === "csv_out") this.exportCsv(); else if (v === "csv_in") this.importCsv(); },
-    }, h("option", { value: "" }, "Import/Export ▾"),
-      h("optgroup", { label: "CSV (Excel, Trennzeichen ;)" },
-        h("option", { value: "csv_out" }, "Exportieren als CSV"), h("option", { value: "csv_in" }, "Importieren aus CSV")));
+    const ioMenu = this.dotsMenu(() => [
+      ["Exportieren als CSV (Excel, Trennzeichen ;)", () => this.exportCsv()],
+      ["Importieren aus CSV …", () => this.importCsv()],
+    ], "Import / Export");
     const tab = this.itemsTab === "cats" ? "cats" : "items";
     const tabBar = h("div", { class: "subtabs" },
       [["items", "Speisen & Getränke"], ["cats", "Kategorien"]].map(([k, l]) =>
         h("button", { class: tab === k ? "on" : "", onclick: () => { this.itemsTab = k; this.render(); } }, l)));
-    if (tab === "cats") return this.categoriesCard(tabBar);
+    const head = h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Speisekarte"), ioMenu);
+    if (tab === "cats") return this.categoriesCard(head, tabBar);
     const wrap = h("div", { class: "card" },
-      h("div", { class: "row" },
-        h("h2", { class: "grow", style: { margin: 0 } }, "Speisen & Getränke"),
-        ioSel,
-        btn("+ Neu", () => this.editItem({ type: "food", active: true, category: f.category || "" }), "primary")),
+      head,
       tabBar,
       h("div", { class: "row", style: { margin: "0 0 12px" } },
         h("span", { class: "grow" }, text(f, "q", { placeholder: "Suchen…", onChange: renderList })),
         sel(f, "type", [["", "Alle Typen"], ["food", "Speisen"], ["drink", "Getränke"]], { onChange: renderList }),
-        sel(f, "category", cats, { onChange: renderList })),
+        sel(f, "category", cats, { onChange: renderList }),
+        sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive"], ["no", "Nur inaktive (ausverkauft)"]], { onChange: renderList }),
+        btn("+ Produkt", () => this.editItem({ type: "food", active: true, category: f.category || "" }), "primary")),
       listBox);
     renderList();
     return wrap;
@@ -478,24 +477,55 @@ class SignagePanel extends HTMLElement {
 
   catSort(id) { const c = this.data.categories.find((x) => x.id === id); return c ? (c.sort || 0) : 9999; }
 
-  categoriesCard(tabBar) {
+  categoriesCard(head, tabBar) {
     const cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+    let dragIdx = null;
+    // after every move: renumber 10, 20, 30 … in the new order (keeps the data model / older versions working)
+    const reorder = async (from, to) => {
+      if (from === to) return;
+      const [m] = cats.splice(from, 1);
+      cats.splice(to, 0, m);
+      const changed = cats.map((c, i) => ({ c, sort: (i + 1) * 10 })).filter(({ c, sort }) => c.sort !== sort).map(({ c, sort }) => ({ id: c.id, sort }));
+      if (changed.length) {
+        try { await this.api("POST", "/c/categories", changed); } catch (e) { this.toast(e.message, true); }
+        await this.refresh();
+      }
+    };
+    const rows = cats.map((c, idx) => {
+      const tr = withMenu(h("tr", { class: "dragrow", draggable: true, ondblclick: () => this.editCategory(clone(c)) },
+        h("td", { class: "handle", title: "Ziehen zum Sortieren", style: { width: "1%" } }, iconSvg(I.drag)),
+        h("td", null, h("b", null, c.name)),
+        h("td", null, c.type === "drink" ? "Getränke" : "Speisen"),
+        h("td", null, this.data.items.filter((i) => i.category === c.id).length),
+        h("td", null, iconBtn(I.up, "Nach oben", () => reorder(idx, idx - 1 < 0 ? 0 : idx - 1)),
+          iconBtn(I.down, "Nach unten", () => reorder(idx, Math.min(cats.length - 1, idx + 1))),
+          iconBtn(I.edit, "Bearbeiten", () => this.editCategory(clone(c))),
+          iconBtn(I.del, "Löschen", () => this.remove("categories", c.id, c.name), "danger"))), () => [
+        ["Bearbeiten", () => this.editCategory(clone(c))],
+        ["Produkte dieser Kategorie anzeigen", () => { this.itemsTab = "items"; this.itemFilter.category = c.id; this.render(); }],
+        ["Neues Produkt in dieser Kategorie", () => this.editItem({ type: c.type || "food", active: true, category: c.id })],
+        "-",
+        ["Ganz nach oben", () => reorder(idx, 0), "", idx === 0],
+        ["Ganz nach unten", () => reorder(idx, cats.length - 1), "", idx === cats.length - 1],
+        "-",
+        ["Löschen", () => this.remove("categories", c.id, c.name), "danger"],
+      ]);
+      tr.addEventListener("dragstart", (e) => { dragIdx = idx; e.dataTransfer.effectAllowed = "move"; tr.classList.add("dragging"); });
+      tr.addEventListener("dragend", () => tr.classList.remove("dragging"));
+      tr.addEventListener("dragover", (e) => { e.preventDefault(); tr.classList.add("dragover"); });
+      tr.addEventListener("dragleave", () => tr.classList.remove("dragover"));
+      tr.addEventListener("drop", (e) => { e.preventDefault(); tr.classList.remove("dragover"); if (dragIdx !== null) reorder(dragIdx, idx); dragIdx = null; });
+      return tr;
+    });
     return h("div", { class: "card" },
-      h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Speisen & Getränke"),
+      head,
+      tabBar,
+      h("div", { class: "row", style: { margin: "0 0 8px" } },
+        h("span", { class: "muted grow", style: { fontSize: "13px" } }, "Reihenfolge per Ziehen (⠿) oder mit den Pfeilen ändern – sie gilt für Speisekarte, Sortierung nach Kategorie und CSV."),
         btn("+ Kategorie", () => this.editCategory({ type: "food", sort: (cats.length + 1) * 10 }), "primary")),
-      tabBar || null,
-      h("table", { style: { marginTop: "8px" } },
-        h("tr", null, ["Name", "Typ", "Sortierung", "Produkte", ""].map((t) => h("th", null, t))),
-        cats.map((c) => withMenu(h("tr", { ondblclick: () => this.editCategory(clone(c)) }, h("td", null, c.name), h("td", null, c.type === "drink" ? "Getränke" : "Speisen"),
-          h("td", null, c.sort || 0), h("td", null, this.data.items.filter((i) => i.category === c.id).length),
-          h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editCategory(clone(c))),
-            iconBtn(I.del, "Löschen", () => this.remove("categories", c.id, c.name), "danger"))), () => [
-          ["Bearbeiten", () => this.editCategory(clone(c))],
-          ["Produkte dieser Kategorie anzeigen", () => { this.itemsTab = "items"; this.itemFilter.category = c.id; this.render(); }],
-          ["Neues Produkt in dieser Kategorie", () => this.editItem({ type: c.type || "food", active: true, category: c.id })],
-          "-",
-          ["Löschen", () => this.remove("categories", c.id, c.name), "danger"],
-        ]))));
+      h("table", null,
+        h("tr", null, ["", "Name", "Typ", "Produkte", ""].map((t) => h("th", null, t))),
+        rows));
   }
 
   editCategory(c) {
@@ -1334,7 +1364,7 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "card" },
         h("div", { class: "row", style: { alignItems: "center" } },
           h("h2", { class: "grow", style: { margin: 0 } }, "Ablauf"),
-          h("button", { class: "btn ib", title: "Reihenfolge einmalig zufällig mischen", onclick: shuffle }, iconSvg(SHUFFLE), h("span", null, "Mischen")),
+          icoBtn(SHUFFLE, "Mischen", shuffle, "", "Reihenfolge einmalig zufällig mischen"),
           sortSel),
         h("div", { class: "row", style: { justifyContent: "flex-end", gap: "6px", margin: "10px 0 12px" } },
           btn("+ Produkte", addProducts, "primary small"),
@@ -1675,14 +1705,17 @@ class SignagePanel extends HTMLElement {
       daysBox.innerHTML = "";
       for (let d = 0; d < 7; d++) {
         const list = (s.opening_hours[d] = s.opening_hours[d] || []);
-        daysBox.appendChild(h("div", { class: "row", style: { padding: "6px 0", borderBottom: "1px solid var(--line)" } },
-          h("b", { style: { width: "100px" } }, WEEKDAYS_LONG[d]),
-          list.length ? null : h("span", { class: "muted" }, "Ruhetag"),
-          list.map((iv, idx) => h("span", { class: "row", style: { gap: "4px" } },
-            text(iv, "open", { type: "time" }), "–", text(iv, "close", { type: "time" }),
-            iconBtn(I.del, "Entfernen", () => { list.splice(idx, 1); renderDays(); }, "danger"))),
-          btn("+ Zeitraum", () => { list.push({ open: "11:00", close: "22:00" }); renderDays(); }, "small"),
-          d > 0 ? btn("wie Vortag", () => { s.opening_hours[d] = clone(s.opening_hours[d - 1]); renderDays(); }, "small") : null));
+        const prev = (d + 6) % 7; // Monday copies Sunday
+        daysBox.appendChild(h("div", { class: "dayrow" },
+          h("b", null, WEEKDAYS_LONG[d]),
+          h("div", { class: "ivs" },
+            list.length ? null : h("span", { class: "muted" }, "Ruhetag"),
+            list.map((iv, idx) => h("span", { class: "ivchip" },
+              text(iv, "open", { type: "time" }), h("span", { class: "muted" }, "–"), text(iv, "close", { type: "time" }), h("span", { class: "muted" }, "Uhr"),
+              iconBtn(I.del, "Zeitraum entfernen", () => { list.splice(idx, 1); renderDays(); }, "danger")))),
+          h("div", { class: "dayacts" },
+            btn("+ Zeitraum", () => { list.push({ open: "11:00", close: "22:00" }); renderDays(); }, "small"),
+            btn(d === 0 ? "wie Sonntag" : "wie Vortag", () => { s.opening_hours[d] = clone(s.opening_hours[prev] || []); renderDays(); }, "small"))));
       }
     };
     renderDays();
@@ -1709,8 +1742,8 @@ class SignagePanel extends HTMLElement {
         h("p", { class: "muted" }, "Schließzeiten nach Mitternacht (z. B. 02:00) sind möglich. Gruppen mit Modus „Nach Öffnungszeiten“ schalten die Fernseher automatisch."),
         daysBox,
         h("div", { class: "row", style: { marginTop: "12px" } },
-          field("Vorlauf (Minuten vor Öffnung einschalten)", num(s, "pre_run_min", { min: 0 })),
-          field("Nachlauf (Minuten nach Schließung ausschalten)", num(s, "post_run_min", { min: 0 })))),
+          field("Vorlauf (vor Öffnung einschalten)", h("span", { class: "unitinp" }, num(s, "pre_run_min", { min: 0 }), h("span", { class: "unit" }, "Minuten"))),
+          field("Nachlauf (nach Schließung ausschalten)", h("span", { class: "unitinp" }, num(s, "post_run_min", { min: 0 }), h("span", { class: "unit" }, "Minuten"))))),
       h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Sondertage (Feiertage, Betriebsurlaub)"),
         btn("+ Sondertag", () => { s.special_days.push({ date: isoDate(new Date()), closed: true }); renderSpec(); }), save2),
         specBox));

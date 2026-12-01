@@ -206,13 +206,16 @@ export function btn(label, onClick, cls = "") {
   const m = /\bact-(add|save|del|upload|dup)\b/.exec(cls);
   if (m) kind = m[1];
   if (!kind) return h("button", { class: "btn " + cls, onclick: onClick }, label);
-  const b = h("button", { class: `btn ib ${kind === "save" ? "save " : ""}${cls}`, onclick: onClick },
-    icon(ACT[kind]), h("span", null, text),
-    kind === "save" ? h("span", { class: "warn" }, icon(ACT.warn)) : null);
-  return b;
+  return h("button", { class: `btn ib ${kind === "save" ? "save " : ""}${cls}`, onclick: onClick },
+    h("span", { class: "ib-i" }, icon(ACT[kind])), h("span", null, text));
 }
 
-/** Mark a save button as having unsaved changes (orange + warning triangle + tooltip). */
+/** Button with an arbitrary icon path (same look as the action buttons). */
+export function icoBtn(path, label, onClick, cls = "", title = "") {
+  return h("button", { class: "btn ib " + cls, onclick: onClick, title }, h("span", { class: "ib-i" }, icon(path)), h("span", null, label));
+}
+
+/** Mark a save button as having unsaved changes (orange + tooltip). */
 export function setDirty(button, dirty = true) {
   if (!button) return;
   button.classList.toggle("dirty", !!dirty);
@@ -369,13 +372,14 @@ textarea{resize:vertical}
 .tag button{border:0;background:none;color:inherit;cursor:pointer;font-size:15px;line-height:1;padding:0 4px}
 .msgline{display:flex;gap:8px;align-items:center;margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(3,169,244,.10);cursor:pointer;font-size:14px}
 .msgline:hover{background:rgba(3,169,244,.18)}
-.btn.ib{display:inline-flex;align-items:center;gap:6px}
-.btn.ib .ico{width:18px;height:18px;fill:currentColor;flex-shrink:0}
+.btn.ib{display:inline-flex;align-items:center;gap:0;height:36px;padding:0 14px 0 0;box-sizing:border-box}
+.btn.ib .ib-i{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex-shrink:0}
+.btn.ib .ico{width:18px;height:18px;fill:currentColor}
+.btn.small.ib{height:30px;padding-right:10px}
+.btn.small.ib .ib-i{width:28px;height:28px}
 .btn.small.ib .ico{width:16px;height:16px}
-.btn.save .warn{display:inline-flex;visibility:hidden;margin-left:-2px}
-.btn.save .warn .ico{width:16px;height:16px}
-.btn.save.dirty{background:#f39c12;border-color:#f39c12;color:#fff}
-.btn.save.dirty .warn{visibility:visible}
+.btn.save.dirty{background:#c25e00;border-color:#c25e00;color:#fff}
+.btn.save.dirty:hover{background:#a85200;border-color:#a85200}
 .preslist{padding:8px 10px;border-radius:6px;cursor:pointer;margin-bottom:2px}
 .preslist:hover{background:rgba(127,127,127,.10)}
 .preslist.on{background:rgba(3,169,244,.15)}
@@ -384,14 +388,29 @@ textarea{resize:vertical}
 .titleinp:hover,.titleinp:focus{border-color:var(--line);background:var(--card)}
 .camlist{display:flex;flex-direction:column;gap:6px}
 .camrow{align-items:flex-start;padding:6px;border:1px solid var(--line);border-radius:6px}
+/* action column at the end of a table: as narrow as its buttons, right-aligned (no wasted space) */
+tr > td:last-child:has(> .iconbtn, > .btn, > span > .iconbtn, > .macts){width:1%;white-space:nowrap;text-align:right}
+table:has(tr > td:last-child > .iconbtn, tr > td:last-child > span > .iconbtn, tr > td:last-child > .macts) th:last-child{width:1%}
+tr.dragrow.dragover td{border-top:2px solid var(--acc)}
+tr.dragrow.dragging{opacity:.4}
+tr.dragrow .handle{cursor:grab;color:var(--muted)}
+tr.dragrow .handle .ico{width:20px;height:20px;fill:currentColor}
+.dayrow{display:grid;grid-template-columns:110px 1fr auto;align-items:center;gap:12px;min-height:60px;padding:6px 0;border-bottom:1px solid var(--line)}
+.dayrow .ivs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dayrow .dayacts{display:flex;gap:6px}
+.ivchip{display:inline-flex;align-items:center;gap:6px;height:42px;box-sizing:border-box;padding:0 2px 0 8px;border:1px solid var(--line);border-radius:8px;background:rgba(127,127,127,.10)}
+.ivchip input[type=time]{padding:4px 6px;width:auto}
+.unitinp{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;background:var(--card);overflow:hidden}
+.unitinp input{border:0;width:90px}
+.unitinp .unit{padding:0 10px;color:var(--muted);font-size:13px;border-left:1px solid var(--line);align-self:stretch;display:flex;align-items:center}
 .subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
 .subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
 .subtabs button.on{color:var(--acc);border-color:var(--acc)}
 .card h3.sec{margin:18px 0 8px;font-size:15px;font-weight:500}
 .check{display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
 .multicheck{display:flex;flex-wrap:wrap;gap:4px 14px}
-.btn{font:inherit;font-size:14px;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;white-space:nowrap}
-.btn:hover{border-color:var(--acc)}
+.btn{font:inherit;font-size:14px;padding:8px 14px;border-radius:6px;border:1px solid var(--acc);background:var(--card);color:var(--fg);cursor:pointer;white-space:nowrap}
+.btn:hover{background:rgba(3,169,244,.10)}
 .btn.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
 .btn.danger{color:var(--err);border-color:var(--err)}
 .btn.small{padding:4px 10px;font-size:13px}
