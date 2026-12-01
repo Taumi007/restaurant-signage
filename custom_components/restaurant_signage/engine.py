@@ -59,6 +59,15 @@ def format_price(value: Any, settings: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------- opening hours
+def special_intervals(special: dict[str, Any]) -> list[dict[str, Any]]:
+    """Opening intervals of a special day (several since 1.16, older data: open/close)."""
+    if special.get("intervals"):
+        return [iv for iv in special["intervals"] if iv.get("open") and iv.get("close")]
+    if special.get("open") and special.get("close"):
+        return [{"open": special.get("open"), "close": special.get("close")}]
+    return []
+
+
 def day_intervals(settings: dict[str, Any], day: date) -> list[tuple[int, int]]:
     """Opening intervals of a calendar day in minutes (close may exceed 1440)."""
     iso = day.isoformat()
@@ -67,7 +76,7 @@ def day_intervals(settings: dict[str, Any], day: date) -> list[tuple[int, int]]:
         if special.get("date") == iso:
             if special.get("closed"):
                 return []
-            entries = [{"open": special.get("open"), "close": special.get("close")}]
+            entries = special_intervals(special)
             break
     if entries is None:
         entries = (settings.get("opening_hours") or {}).get(str(day.weekday()), [])
@@ -119,6 +128,15 @@ SPECIAL_TAG = "sondertage"
 WEEKDAY_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
 
+WEEKDAY_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+
+
+def _hours_phrase(intervals: list[dict[str, Any]]) -> str:
+    """'11:00 bis 14:00 und 17:00 bis 22:00'."""
+    parts = [f"{iv.get('open')} bis {iv.get('close')}" for iv in intervals]
+    return " und ".join(parts) if len(parts) < 3 else ", ".join(parts[:-1]) + " und " + parts[-1]
+
+
 def upcoming_special_days(settings: dict[str, Any], today: date) -> list[dict[str, Any]]:
     """Special days from today on within the list window, only if one lies within the lead time."""
     lead = int(settings.get("special_days_lead", 7) or 0)
@@ -136,8 +154,9 @@ def upcoming_special_days(settings: dict[str, Any], today: date) -> list[dict[st
         return []
     out = []
     for d, sd in days:
-        hours = "geschlossen" if sd.get("closed") else f"{sd.get('open') or '?'}–{sd.get('close') or '?'}"
-        out.append({"date": d, "label": f"{WEEKDAY_SHORT[d.weekday()]} {d.day:02d}.{d.month:02d}.", "hours": hours,
+        ivs = [] if sd.get("closed") else special_intervals(sd)
+        hours = f"geöffnet von {_hours_phrase(ivs)}" if ivs else "geschlossen"
+        out.append({"date": d, "label": f"{WEEKDAY_SHORT[d.weekday()]}, {d.day:02d}.{d.month:02d}.{d.year}", "hours": hours,
                     "note": str(sd.get("note") or "").strip()})
     return out
 
@@ -145,9 +164,49 @@ def upcoming_special_days(settings: dict[str, Any], today: date) -> list[dict[st
 def special_day_fields(settings: dict[str, Any], today: date) -> dict[str, str]:
     """Template fields {special_days} and {special_days_with_notes} (one line per day)."""
     days = upcoming_special_days(settings, today)
-    plain = "\n".join(f"{x['label']} {x['hours']}" for x in days)
-    notes = "\n".join(f"{x['label']} {x['note']} – {x['hours']}" if x["note"] else f"{x['label']} {x['hours']}" for x in days)
+    plain = "\n".join(f"{x['label']} - {x['hours']}" for x in days)
+    notes = "\n".join(f"{x['label']} - {x['hours']} - {x['note']}" if x["note"] else f"{x['label']} - {x['hours']}" for x in days)
     return {"special_days": plain, "special_days_with_notes": notes}
+
+
+def opening_hours_fields(settings: dict[str, Any]) -> dict[str, str]:
+    """{opening_hours} (day group on one line, hours on the next) and {opening_hours_compact}.
+
+    Consecutive weekdays with identical hours are grouped ("Mittwoch bis Sonntag");
+    a manual text in the settings replaces the automatic one.
+    """
+    hours = settings.get("opening_hours") or {}
+    sig = []
+    for d in range(7):
+        ivs = [iv for iv in hours.get(str(d), []) or [] if iv.get("open") and iv.get("close")]
+        sig.append(tuple((iv["open"], iv["close"]) for iv in ivs))
+    groups: list[list[int]] = []
+    for d in range(7):
+        if groups and sig[groups[-1][-1]] == sig[d]:
+            groups[-1].append(d)
+        else:
+            groups.append([d])
+
+    def name(g: list[int], short: bool) -> str:
+        names = WEEKDAY_SHORT if short else WEEKDAY_LONG
+        if len(g) == 1:
+            return names[g[0]]
+        if len(g) == 2:
+            return f"{names[g[0]]}{'/' if short else ' und '}{names[g[1]]}"
+        return f"{names[g[0]]}{'–' if short else ' bis '}{names[g[-1]]}"
+
+    def text(g: list[int], short: bool) -> str:
+        ivs = sig[g[0]]
+        if not ivs:
+            return "Ruhetag"
+        if short:
+            return ", ".join(f"{a}–{b}" for a, b in ivs)
+        return _hours_phrase([{"open": a, "close": b} for a, b in ivs])
+
+    long_txt = "\n".join(f"{name(g, False)}:\n{text(g, False)}" for g in groups)
+    compact = "\n".join(f"{name(g, True)}: {text(g, True)}" for g in groups)
+    manual = str(settings.get("opening_hours_text") or "").strip()
+    return {"opening_hours": manual or long_txt, "opening_hours_compact": manual or compact}
 
 
 def opening_text(settings: dict[str, Any], day: date) -> str:
@@ -405,6 +464,7 @@ def build_playlist(
     events = active_events(data, now, group_id)
     themes = active_themes(events)
     sd_fields = special_day_fields(settings, now.date())
+    oh_fields = opening_hours_fields(settings)
     if sd_fields["special_days"]:
         themes.add(SPECIAL_TAG)  # automatic tag while special days are coming up
     pres_id, source = resolve_presentation(data, display, group, events)
@@ -579,6 +639,7 @@ def build_playlist(
     for slide in slides:
         if isinstance(slide.get("data"), dict):
             slide["data"].update(sd_fields)
+            slide["data"].update(oh_fields)
         slide["duration"] = float(slide.get("duration") or default_duration)
         slide["transition"] = slide.get("transition") or default_transition
         for lay_id in slide.get("layouts", []):

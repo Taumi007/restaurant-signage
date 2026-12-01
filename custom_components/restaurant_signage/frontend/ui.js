@@ -391,7 +391,8 @@ textarea{resize:vertical}
 /* action column at the end of a table: as narrow as its buttons, right-aligned (no wasted space) */
 tr > td:last-child:has(> .iconbtn, > .btn, > span > .iconbtn, > .macts){width:1%;white-space:nowrap;text-align:right}
 table:has(tr > td:last-child > .iconbtn, tr > td:last-child > span > .iconbtn, tr > td:last-child > .macts) th:last-child{width:1%}
-tr.dragrow.dragover td{border-top:2px solid var(--acc)}
+tr.dragrow.drop-above td{box-shadow:inset 0 2px 0 var(--acc)}
+tr.dragrow.drop-below td{box-shadow:inset 0 -2px 0 var(--acc)}
 tr.dragrow.dragging{opacity:.4}
 tr.dragrow .handle{cursor:grab;color:var(--muted)}
 tr.dragrow .handle .ico{width:20px;height:20px;fill:currentColor}
@@ -408,6 +409,7 @@ tr.dragrow .handle .ico{width:20px;height:20px;fill:currentColor}
 .inl{cursor:text;border-radius:4px;padding:1px 3px;margin:-1px -3px}
 .inl:hover{background:rgba(3,169,244,.10);outline:1px dashed rgba(3,169,244,.5)}
 .inl-edit{font:inherit;padding:3px 6px;width:100%;max-width:260px;box-sizing:border-box}
+.ohprev{margin:0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px;font:inherit;font-size:13px;white-space:pre-wrap;min-height:110px;background:rgba(127,127,127,.06)}
 .subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
 .subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
 .subtabs button.on{color:var(--acc);border-color:var(--acc)}

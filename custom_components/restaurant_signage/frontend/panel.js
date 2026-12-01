@@ -118,7 +118,7 @@ class SignagePanel extends HTMLElement {
     return s.currency_position === "before" ? `${s.currency} ${t}` : `${t} ${s.currency}`;
   }
 
-  // same rules as the server: list special days of the window if one lies within the lead time
+  // same rules as the server (engine.py): list special days of the window if one lies within the lead time
   specialDayFields() {
     const s = this.data.settings;
     const lead = Number(s.special_days_lead ?? 7), win = Math.max(lead, Number(s.special_days_window ?? 21));
@@ -127,19 +127,38 @@ class SignagePanel extends HTMLElement {
     const days = (s.special_days || []).map((x) => ({ x, d: day(x.date) }))
       .filter(({ d }) => !isNaN(d) && d >= today && (d - today) / 86400000 <= win).sort((a, b) => a.d - b.d);
     if (!days.some(({ d }) => (d - today) / 86400000 <= lead)) return { special_days: "", special_days_with_notes: "" };
-    const lbl = (d) => `${["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d.getDay()]} ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.`;
-    const hrs = (x) => (x.closed ? "geschlossen" : `${x.open || "?"}–${x.close || "?"}`);
+    const lbl = (d) => `${["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d.getDay()]}, ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+    const hrs = (x) => { const ivs = x.closed ? [] : specialIntervals(x); return ivs.length ? "geöffnet von " + hoursPhrase(ivs) : "geschlossen"; };
     return {
-      special_days: days.map(({ x, d }) => `${lbl(d)} ${hrs(x)}`).join("\n"),
-      special_days_with_notes: days.map(({ x, d }) => (x.note ? `${lbl(d)} ${x.note} – ${hrs(x)}` : `${lbl(d)} ${hrs(x)}`)).join("\n"),
+      special_days: days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}`).join("\n"),
+      special_days_with_notes: days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}${x.note ? " - " + x.note : ""}`).join("\n"),
+    };
+  }
+  openingHoursFields(settings = this.data.settings) {
+    const LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    const hours = settings.opening_hours || {};
+    const sig = [0, 1, 2, 3, 4, 5, 6].map((d) => (hours[d] || hours[String(d)] || []).filter((iv) => iv.open && iv.close));
+    const key = (d) => JSON.stringify(sig[d].map((iv) => [iv.open, iv.close]));
+    const groups = [];
+    for (let d = 0; d < 7; d++) {
+      if (groups.length && key(groups[groups.length - 1].at(-1)) === key(d)) groups[groups.length - 1].push(d);
+      else groups.push([d]);
+    }
+    const name = (g, short) => { const n = short ? SHORT : LONG; return g.length === 1 ? n[g[0]] : g.length === 2 ? `${n[g[0]]}${short ? "/" : " und "}${n[g[1]]}` : `${n[g[0]]}${short ? "–" : " bis "}${n[g.at(-1)]}`; };
+    const txt = (g, short) => { const ivs = sig[g[0]]; if (!ivs.length) return "Ruhetag"; return short ? ivs.map((iv) => `${iv.open}–${iv.close}`).join(", ") : hoursPhrase(ivs); };
+    const manual = String(settings.opening_hours_text || "").trim();
+    return {
+      opening_hours: manual || groups.map((g) => `${name(g, false)}:\n${txt(g, false)}`).join("\n"),
+      opening_hours_compact: manual || groups.map((g) => `${name(g, true)}: ${txt(g, true)}`).join("\n"),
     };
   }
   // editor/thumbnail preview: real list if special days are coming up, otherwise an example
   specialDayPreview() {
     const f = this.specialDayFields();
-    if (f.special_days) return f;
-    return { special_days: "Mi 24.12. geschlossen\nDo 25.12. geschlossen\nMi 31.12. 11:00–15:00",
-      special_days_with_notes: "Mi 24.12. Heiligabend – geschlossen\nDo 25.12. Christtag – geschlossen\nMi 31.12. Silvester – 11:00–15:00" };
+    const oh = this.openingHoursFields();
+    if (f.special_days) return { ...f, ...oh };
+    return { ...oh, special_days: "Do, 24.12.2026 - geöffnet von 11:00 bis 14:00\nFr, 25.12.2026 - geschlossen",
+      special_days_with_notes: "Do, 24.12.2026 - geöffnet von 11:00 bis 14:00 - Heiligabend\nFr, 25.12.2026 - geschlossen - Christtag" };
   }
 
   itemFields(item, thumbs = false) {
@@ -231,9 +250,7 @@ class SignagePanel extends HTMLElement {
   disconnectedCallback() { clearInterval(this._poll); }
 
   setTab(t) {
-    if (this.editor && !confirm("Editor verlassen? Ungespeicherte Änderungen gehen verloren.")) return;
-    if (this.unsaved && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
-    this.unsaved = false;
+    if (!this.confirmLeave()) return;
     this.closeEditor();
     this.tab = t;
     localStorage.setItem("signage_tab", t);
@@ -246,6 +263,15 @@ class SignagePanel extends HTMLElement {
     this.editor = null;
   }
 
+  // true if the current page (or open editor) differs from its saved state
+  isDirty() {
+    if (this.editor) return !!(this.editor.isDirty && this.editor.isDirty());
+    return !!(this.dirtyCheck && this.dirtyCheck());
+  }
+  confirmLeave(msg = "Ungespeicherte Änderungen verwerfen?") {
+    return !this.isDirty() || confirm(msg);
+  }
+
   render() {
     if (!this.data) return;
     this.nav.innerHTML = "";
@@ -254,6 +280,7 @@ class SignagePanel extends HTMLElement {
     const scroll = this.main.scrollTop;
     this.main.innerHTML = "";
     const fn = this["tab_" + this.tab] || this.tab_overview;
+    this.dirtyCheck = null; // pages with a save button register their own check while rendering
     try {
       this.main.appendChild(fn.call(this));
     } catch (e) {
@@ -600,9 +627,23 @@ class SignagePanel extends HTMLElement {
       ]);
       tr.addEventListener("dragstart", (e) => { dragIdx = idx; e.dataTransfer.effectAllowed = "move"; tr.classList.add("dragging"); });
       tr.addEventListener("dragend", () => tr.classList.remove("dragging"));
-      tr.addEventListener("dragover", (e) => { e.preventDefault(); tr.classList.add("dragover"); });
-      tr.addEventListener("dragleave", () => tr.classList.remove("dragover"));
-      tr.addEventListener("drop", (e) => { e.preventDefault(); tr.classList.remove("dragover"); if (dragIdx !== null) reorder(dragIdx, idx); dragIdx = null; });
+      const below = (e) => e.clientY > tr.getBoundingClientRect().top + tr.offsetHeight / 2;
+      tr.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        const b = below(e);
+        tr.classList.toggle("drop-above", !b); tr.classList.toggle("drop-below", b);
+      });
+      tr.addEventListener("dragleave", () => tr.classList.remove("drop-above", "drop-below"));
+      tr.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const b = below(e);
+        tr.classList.remove("drop-above", "drop-below");
+        if (dragIdx === null) return;
+        // insert above or below this row; after removing the dragged row, later indices shift by one
+        const target = b ? idx + 1 : idx;
+        reorder(dragIdx, dragIdx < target ? target - 1 : target);
+        dragIdx = null;
+      });
       return tr;
     });
     return h("div", { class: "card" },
@@ -1217,15 +1258,13 @@ class SignagePanel extends HTMLElement {
   tab_presentations() {
     const open = async (id) => {
       if (id === this.presId) return;
-      if (this.unsaved && !(await confirmBox(this.root, "Die aktuelle Präsentation hat ungespeicherte Änderungen. Verwerfen?"))) return;
-      this.unsaved = false;
+      if (this.isDirty() && !(await confirmBox(this.root, "Die aktuelle Präsentation hat ungespeicherte Änderungen. Verwerfen?"))) return;
       this.presId = id; this.render();
     };
     const list = h("div", { class: "card", style: { minWidth: "240px" } },
       h("div", { class: "row", style: { marginBottom: "8px" } }, h("h2", { class: "grow", style: { margin: 0 } }, "Präsentationen"),
         btn("+ Neu", async () => {
-          if (this.unsaved && !(await confirmBox(this.root, "Die aktuelle Präsentation hat ungespeicherte Änderungen. Verwerfen?"))) return;
-          this.unsaved = false;
+          if (this.isDirty() && !(await confirmBox(this.root, "Die aktuelle Präsentation hat ungespeicherte Änderungen. Verwerfen?"))) return;
           const p = await this.save("presentations", { name: "Neue Präsentation", shuffle: false, default_duration: this.data.settings.default_duration, default_transition: "", slides: [] });
           this.presId = p.id; this.render();
         }, "primary small")),
@@ -1234,11 +1273,11 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "muted", style: { fontSize: "12px" } }, `${(p.slides || []).length} Einträge`,
           p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null)), () => [
         ["Öffnen", () => open(p.id)],
-        ["Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; const r = await this.save("presentations", c); this.unsaved = false; this.presId = r.id; this.render(); }],
+        ["Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; const r = await this.save("presentations", c); this.presId = r.id; this.render(); }],
         ["Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }, "", p.id === this.data.settings.default_presentation_id],
         ["Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)],
         "-",
-        ["Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { if (this.presId === p.id) { this.presId = null; this.unsaved = false; } this.render(); } }, "danger"],
+        ["Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { if (this.presId === p.id) this.presId = null; this.render(); } }, "danger"],
       ])));
     const pres = this.data.presentations.find((p) => p.id === this.presId) || this.data.presentations[0];
     if (pres) this.presId = pres.id;
@@ -1248,10 +1287,12 @@ class SignagePanel extends HTMLElement {
 
   presentationEditor(p) {
     p.slides = p.slides || [];
-    this.unsaved = false;
     const slidesBox = h("div", { class: "slides" });
-    const saveBtn = btn("Speichern", async () => { await this.save("presentations", p); this.unsaved = false; setDirty(saveBtn, false); this.render(); }, "primary");
-    const dirty = () => { this.unsaved = true; setDirty(saveBtn, true); };
+    const origJson = JSON.stringify(p);
+    const isDirty = () => JSON.stringify(p) !== origJson;
+    this.dirtyCheck = isDirty;
+    const saveBtn = btn("Speichern", async () => { await this.save("presentations", p); this.render(); }, "primary");
+    const dirty = () => setDirty(saveBtn, isDirty());
     const firstItemLayout = this.data.layouts.find((l) => l.enabled !== false && (l.purpose || "item") === "item" && l.width >= l.height) || this.data.layouts[0];
     const newSlide = (o) => ({ id: Math.random().toString(36).slice(2, 10), layout_id: "", duration: null, transition: "", enabled: true, ...o });
     const add = (slides) => { p.slides.push(...slides); dirty(); renderSlides(); };
@@ -1438,11 +1479,11 @@ class SignagePanel extends HTMLElement {
             ["Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }, "", p.id === this.data.settings.default_presentation_id],
             ["Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)],
           ]),
-          btn("Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { this.presId = null; this.unsaved = false; this.render(); } }, "danger"),
+          btn("Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { this.presId = null; this.render(); } }, "danger"),
           btn("Duplizieren", async () => {
-            if (this.unsaved && !(await confirmBox(this.root, "Ungespeicherte Änderungen werden nicht mitkopiert. Trotzdem duplizieren?"))) return;
+            if (isDirty() && !(await confirmBox(this.root, "Ungespeicherte Änderungen werden nicht mitkopiert. Trotzdem duplizieren?"))) return;
             const c = clone(this.data.presentations.find((x) => x.id === p.id) || p); delete c.id; c.name += " (Kopie)";
-            const r = await this.save("presentations", c); this.unsaved = false; this.presId = r.id; this.render();
+            const r = await this.save("presentations", c); this.presId = r.id; this.render();
           }, "act-dup"),
           saveBtn),
         h("div", { class: "row", style: { marginTop: "12px" } },
@@ -1810,29 +1851,60 @@ class SignagePanel extends HTMLElement {
     const specBox = h("div");
     const renderSpec = () => {
       specBox.innerHTML = "";
-      specBox.appendChild(h("table", null, h("tr", null, ["Datum", "Geschlossen", "Öffnet", "Schließt", "Notiz", ""].map((t) => h("th", null, t))),
-        s.special_days.map((sd, idx) => h("tr", null,
-          h("td", null, text(sd, "date", { type: "date" })), h("td", null, check(sd, "closed", "", { onChange: renderSpec })),
-          h("td", null, sd.closed ? "" : text(sd, "open", { type: "time" })), h("td", null, sd.closed ? "" : text(sd, "close", { type: "time" })),
-          h("td", null, text(sd, "note", { placeholder: "z. B. Heiligabend" })),
-          h("td", null, iconBtn(I.del, "Entfernen", () => { s.special_days.splice(idx, 1); renderSpec(); }, "danger"))))));
+      specBox.appendChild(h("table", null, h("tr", null, ["Datum", "Geschlossen", "Geöffnet", "Grund / Notiz", ""].map((t) => h("th", null, t))),
+        s.special_days.map((sd, idx) => {
+          if (!sd.intervals) sd.intervals = specialIntervals(sd);
+          if (!sd.closed && !sd.intervals.length) sd.intervals.push({ open: "11:00", close: "22:00" });
+          return h("tr", null,
+            h("td", null, text(sd, "date", { type: "date" })),
+            h("td", null, check(sd, "closed", "", { onChange: renderSpec })),
+            h("td", null, sd.closed ? h("span", { class: "muted" }, "–") : h("div", { class: "ivs", style: { display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" } },
+              sd.intervals.map((iv, j) => h("span", { class: "ivchip" },
+                text(iv, "open", { type: "time" }), h("span", { class: "muted" }, "–"), text(iv, "close", { type: "time" }), h("span", { class: "muted" }, "Uhr"),
+                sd.intervals.length > 1 ? iconBtn(I.del, "Zeitraum entfernen", () => { sd.intervals.splice(j, 1); renderSpec(); }, "danger") : null)),
+              btn("+ Zeitraum", () => { sd.intervals.push({ open: "17:00", close: "22:00" }); renderSpec(); }, "small"))),
+            h("td", null, text(sd, "note", { placeholder: "z. B. Heiligabend" })),
+            h("td", null, iconBtn(I.del, "Sondertag entfernen", () => { s.special_days.splice(idx, 1); renderSpec(); }, "danger")));
+        })));
     };
     renderSpec();
     const saveHours = async () => {
+      for (const sd of s.special_days) { const ivs = specialIntervals(sd); sd.open = ivs[0] ? ivs[0].open : ""; sd.close = ivs.length ? ivs.at(-1).close : ""; }
       await this.api("PUT", "/settings", { opening_hours: s.opening_hours, special_days: s.special_days, pre_run_min: s.pre_run_min, post_run_min: s.post_run_min,
-        special_days_lead: s.special_days_lead, special_days_window: s.special_days_window });
-      this.unsaved = false;
+        special_days_lead: s.special_days_lead, special_days_window: s.special_days_window, opening_hours_text: s.opening_hours_text || "" });
       await this.refresh(); this.toast("Gespeichert");
     };
     const save1 = btn("Speichern", saveHours, "primary"), save2 = btn("Speichern", saveHours, "primary");
-    const mark = () => { this.unsaved = true; setDirty(save1, true); setDirty(save2, true); };
+    const hoursState = () => JSON.stringify([s.opening_hours, s.special_days, s.pre_run_min, s.post_run_min, s.special_days_lead, s.special_days_window, s.opening_hours_text || ""]);
+    const origHours = hoursState();
+    this.dirtyCheck = () => hoursState() !== origHours;
+    const mark = () => setTimeout(() => { const d = this.dirtyCheck(); setDirty(save1, d); setDirty(save2, d); });
     const root = h("div", null,
       h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Öffnungszeiten"), save1),
         h("p", { class: "muted" }, "Schließzeiten nach Mitternacht (z. B. 02:00) sind möglich. Gruppen mit Modus „Nach Öffnungszeiten“ schalten die Fernseher automatisch."),
         daysBox,
         h("div", { class: "row", style: { marginTop: "12px" } },
           field("Vorlauf (vor Öffnung einschalten)", h("span", { class: "unitinp" }, num(s, "pre_run_min", { min: 0 }), h("span", { class: "unit" }, "Minuten"))),
-          field("Nachlauf (nach Schließung ausschalten)", h("span", { class: "unitinp" }, num(s, "post_run_min", { min: 0 }), h("span", { class: "unit" }, "Minuten"))))),
+          field("Nachlauf (nach Schließung ausschalten)", h("span", { class: "unitinp" }, num(s, "post_run_min", { min: 0 }), h("span", { class: "unit" }, "Minuten")))),
+        h("h3", { class: "sec" }, "Text auf den Fernsehern"),
+        h("p", { class: "muted", style: { fontSize: "13px" } }, "Platzhalter für Text-Ebenen: ",
+          h("span", { class: "pill mono" }, "{opening_hours}"), " und ", h("span", { class: "pill mono" }, "{opening_hours_compact}"),
+          ". Aufeinanderfolgende Tage mit gleichen Zeiten werden zusammengefasst. Passt das Ergebnis nicht, rechts einen eigenen Text eintragen – er ersetzt dann beide."),
+        (() => {
+          const autoBox = h("pre", { class: "ohprev" });
+          const compactBox = h("pre", { class: "ohprev" });
+          const upd = () => {
+            const f = this.openingHoursFields({ ...s, opening_hours_text: "" });
+            autoBox.textContent = f.opening_hours; compactBox.textContent = f.opening_hours_compact;
+          };
+          upd();
+          daysBox.addEventListener("input", upd); daysBox.addEventListener("change", upd);
+          daysBox.addEventListener("click", () => setTimeout(upd));
+          return h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1.4fr" } },
+            field("Automatisch: {opening_hours}", autoBox),
+            field("Automatisch: {opening_hours_compact}", compactBox),
+            field("Eigener Text (optional, ersetzt beide)", text(s, "opening_hours_text", { multiline: true, rows: 6, placeholder: "z. B.\nMontag und Dienstag:\nRuhetag\nMittwoch bis Sonntag:\n11:30 bis 14:00 und 17:00 bis 22:00" })));
+        })()),
       h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Sondertage (Feiertage, Betriebsurlaub)"),
         btn("+ Sondertag", () => { s.special_days.push({ date: isoDate(new Date()), closed: true }); renderSpec(); }), save2),
         specBox,
@@ -1960,7 +2032,9 @@ class SignagePanel extends HTMLElement {
     s.ticker_style = s.ticker_style || {};
     s.palette = s.palette || [];
     let dirty = false;
-    const mark = () => { this.unsaved = true; if (!dirty) { dirty = true; setDirty(saveBtn, true); } };
+    const origSettings = JSON.stringify(s);
+    this.dirtyCheck = () => JSON.stringify(s) !== origSettings;
+    const mark = () => setTimeout(() => { dirty = this.dirtyCheck(); setDirty(saveBtn, dirty); });
     const saveSettings = async () => {
       const body = clone(s);
       delete body.opening_hours; delete body.special_days;
@@ -1970,7 +2044,7 @@ class SignagePanel extends HTMLElement {
       dirty = false;
       await this.refresh(false);
       setDirty(saveBtn, false);
-      this.unsaved = false;
+      this.render();
       this.toast("Gespeichert");
     };
     const saveBtn = btn("Speichern", saveSettings, "primary");
@@ -2138,6 +2212,14 @@ function iconSvg(path) {
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "ico");
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", path); s.appendChild(p);
   return s;
+}
+function specialIntervals(x) {
+  if ((x.intervals || []).length) return x.intervals.filter((iv) => iv.open && iv.close);
+  return x.open && x.close ? [{ open: x.open, close: x.close }] : [];
+}
+function hoursPhrase(ivs) {
+  const p = ivs.map((iv) => `${iv.open} bis ${iv.close}`);
+  return p.length < 3 ? p.join(" und ") : p.slice(0, -1).join(", ") + " und " + p.at(-1);
 }
 function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 function fmtDate(s) { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d}.${m}.${y}`; }

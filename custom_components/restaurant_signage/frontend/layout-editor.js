@@ -80,6 +80,13 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   lay.layers = lay.layers || [];
   lay.applies_to = lay.applies_to || { types: [], categories: [] };
   lay.tags = lay.tags || [];
+  // fill defaults the property tabs would otherwise add on first view (would look like a change)
+  for (const l of lay.layers) {
+    if (l.type === "text") { l.font_weight = l.font_weight || "400"; l.font_style = l.font_style || "normal"; }
+    if (l.type === "effect" && l.multicolor === undefined && ["confetti", "balloons", "fireworks", "leaves", "lights", "eggs"].includes(l.effect || "snow")) {
+      l.multicolor = (EFFECT_PRESETS[l.effect] || {}).multicolor;
+    }
+  }
   // overlays are previewed on top of a real product layout (same orientation preferred)
   const baseChoices = () => app.data.layouts
     .filter((x) => x.id !== lay.id && (x.purpose || "item") !== "overlay")
@@ -107,7 +114,10 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
   const selected = () => lay.layers.find((l) => l.id === selIds[selIds.length - 1]) || null;
   const selectedAll = () => lay.layers.filter((l) => selIds.includes(l.id));
-  const markDirty = () => { dirty = true; setDirty(saveBtn, true); };
+  // dirty = layout differs from the last saved state (not just "something was touched")
+  let savedJson = null;
+  const isDirty = () => savedJson !== null && JSON.stringify(lay) !== savedJson;
+  const markDirty = () => { dirty = isDirty(); setDirty(saveBtn, dirty); };
   const onCh = () => { markDirty(); updateBoxes(); scheduleRender(); };
   const refresh = () => { onCh(); renderProps(); renderRibbon(); };
 
@@ -809,6 +819,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   // ---------------------------------------------------------------- header + preview bar
   const saveBtn = btn("Speichern", async () => {
     await onSave(lay);
+    savedJson = JSON.stringify(lay);
     dirty = false;
     setDirty(saveBtn, false);
   }, "primary");
@@ -852,7 +863,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     h("button", { class: "btn", onclick: layoutSettings, style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
       h("span", { style: { fontSize: "20px", lineHeight: "1" } }, "⚙"), "Einstellungen"),
     btn("Schließen", async () => {
-      if (dirty && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
+      if (isDirty() && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
       onClose();
     }),
     saveBtn);
@@ -866,6 +877,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   loadFonts(app.fontList()).then(() => scheduleRender());
   const ro = new ResizeObserver(() => fit());
   ro.observe(stageWrap);
+  savedJson = JSON.stringify(lay); // after all defaults were applied
+  root.isDirty = isDirty;
   root.cleanup = () => { ro.disconnect(); if (fxRun) fxRun.stop(); };
   return root;
 }

@@ -60,8 +60,11 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 
 * Unter *Öffnungszeiten → Sondertage*: „Ankündigen ab“ (Standard 7 Tage vorher) und „Liste umfasst“ (Standard 21 Tage).
 * Liegt ein Sondertag in der Ankündigungsfrist, ist automatisch der Tag **„Sondertage“** aktiv – Overlays/Layouts mit diesem Tag erscheinen ohne Kalender-Event.
-* Platzhalter für Text-Ebenen: `{special_days}` (z. B. „Do 24.12. geschlossen“) und `{special_days_with_notes}`
-  („Do 24.12. Heiligabend – geschlossen“), eine Zeile pro Tag; vergangene Tage fallen automatisch heraus.
+* Platzhalter für Text-Ebenen: `{special_days}` (z. B. „Do, 24.12.2026 - geöffnet von 11:00 bis 14:00“) und
+  `{special_days_with_notes}` („… - Heiligabend“), eine Zeile pro Tag; vergangene Tage fallen automatisch heraus.
+  Sondertage können mehrere Zeiträume haben (z. B. mit Mittagspause).
+* `{opening_hours}` / `{opening_hours_compact}`: reguläre Öffnungszeiten, aufeinanderfolgende gleiche Tage zusammengefasst
+  („Mittwoch bis Sonntag: 11:30 bis 14:00 und 17:00 bis 22:00“); optional durch eigenen Text ersetzbar.
 
 ### Welche Präsentation läuft?
 

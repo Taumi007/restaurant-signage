@@ -48,6 +48,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "special_days": [],
     "special_days_lead": 7,     # tag 'Sondertage' becomes active this many days before a special day
     "special_days_window": 21,  # {special_days} lists the special days of this many days
+    "opening_hours_text": "",  # optional manual text for {opening_hours} on the TVs
     "pre_run_min": 30,
     "post_run_min": 30,
     "blank_when_off": True,

@@ -386,7 +386,8 @@ export const FIELDS = [
   ["price2", "Preis 2"], ["price2_label", "Preis-2-Einheit"], ["category", "Kategorie"], ["type", "Typ"],
   ["allergens", "Allergene"], ["tags", "Tags"], ["badge", "Badge"], ["highlight_label", "Aktions-Text"],
   ["restaurant", "Restaurantname"], ["time", "Uhrzeit"], ["date", "Datum"], ["weekday", "Wochentag"],
-  ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Notiz (Liste)"],
+  ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Grund (Liste)"],
+  ["opening_hours", "Öffnungszeiten"], ["opening_hours_compact", "Öffnungszeiten (kompakt)"],
 ];
 
 // --- minimal ZIP writer (store only) for bulk PNG export -------------------
