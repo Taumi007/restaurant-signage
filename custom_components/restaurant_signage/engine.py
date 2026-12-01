@@ -92,6 +92,29 @@ def is_open(settings: dict[str, Any], now: datetime, pre: int = 0, post: int = 0
     return False
 
 
+def next_opening_change(settings: dict[str, Any], now: datetime, days: int = 14) -> datetime | None:
+    """Next moment the restaurant opens (if closed now) or closes (if open now), plain opening hours."""
+    intervals = []
+    for offset in range(-1, days + 1):
+        day = now.date() + timedelta(days=offset)
+        for start, end in day_intervals(settings, day):
+            intervals.append((_at(day, start, now.tzinfo), _at(day, end, now.tzinfo)))
+    intervals.sort()
+    # merge touching/overlapping intervals so "17:00–22:30" + "22:30–01:00" counts as one
+    merged: list[list[datetime]] = []
+    for a, b in intervals:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    for a, b in merged:
+        if a <= now < b:
+            return b
+        if a > now:
+            return a
+    return None
+
+
 def opening_text(settings: dict[str, Any], day: date) -> str:
     """Human readable opening hours of a day ('11:00–14:30, 17:00–22:30')."""
     parts = []

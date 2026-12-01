@@ -57,6 +57,16 @@ class Signage:
             if group["id"] not in power:
                 power[group["id"]] = bool(desired) if desired is not None else True
         self._unsub_tick = async_track_time_interval(self.hass, self._async_tick, timedelta(seconds=30))
+        self.hass.async_create_background_task(self.async_ensure_thumbs(), "restaurant_signage_thumbs")
+
+    async def async_ensure_thumbs(self) -> None:
+        """Create missing thumbnails (existing libraries, imports)."""
+        from . import media as media_util
+
+        names = [m.get("optimized") for m in self.data["media"] if m.get("optimized")]
+        created = await self.hass.async_add_executor_job(media_util.ensure_thumbs, self.media_dir, names)
+        if created:
+            _LOGGER.info("%s Vorschaubilder erzeugt", created)
 
     async def async_unload(self) -> None:
         """Stop timers and persist data."""
@@ -318,6 +328,7 @@ class Signage:
                 settings, now, int(settings.get("pre_run_min", 0)), int(settings.get("post_run_min", 0))
             ),
             "today": engine.opening_text(settings, now.date()),
+            "next_change": (lambda t: t.isoformat() if t else None)(engine.next_opening_change(settings, now)),
             "displays": displays,
             "groups": groups,
             "message": self.message,

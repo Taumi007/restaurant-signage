@@ -104,7 +104,42 @@ def process_image(
         img.save(buf, "PNG", optimize=True)
     with open(path, "wb") as fh:
         fh.write(buf.getvalue())
+    _save_thumb(img, dest_dir, name)
     return {"file": name, "width": img.width, "height": img.height, "bytes": buf.tell()}
+
+
+THUMB_DIR = "thumbs"
+THUMB_EDGE = 480
+
+
+def thumb_name(optimized: str) -> str:
+    """File name of the thumbnail belonging to an optimized image (inside THUMB_DIR)."""
+    return os.path.splitext(optimized)[0] + ".webp"
+
+
+def _save_thumb(img: Image.Image, media_dir: str, optimized: str) -> None:
+    thumb = img.copy()
+    thumb.thumbnail((THUMB_EDGE, THUMB_EDGE), Image.Resampling.LANCZOS)
+    os.makedirs(os.path.join(media_dir, THUMB_DIR), exist_ok=True)
+    thumb.save(os.path.join(media_dir, THUMB_DIR, thumb_name(optimized)), "WEBP", quality=72, method=4)
+
+
+def ensure_thumbs(media_dir: str, optimized_files: list[str]) -> int:
+    """Create missing thumbnails (used after updates and imports). Returns the number created."""
+    created = 0
+    for name in optimized_files:
+        if not name or "/" in name or "\\" in name:
+            continue
+        src = os.path.join(media_dir, name)
+        if not os.path.isfile(src) or os.path.isfile(os.path.join(media_dir, THUMB_DIR, thumb_name(name))):
+            continue
+        try:
+            with Image.open(src) as img:
+                _save_thumb(_to_rgb(ImageOps.exif_transpose(img)), media_dir, name)
+            created += 1
+        except Exception:  # noqa: BLE001
+            continue
+    return created
 
 
 def write_file(path: str, content: bytes) -> None:
@@ -119,7 +154,8 @@ def remove_files(directory: str, names: list[str]) -> None:
     for name in names:
         if not name or "/" in name or "\\" in name:
             continue
-        try:
-            os.remove(os.path.join(directory, name))
-        except FileNotFoundError:
-            pass
+        for path in (os.path.join(directory, name), os.path.join(directory, THUMB_DIR, thumb_name(name))):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass

@@ -71,11 +71,35 @@ class SignagePanel extends HTMLElement {
   }
 
   mediaUrl(m) { return m ? `${MEDIA_URL}/${m.optimized || m.original}` : ""; }
+  // small preview (max. 480 px, created by the server); falls back to the full image if missing
+  thumbUrl(m) {
+    if (!m) return "";
+    if (!m.optimized) return this.mediaUrl(m);
+    return `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp`;
+  }
+  thumbImg(m, attrs = {}) {
+    const full = this.mediaUrl(m);
+    return h("img", { loading: "lazy", decoding: "async", ...attrs, src: this.thumbUrl(m),
+      onerror: (e) => { if (e.target.src.indexOf("/thumbs/") >= 0) e.target.src = full; } });
+  }
   mediaById(id) { return this.data.media.find((m) => m.id === id); }
   mediaMap() {
     const map = {};
     for (const m of this.data.media) map[m.id] = this.mediaUrl(m);
     return map;
+  }
+  thumbMap() {
+    const map = {};
+    for (const m of this.data.media) map[m.id] = this.thumbUrl(m);
+    return map;
+  }
+  // run fn once the element scrolls into view (keeps long lists light, esp. on phones)
+  lazyDraw(el, fn) {
+    if (!("IntersectionObserver" in window)) { fn(); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { io.disconnect(); fn(); }
+    }, { rootMargin: "200px" });
+    io.observe(el);
   }
   fontList() {
     return this.data.fonts.map((f) => ({ family: f.family, url: `${MEDIA_URL}/fonts/${f.file}`, weight: f.weight, style: f.style }));
@@ -93,7 +117,7 @@ class SignagePanel extends HTMLElement {
     return s.currency_position === "before" ? `${s.currency} ${t}` : `${t} ${s.currency}`;
   }
 
-  itemFields(item) {
+  itemFields(item, thumbs = false) {
     const img = this.mediaById(item.image_id);
     return {
       id: item.id, name: item.name || "", description: item.description || "",
@@ -101,7 +125,7 @@ class SignagePanel extends HTMLElement {
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
       price_label: item.price_label || "", price2: this.formatPrice(item.price2), price2_label: item.price2_label || "",
       allergens: item.allergens || "", tags: item.tags || "", badge: item.badge || "",
-      image: img ? this.mediaUrl(img) : "", restaurant: this.data.settings.restaurant_name || "",
+      image: img ? (thumbs ? this.thumbUrl(img) : this.mediaUrl(img)) : "", restaurant: this.data.settings.restaurant_name || "",
       highlighted: false, highlight_label: "",
     };
   }
@@ -224,6 +248,23 @@ class SignagePanel extends HTMLElement {
     return id;
   }
 
+  // " · öffnet morgen um 11:00" / " · geöffnet bis 22:30"
+  nextChangeText(st) {
+    if (!st.next_change) return "";
+    const t = new Date(st.next_change);
+    const now = new Date();
+    const day0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diff = Math.round((day0(t) - day0(now)) / 86400000);
+    const hm = t.toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" });
+    let when;
+    if (diff === 0) when = `um ${hm}`;
+    else if (diff === 1) when = `morgen um ${hm}`;
+    else if (diff === 2) when = `übermorgen um ${hm}`;
+    else when = `${t.toLocaleDateString("de-AT", { weekday: "short", day: "2-digit", month: "2-digit" })} um ${hm}`;
+    if (st.open) return diff === 0 ? ` · geöffnet bis ${hm}` : ` · geöffnet bis ${when.replace(/^um /, "")}`;
+    return ` · öffnet ${when}`;
+  }
+
   presentationOptions(withEmpty = "– Standard –") {
     const opts = this.data.presentations.map((p) => [p.id, p.name]);
     return withEmpty ? [["", withEmpty], ...opts] : opts;
@@ -244,7 +285,7 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "card" },
         h("div", { class: "row" },
           h("h2", { class: "grow", style: { margin: 0 } }, st.open ? "🟢 Geöffnet" : "🔴 Geschlossen",
-            h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || ""))),
+            h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || "") + this.nextChangeText(st))),
           btn("Player neu laden", () => this.action({ action: "reload" })),
           btn("Alle ein", () => this.action({ action: "all_power", on: true })),
           btn("Alle aus", () => this.action({ action: "all_power", on: false })),
@@ -322,7 +363,7 @@ class SignagePanel extends HTMLElement {
         items.map((i) => {
           const m = this.mediaById(i.image_id);
           return h("tr", { class: i.active === false ? "inactive" : "" },
-            h("td", null, m ? h("img", { class: "thumb", src: this.mediaUrl(m), loading: "lazy" }) : h("div", { class: "thumb" })),
+            h("td", null, m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" })),
             h("td", null, h("b", null, i.name), h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))),
             h("td", null, this.catName(i.category), h("div", { class: "muted", style: { fontSize: "12px" } }, i.type === "drink" ? "Getränk" : "Speise")),
             h("td", null, this.formatPrice(i.price), i.price_label ? ` (${i.price_label})` : "",
@@ -337,31 +378,40 @@ class SignagePanel extends HTMLElement {
       if (!items.length) listBox.appendChild(h("p", { class: "muted" }, "Keine Einträge."));
     };
     const cats = [["", "Alle Kategorien"], ...this.data.categories.map((c) => [c.id, c.name])];
-    const wrap = h("div",
-      null,
-      h("div", { class: "card" },
-        h("div", { class: "row" },
-          h("h2", { class: "grow", style: { margin: 0 } }, "Speisen & Getränke"),
-          btn("CSV exportieren", () => this.exportCsv()),
-          btn("CSV importieren", () => this.importCsv()),
-          btn("+ Neu", () => this.editItem({ type: "food", active: true, category: f.category || "" }), "primary")),
-        h("div", { class: "row", style: { margin: "12px 0" } },
-          h("span", { class: "grow" }, text(f, "q", { placeholder: "Suchen…", onChange: renderList })),
-          sel(f, "type", [["", "Alle Typen"], ["food", "Speisen"], ["drink", "Getränke"]], { onChange: renderList }),
-          sel(f, "category", cats, { onChange: renderList })),
-        listBox),
-      this.categoriesCard());
+    const ioSel = h("select", {
+      class: "btn", title: "Import / Export",
+      onchange: (e) => { const v = e.target.value; e.target.value = ""; if (v === "csv_out") this.exportCsv(); else if (v === "csv_in") this.importCsv(); },
+    }, h("option", { value: "" }, "Import/Export ▾"),
+      h("optgroup", { label: "CSV (Excel, Trennzeichen ;)" },
+        h("option", { value: "csv_out" }, "Exportieren als CSV"), h("option", { value: "csv_in" }, "Importieren aus CSV")));
+    const tab = this.itemsTab === "cats" ? "cats" : "items";
+    const tabBar = h("div", { class: "subtabs" },
+      [["items", "Speisen & Getränke"], ["cats", "Kategorien"]].map(([k, l]) =>
+        h("button", { class: tab === k ? "on" : "", onclick: () => { this.itemsTab = k; this.render(); } }, l)));
+    if (tab === "cats") return this.categoriesCard(tabBar);
+    const wrap = h("div", { class: "card" },
+      h("div", { class: "row" },
+        h("h2", { class: "grow", style: { margin: 0 } }, "Speisen & Getränke"),
+        ioSel,
+        btn("+ Neu", () => this.editItem({ type: "food", active: true, category: f.category || "" }), "primary")),
+      tabBar,
+      h("div", { class: "row", style: { margin: "0 0 12px" } },
+        h("span", { class: "grow" }, text(f, "q", { placeholder: "Suchen…", onChange: renderList })),
+        sel(f, "type", [["", "Alle Typen"], ["food", "Speisen"], ["drink", "Getränke"]], { onChange: renderList }),
+        sel(f, "category", cats, { onChange: renderList })),
+      listBox);
     renderList();
     return wrap;
   }
 
   catSort(id) { const c = this.data.categories.find((x) => x.id === id); return c ? (c.sort || 0) : 9999; }
 
-  categoriesCard() {
+  categoriesCard(tabBar) {
     const cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
     return h("div", { class: "card" },
-      h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Kategorien"),
-        btn("+ Kategorie", () => this.editCategory({ type: "food", sort: (cats.length + 1) * 10 }))),
+      h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Speisen & Getränke"),
+        btn("+ Kategorie", () => this.editCategory({ type: "food", sort: (cats.length + 1) * 10 }), "primary")),
+      tabBar || null,
       h("table", { style: { marginTop: "8px" } },
         h("tr", null, ["Name", "Typ", "Sortierung", "Produkte", ""].map((t) => h("th", null, t))),
         cats.map((c) => h("tr", null, h("td", null, c.name), h("td", null, c.type === "drink" ? "Getränke" : "Speisen"),
@@ -386,7 +436,7 @@ class SignagePanel extends HTMLElement {
       imgBox.innerHTML = "";
       const m = this.mediaById(it.image_id);
       imgBox.append(
-        m ? h("img", { src: this.mediaUrl(m) + "?t=" + (m.optimized || ""), style: { maxWidth: "100%", maxHeight: "220px", borderRadius: "6px", display: "block" } })
+        m ? this.thumbImg(m, { loading: "eager", style: { maxWidth: "100%", maxHeight: "220px", borderRadius: "6px", display: "block" } })
           : h("div", { class: "drop" }, "Kein Foto"),
         h("div", { class: "row", style: { marginTop: "8px" } },
           btn("Foto wählen / hochladen", async () => {
@@ -499,7 +549,7 @@ class SignagePanel extends HTMLElement {
         const list = this.data.media.filter((m) => !st.kind || (m.kind || "image") === st.kind).slice().reverse();
         for (const m of list) {
           grid.appendChild(h("div", { class: "media-card", style: { cursor: "pointer" }, onclick: () => { dlg.close(); resolve(m); } },
-            h("img", { src: this.mediaUrl(m), loading: "lazy" }), h("div", { class: "info" }, m.name)));
+            this.thumbImg(m), h("div", { class: "info" }, m.name)));
         }
         if (!list.length) grid.appendChild(h("p", { class: "muted" }, "Noch keine Bilder dieser Art."));
       };
@@ -525,39 +575,161 @@ class SignagePanel extends HTMLElement {
     return z;
   }
 
+  // ================================================================== MEDIA (folders per media kind)
   tab_media() {
-    const st = { kind: this.mediaFilter, upKind: this.mediaFilter || "image" };
-    const grid = h("div", { class: "media-grid" });
-    const list = this.data.media.filter((m) => !st.kind || (m.kind || "image") === st.kind).slice().reverse();
-    let totalOrig = 0, totalOpt = 0;
-    for (const m of list) {
-      totalOrig += m.orig_bytes || 0; totalOpt += m.bytes || 0;
-      const used = this.mediaUsage(m.id);
-      const saving = m.orig_bytes ? Math.round((1 - m.bytes / m.orig_bytes) * 100) : 0;
-      grid.appendChild(h("div", { class: "media-card" },
-        h("img", { src: this.mediaUrl(m), loading: "lazy", title: m.filename || "" }),
-        h("div", { class: "info" },
-          h("b", null, m.name), h("br"),
-          h("span", { class: "muted" }, `${m.width}×${m.height} · ${fmtBytes(m.bytes)}`, saving > 0 ? ` (−${saving}%)` : ""), h("br"),
-          h("span", { class: "pill" }, (MEDIA_KINDS.find(([k]) => k === (m.kind || "image")) || [0, m.kind])[1]),
-          used ? h("span", { class: "pill acc", title: used }, "verwendet") : null,
-          h("div", { class: "row", style: { gap: "0", marginTop: "4px" } },
-            iconBtn(I.edit, "Zuschneiden / bearbeiten", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }),
-            iconBtn("M3 17.25V21h18v-2H5.5l-2.5-1.75M14 3l7 7-9 9H5v-7l9-9z", "Umbenennen / Art", () => this.editMediaMeta(m)),
-            h("a", { href: `${ORIGINAL_URL}/${m.original}`, download: m.filename || m.original, target: "_blank", class: "iconbtn", title: "Original herunterladen" }, iconSvg(I.download)),
-            iconBtn(I.del, "Löschen", () => this.remove("media", m.id, m.name + (used ? " (wird verwendet!)" : "")), "danger")))));
+    const FOLDER_ICON = "M10 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2h-8l-2-2z";
+    const FONT_ICON = "M9.6 14h4.8l-2.4-6.4M11 3h2l5.5 14h-2.25l-1.12-3H8.87l-1.12 3H5.5z";
+    const VIEWS = [
+      ["grid", "Raster", "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"],
+      ["list", "Liste", "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"],
+      ["details", "Details", "M3 4h18v2H3zM3 9h4v2H3zm6 0h12v2H9zM3 14h4v2H3zm6 0h12v2H9zM3 19h4v2H3zm6 0h12v2H9z"],
+    ];
+    const folders = [...MEDIA_KINDS, ["fonts", "Schriftarten"]];
+    if (!folders.some(([k]) => k === this.mediaFolder)) this.mediaFolder = "image";
+    if (!VIEWS.some(([k]) => k === this.mediaView)) this.mediaView = "grid";
+    const folder = this.mediaFolder;
+    const kindOf = (m) => m.kind || "image";
+    const f = this.mediaQuery = this.mediaQuery || { q: "", category: "", assigned: "" };
+
+    const uploadTo = async (files, kind) => {
+      const imgs = files.filter((x) => /\.(jpe?g|png|webp|gif|bmp|tiff?)$/i.test(x.name) || (x.type || "").startsWith("image/"));
+      if (!imgs.length) { this.toast("Keine Bilddateien", true); return; }
+      await this.upload(imgs, kind);
+      this.mediaFolder = kind;
+      this.render();
+    };
+    // a drop of files uploads them; a drop of a media card moves it into the folder
+    const makeDrop = (el, kind, onEnter) => {
+      el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("over"); if (onEnter) onEnter(); });
+      el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("over"); });
+      el.addEventListener("drop", async (e) => {
+        e.preventDefault(); el.classList.remove("over");
+        const mid = e.dataTransfer.getData("text/x-signage-media");
+        if (mid) {
+          const m = this.mediaById(mid);
+          if (m && kindOf(m) !== kind) { await this.save("media", { id: mid, kind }); this.toast(`„${m.name}“ verschoben`); this.render(); }
+          return;
+        }
+        if (e.dataTransfer.files.length) await uploadTo([...e.dataTransfer.files], kind);
+      });
+    };
+
+    // ---------------------------------------------------------- navigator
+    const nav = h("div", { class: "card mnav" }, h("div", { class: "mnav-h" }, "Ordner"));
+    for (const [k, label] of folders) {
+      const n = k === "fonts" ? this.data.fonts.length : this.data.media.filter((m) => kindOf(m) === k).length;
+      const item = h("div", { class: "mfolder" + (k === folder ? " on" : ""), onclick: () => { this.mediaFolder = k; this.render(); },
+        title: k === "fonts" ? "" : "Dateien hierher ziehen = als „" + label + "“ hochladen; Bilder hierher ziehen = verschieben" },
+        iconSvg(k === "fonts" ? FONT_ICON : FOLDER_ICON), h("span", { class: "grow" }, label), h("span", { class: "cnt" }, n));
+      if (k !== "fonts") makeDrop(item, k);
+      nav.appendChild(item);
     }
-    return h("div", null,
-      h("div", { class: "card" },
-        h("div", { class: "row", style: { marginBottom: "12px" } },
-          h("h2", { class: "grow", style: { margin: 0 } }, "Medien"),
-          h("span", { class: "muted" }, `${list.length} Dateien · Original ${fmtBytes(totalOrig)} → optimiert ${fmtBytes(totalOpt)}`),
-          sel(st, "kind", [["", "Alle"], ...MEDIA_KINDS], { onChange: (v) => { this.mediaFilter = v; this.render(); } }),
-          btn("Alle neu optimieren", () => this.reoptimizeAll(list))),
-        h("div", { class: "row", style: { marginBottom: "8px" } }, h("span", { class: "muted" }, "Hochladen als:"), sel(st, "upKind", MEDIA_KINDS)),
-        this.dropZone(async (files) => { await this.upload(files, st.upKind); this.render(); }),
-        h("div", { style: { height: "16px" } }), grid),
-      this.fontsCard());
+    const totalOrig = this.data.media.reduce((t, m) => t + (m.orig_bytes || 0), 0);
+    const totalOpt = this.data.media.reduce((t, m) => t + (m.bytes || 0), 0);
+    nav.appendChild(h("div", { class: "muted", style: { fontSize: "12px", marginTop: "12px" } },
+      `${this.data.media.length} Bilder · Original ${fmtBytes(totalOrig)} → optimiert ${fmtBytes(totalOpt)}`));
+
+    if (folder === "fonts") return h("div", { class: "mlayout" }, nav, this.fontsCard());
+
+    // ---------------------------------------------------------- folder content
+    const label = (MEDIA_KINDS.find(([k]) => k === folder) || [0, folder])[1];
+    const itemsByMedia = {};
+    for (const i of this.data.items) if (i.image_id) (itemsByMedia[i.image_id] = itemsByMedia[i.image_id] || []).push(i);
+    const content = h("div");
+    const fileInput = h("input", { type: "file", accept: "image/*", multiple: true, style: { display: "none" },
+      onchange: () => { uploadTo([...fileInput.files], folder); fileInput.value = ""; } });
+
+    const actions = (m, used) => h("span", { class: "macts" },
+      iconBtn(I.edit, "Zuschneiden / bearbeiten", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }),
+      iconBtn("M3 17.25V21h18v-2H5.5l-2.5-1.75M14 3l7 7-9 9H5v-7l9-9z", "Umbenennen / Ordner", () => this.editMediaMeta(m)),
+      h("a", { href: `${ORIGINAL_URL}/${m.original}`, download: m.filename || m.original, target: "_blank", class: "iconbtn", title: "Original herunterladen" }, iconSvg(I.download)),
+      iconBtn(I.del, "Löschen", () => this.remove("media", m.id, m.name + (used ? " (wird verwendet!)" : "")), "danger"));
+    const draggableCard = (el, m) => {
+      el.draggable = true;
+      el.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-signage-media", m.id); e.dataTransfer.effectAllowed = "move"; });
+      return el;
+    };
+
+    const fill = () => {
+      content.innerHTML = "";
+      const q = f.q.toLowerCase();
+      const list = this.data.media.filter((m) => kindOf(m) === folder)
+        .filter((m) => !q || `${m.name} ${m.filename || ""}`.toLowerCase().includes(q))
+        .filter((m) => {
+          if (folder !== "image") return true;
+          const its = itemsByMedia[m.id] || [];
+          if (f.assigned === "yes" && !its.length) return false;
+          if (f.assigned === "no" && its.length) return false;
+          if (f.category && !its.some((i) => i.category === f.category)) return false;
+          return true;
+        })
+        .slice().reverse();
+      if (!list.length) {
+        content.appendChild(h("div", { class: "drop", onclick: () => fileInput.click() },
+          this.data.media.some((m) => kindOf(m) === folder) ? "Keine Treffer für den Filter." : `Noch keine Dateien in „${label}“. Dateien hierher ziehen oder klicken zum Hochladen.`));
+        return;
+      }
+      const view = this.mediaView;
+      if (view === "grid") {
+        const grid = h("div", { class: "media-grid" });
+        for (const m of list) {
+          const used = this.mediaUsage(m.id);
+          const saving = m.orig_bytes ? Math.round((1 - m.bytes / m.orig_bytes) * 100) : 0;
+          grid.appendChild(draggableCard(h("div", { class: "media-card" },
+            this.thumbImg(m, { title: m.filename || "", draggable: false }),
+            h("div", { class: "info" },
+              h("b", null, m.name), h("br"),
+              h("span", { class: "muted" }, `${m.width}×${m.height} · ${fmtBytes(m.bytes)}`, saving > 0 ? ` (−${saving}%)` : ""), h("br"),
+              used ? h("span", { class: "pill acc", title: used }, "verwendet") : h("span", { class: "pill" }, "unbenutzt"),
+              h("div", { class: "row", style: { gap: "0", marginTop: "4px" } }, actions(m, used)))), m));
+        }
+        content.appendChild(grid);
+      } else if (view === "list") {
+        const box = h("div", { class: "mlist" });
+        for (const m of list) {
+          const used = this.mediaUsage(m.id);
+          box.appendChild(draggableCard(h("div", { class: "mrow" },
+            this.thumbImg(m, { class: "thumb", draggable: false }),
+            h("span", { class: "grow", style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, h("b", null, m.name)),
+            used ? h("span", { class: "pill acc", title: used }, "verwendet") : null,
+            actions(m, used)), m));
+        }
+        content.appendChild(box);
+      } else {
+        content.appendChild(h("table", null,
+          h("tr", null, ["", "Name", "Datei", "Maße", "Größe", "Verwendet in", ""].map((t) => h("th", null, t))),
+          list.map((m) => {
+            const used = this.mediaUsage(m.id);
+            return draggableCard(h("tr", null,
+              h("td", null, this.thumbImg(m, { class: "thumb", draggable: false })),
+              h("td", null, h("b", null, m.name)),
+              h("td", { class: "muted", style: { fontSize: "12px", wordBreak: "break-all" } }, m.filename || ""),
+              h("td", { style: { whiteSpace: "nowrap" } }, `${m.width}×${m.height}`),
+              h("td", { style: { whiteSpace: "nowrap" } }, fmtBytes(m.bytes), h("div", { class: "muted", style: { fontSize: "12px" } }, "Original " + fmtBytes(m.orig_bytes || 0))),
+              h("td", { style: { fontSize: "12px" } }, used || h("span", { class: "muted" }, "–")),
+              h("td", { style: { whiteSpace: "nowrap" } }, actions(m, used))), m);
+          })));
+      }
+    };
+
+    const viewBtns = h("span", { class: "seg" }, VIEWS.map(([k, l, path]) =>
+      h("button", { class: "vbtn" + (this.mediaView === k ? " on" : ""), title: l, onclick: () => { this.mediaView = k; this.render(); } }, iconSvg(path))));
+    const cats = [["", "Alle Kategorien"], ...this.data.categories.map((c) => [c.id, c.name])];
+    const toolbar = h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
+      h("h2", { style: { margin: "0 8px 0 0" } }, label),
+      h("span", { style: { flex: "1", minWidth: "140px" } }, text(f, "q", { placeholder: "Suchen…", onChange: fill })),
+      folder === "image" ? sel(f, "category", cats, { onChange: fill }) : null,
+      folder === "image" ? sel(f, "assigned", [["", "Alle Fotos"], ["yes", "Einem Produkt zugeordnet"], ["no", "Nicht zugeordnet"]], { onChange: fill }) : null,
+      viewBtns,
+      btn("Hochladen", () => fileInput.click(), "primary"),
+      fileInput);
+    const pane = h("div", { class: "card mcontent" }, toolbar,
+      h("p", { class: "muted", style: { fontSize: "12px", margin: "-4px 0 10px" } },
+        "Dateien hierher ziehen = als „" + label + "“ hochladen. Bilder auf einen Ordner links ziehen = verschieben."),
+      content);
+    makeDrop(pane, folder);
+    fill();
+    return h("div", { class: "mlayout" }, nav, pane);
   }
 
   mediaUsage(id) {
@@ -571,7 +743,7 @@ class SignagePanel extends HTMLElement {
 
   editMediaMeta(m) {
     const o = { id: m.id, name: m.name, kind: m.kind || "image" };
-    modal(this.root, "Medium", h("div", { class: "grid2" }, field("Name", text(o, "name")), field("Art", sel(o, "kind", MEDIA_KINDS))), [
+    modal(this.root, "Medium", h("div", { class: "grid2" }, field("Name", text(o, "name")), field("Ordner", sel(o, "kind", MEDIA_KINDS))), [
       ["Abbrechen", (c) => c()], ["Speichern", async (c) => { await this.save("media", o); c(); this.render(); }, "primary"],
     ]);
   }
@@ -619,7 +791,7 @@ class SignagePanel extends HTMLElement {
     const sample = this.data.items.find((i) => i.image_id) || this.data.items[0];
     for (const lay of this.data.layouts) {
       const cv = h("canvas", { style: { width: "100%", borderRadius: "6px", background: "#000", aspectRatio: `${lay.width}/${lay.height}`, maxHeight: "300px", objectFit: "contain" } });
-      this.thumb(cv, lay, sample ? this.itemFields(sample) : {}, 300);
+      this.lazyDraw(cv, () => this.thumb(cv, lay, sample ? this.itemFields(sample, true) : {}, 300));
       grid.appendChild(h("div", { class: "card", style: { margin: 0 } }, cv,
         h("div", { class: "row", style: { marginTop: "8px" } },
           h("div", { class: "grow" }, h("b", null, lay.name), h("br"),
@@ -643,7 +815,7 @@ class SignagePanel extends HTMLElement {
     canvas.height = Math.round(layout.height * scale);
     const ctx = canvas.getContext("2d");
     ctx.scale(scale, scale);
-    await renderLayout(ctx, layout, data, this.mediaMap(), { placeholders: true });
+    await renderLayout(ctx, layout, data, this.thumbMap(), { placeholders: true });
   }
 
   openLayout(lay) {
@@ -698,7 +870,7 @@ class SignagePanel extends HTMLElement {
       p.slides.forEach((s, idx) => {
         const [kind, label] = describe(s);
         const cv = h("canvas", { width: 192, height: 108 });
-        this.slideThumb(cv, s, firstItemLayout);
+        this.lazyDraw(cv, () => this.slideThumb(cv, s, firstItemLayout));
         const layOpts = [["", "Zufällig"], ...this.data.layouts.filter((l) => l.purpose !== "static").map((l) => [l.id, l.name])];
         const row = h("div", { class: "slide" + (s.enabled === false ? " off" : ""), draggable: true },
           h("span", { class: "handle" }, iconSvg(I.drag)), cv,
@@ -832,7 +1004,7 @@ class SignagePanel extends HTMLElement {
     const ctx = cv.getContext("2d");
     const W = 3840, H = 2160, sc = cv.width / W;
     ctx.scale(sc, sc);
-    if (s.kind === "media") { const m = this.mediaById(s.media_id); if (m) await renderMedia(ctx, W, H, this.mediaUrl(m), s.fit || "contain", s.background || "#000"); return; }
+    if (s.kind === "media") { const m = this.mediaById(s.media_id); if (m) await renderMedia(ctx, W, H, this.thumbUrl(m), s.fit || "contain", s.background || "#000"); return; }
     if (s.kind === "camera") { ctx.fillStyle = "#223"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#fff"; ctx.font = "500px sans-serif"; ctx.textAlign = "center"; ctx.fillText("📷", W / 2, H * 0.7); return; }
     let item = null;
     if (s.kind === "item") item = this.data.items.find((i) => i.id === s.item_id);
@@ -843,7 +1015,7 @@ class SignagePanel extends HTMLElement {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     ctx.translate((W - lay.width * f) / 2, (H - lay.height * f) / 2);
     ctx.scale(f, f);
-    await renderLayout(ctx, lay, item ? this.itemFields(item) : { restaurant: this.data.settings.restaurant_name }, this.mediaMap());
+    await renderLayout(ctx, lay, item ? this.itemFields(item, true) : { restaurant: this.data.settings.restaurant_name }, this.thumbMap());
   }
 
   async exportPresentation(p) {
@@ -939,7 +1111,7 @@ class SignagePanel extends HTMLElement {
           e.media_ids.forEach((id, idx) => {
             const m = this.mediaById(id);
             thumbs.appendChild(h("div", { style: { position: "relative" } },
-              h("img", { class: "thumb", src: this.mediaUrl(m), style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } }),
+              this.thumbImg(m, { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } }),
               iconBtn(I.del, "Entfernen", () => { e.media_ids.splice(idx, 1); fill(); }, "danger")));
           });
           thumbs.appendChild(btn("+ Plakat", async () => { const m = await this.pickMedia("poster"); if (m) { e.media_ids.push(m.id); fill(); } }, "small"));
@@ -1187,7 +1359,13 @@ class SignagePanel extends HTMLElement {
       sec("Bilder"),
       h("div", { class: "grid2" },
         field("Max. lange Kante (px)", num(s, "image_max_long_edge")),
-        field("WebP-Qualität (1–100)", num(s, "image_quality", { min: 1, max: 100 }))));
+        field("WebP-Qualität (1–100)", num(s, "image_quality", { min: 1, max: 100 }))),
+      h("div", { class: "row", style: { marginTop: "10px" } },
+        btn("Alle Bilder neu optimieren", () => {
+          if (dirty) { this.toast("Bitte zuerst speichern, damit die neuen Werte verwendet werden", true); return; }
+          this.reoptimizeAll(this.data.media);
+        }),
+        h("span", { class: "muted", style: { fontSize: "12px" } }, "Wendet Qualität und max. Kantenlänge auf alle vorhandenen Bilder an. Zuschnitte bleiben erhalten.")));
 
     // ---------------------------------------------------------- Präsentationen
     const pres = h("div", { class: "grid2" },

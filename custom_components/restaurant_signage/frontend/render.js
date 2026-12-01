@@ -15,7 +15,8 @@ export function loadImage(url) {
       img.src = url;
     });
     imageCache.set(url, p);
-    if (imageCache.size > 200) imageCache.delete(imageCache.keys().next().value);
+    // keep memory low (iOS Safari kills tabs that decode many large images)
+    while (imageCache.size > 60) imageCache.delete(imageCache.keys().next().value);
   }
   return imageCache.get(url);
 }

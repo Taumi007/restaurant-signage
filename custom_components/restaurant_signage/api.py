@@ -355,6 +355,7 @@ async def async_import_file(hass: HomeAssistant, sig: Signage, path: str) -> Non
     sig.store.replace_all(data)
     await sig.store.async_save_now()
     sig.reload_players()
+    hass.async_create_background_task(sig.async_ensure_thumbs(), "restaurant_signage_thumbs")
 
 
 class ImportView(HomeAssistantView):
@@ -383,6 +384,7 @@ class ImportView(HomeAssistantView):
         sig.store.replace_all(data)
         await sig.store.async_save_now()
         sig.reload_players()
+        hass.async_create_background_task(sig.async_ensure_thumbs(), "restaurant_signage_thumbs")
         return self.json({"ok": True})
 
 
