@@ -1,0 +1,35 @@
+# Creates a GitHub release (vX.Y.Z) whenever the version in manifest.json changes on main.
+# HACS uses these releases to show proper version numbers and update notifications.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/restaurant_signage/manifest.json
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+      - name: Read version
+        id: v
+        run: echo "version=$(jq -r .version custom_components/restaurant_signage/manifest.json)" >> "$GITHUB_OUTPUT"
+      - name: Create release if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION exists already"; exit 0
+          fi
+          NOTES=$(git log -1 --format=%B -- custom_components/restaurant_signage/manifest.json | sed '/^Co-Authored-By/d;/^Claude-Session/d')
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes "$NOTES"
