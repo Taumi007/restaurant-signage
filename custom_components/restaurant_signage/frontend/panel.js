@@ -1181,6 +1181,9 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "grid2" },
         field("Basis-URL für Player-Links", text(s, "base_url", { placeholder: "http://192.168.1.10:8123" }), "Leer = interne HA-URL. Die Display Casts müssen diese Adresse erreichen."),
         field("Abfrageintervall der Player (s)", num(s, "poll_interval", { min: 5 }))),
+      h("div", { class: "multicheck", style: { flexDirection: "column", alignItems: "flex-start", gap: "8px", marginTop: "10px" } },
+        check(s, "blank_when_off", "Bildschirm schwarz, wenn Gruppe „aus“ (falls der TV selbst nicht abschaltbar ist)"),
+        check(s, "send_url_on_power_on", "Beim Einschalten URL-Skript ausführen")),
       sec("Bilder"),
       h("div", { class: "grid2" },
         field("Max. lange Kante (px)", num(s, "image_max_long_edge")),
@@ -1281,10 +1284,6 @@ class SignagePanel extends HTMLElement {
 
     // ---------------------------------------------------------- Home Assistant
     const ha = h("div", null,
-      sec("Fernseher schalten"),
-      h("div", { class: "multicheck", style: { flexDirection: "column", alignItems: "flex-start", gap: "8px" } },
-        check(s, "blank_when_off", "Bildschirm schwarz, wenn Gruppe „aus“ (falls der TV selbst nicht abschaltbar ist)"),
-        check(s, "send_url_on_power_on", "Beim Einschalten URL-Skript ausführen")),
       sec("Entitäten"),
       h("p", null, "Schalter je Gruppe (TV ein/aus), Select je Gruppe und Fernseher (Präsentation), Buttons für Schnellaktionen, Sensoren (aktuelle Präsentation, Player online, Geöffnet), eine Vorschau-Kamera und ein Kalender."),
       sec("Dienste"),
