@@ -1,7 +1,7 @@
 """Constants for Restaurant Signage."""
 
 DOMAIN = "restaurant_signage"
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 
 STORAGE_KEY = f"{DOMAIN}.data"
 STORAGE_VERSION = 1

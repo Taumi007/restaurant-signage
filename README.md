@@ -56,6 +56,13 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * Ohne aktive Tags laufen nur Layouts **ohne** Tag; Overlays sind dann unsichtbar. Events können auf Gruppen beschränkt sein – die Übersicht zeigt die aktiven Tags je Gruppe.
 * Mehrere Tags können gleichzeitig aktiv sein (z. B. „Winter“ + „Advent“).
 
+### Sondertage automatisch ankündigen
+
+* Unter *Öffnungszeiten → Sondertage*: „Ankündigen ab“ (Standard 7 Tage vorher) und „Liste umfasst“ (Standard 21 Tage).
+* Liegt ein Sondertag in der Ankündigungsfrist, ist automatisch der Tag **„Sondertage“** aktiv – Overlays/Layouts mit diesem Tag erscheinen ohne Kalender-Event.
+* Platzhalter für Text-Ebenen: `{special_days}` (z. B. „Do 24.12. geschlossen“) und `{special_days_with_notes}`
+  („Do 24.12. Heiligabend – geschlossen“), eine Zeile pro Tag; vergangene Tage fallen automatisch heraus.
+
 ### Welche Präsentation läuft?
 
 Priorität (höchste zuerst): manuelle Auswahl am Fernseher → manuelle Auswahl an der Gruppe → Kalender-Event

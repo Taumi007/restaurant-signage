@@ -403,6 +403,11 @@ tr.dragrow .handle .ico{width:20px;height:20px;fill:currentColor}
 .unitinp{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;background:var(--card);overflow:hidden}
 .unitinp input{border:0;width:90px}
 .unitinp .unit{padding:0 10px;color:var(--muted);font-size:13px;border-left:1px solid var(--line);align-self:stretch;display:flex;align-items:center}
+.btn.sqbtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;box-sizing:border-box;color:var(--fg)}
+.btn.sqbtn .ico{width:20px;height:20px;fill:currentColor}
+.inl{cursor:text;border-radius:4px;padding:1px 3px;margin:-1px -3px}
+.inl:hover{background:rgba(3,169,244,.10);outline:1px dashed rgba(3,169,244,.5)}
+.inl-edit{font:inherit;padding:3px 6px;width:100%;max-width:260px;box-sizing:border-box}
 .subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
 .subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
 .subtabs button.on{color:var(--acc);border-color:var(--acc)}

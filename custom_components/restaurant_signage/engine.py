@@ -115,6 +115,41 @@ def next_opening_change(settings: dict[str, Any], now: datetime, days: int = 14)
     return None
 
 
+SPECIAL_TAG = "sondertage"
+WEEKDAY_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+
+
+def upcoming_special_days(settings: dict[str, Any], today: date) -> list[dict[str, Any]]:
+    """Special days from today on within the list window, only if one lies within the lead time."""
+    lead = int(settings.get("special_days_lead", 7) or 0)
+    window = max(lead, int(settings.get("special_days_window", 21) or 0))
+    days = []
+    for sd in settings.get("special_days", []) or []:
+        try:
+            d = date.fromisoformat(str(sd.get("date")))
+        except ValueError:
+            continue
+        if today <= d <= today + timedelta(days=window):
+            days.append((d, sd))
+    days.sort(key=lambda x: x[0])
+    if not any(d <= today + timedelta(days=lead) for d, _ in days):
+        return []
+    out = []
+    for d, sd in days:
+        hours = "geschlossen" if sd.get("closed") else f"{sd.get('open') or '?'}–{sd.get('close') or '?'}"
+        out.append({"date": d, "label": f"{WEEKDAY_SHORT[d.weekday()]} {d.day:02d}.{d.month:02d}.", "hours": hours,
+                    "note": str(sd.get("note") or "").strip()})
+    return out
+
+
+def special_day_fields(settings: dict[str, Any], today: date) -> dict[str, str]:
+    """Template fields {special_days} and {special_days_with_notes} (one line per day)."""
+    days = upcoming_special_days(settings, today)
+    plain = "\n".join(f"{x['label']} {x['hours']}" for x in days)
+    notes = "\n".join(f"{x['label']} {x['note']} – {x['hours']}" if x["note"] else f"{x['label']} {x['hours']}" for x in days)
+    return {"special_days": plain, "special_days_with_notes": notes}
+
+
 def opening_text(settings: dict[str, Any], day: date) -> str:
     """Human readable opening hours of a day ('11:00–14:30, 17:00–22:30')."""
     parts = []
@@ -369,6 +404,9 @@ def build_playlist(
     group_id = group["id"] if group else None
     events = active_events(data, now, group_id)
     themes = active_themes(events)
+    sd_fields = special_day_fields(settings, now.date())
+    if sd_fields["special_days"]:
+        themes.add(SPECIAL_TAG)  # automatic tag while special days are coming up
     pres_id, source = resolve_presentation(data, display, group, events)
     width, height = int(display.get("width") or 3840), int(display.get("height") or 2160)
 
@@ -539,6 +577,8 @@ def build_playlist(
                 slides.extend(extra)
 
     for slide in slides:
+        if isinstance(slide.get("data"), dict):
+            slide["data"].update(sd_fields)
         slide["duration"] = float(slide.get("duration") or default_duration)
         slide["transition"] = slide.get("transition") or default_transition
         for lay_id in slide.get("layouts", []):

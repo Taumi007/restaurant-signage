@@ -319,6 +319,7 @@ class Signage:
     def status(self) -> dict[str, Any]:
         """Overview for the admin panel."""
         now = dt_util.now()
+        settings_all = self.data["settings"]
         displays = []
         for display in self.data["displays"]:
             pl = engine.build_playlist(
@@ -341,7 +342,8 @@ class Signage:
                 "id": group["id"],
                 "power": self.group_power(group["id"]),
                 "desired": engine.group_desired_power(self.data, group, now),
-                "tags": sorted(engine.active_themes(engine.active_events(self.data, now, group["id"]))),
+                "tags": sorted(engine.active_themes(engine.active_events(self.data, now, group["id"]))
+                               | ({engine.SPECIAL_TAG} if engine.upcoming_special_days(settings_all, now.date()) else set())),
                 "events": [{"id": e.get("id"), "title": e.get("title"), "mode": e.get("mode")}
                            for e in engine.active_events(self.data, now, group["id"])],
             })
@@ -358,7 +360,8 @@ class Signage:
             "groups": groups,
             "message": self.message,
             "messages": self.messages,
-            "themes": sorted(engine.active_themes(engine.active_events(self.data, now, None))),
+            "themes": sorted(engine.active_themes(engine.active_events(self.data, now, None))
+                             | ({engine.SPECIAL_TAG} if engine.upcoming_special_days(settings_all, now.date()) else set())),
             "active_events": [
                 e.get("id") for e in self.data["events"] if engine.event_active(e, now)
             ],

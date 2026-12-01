@@ -118,9 +118,34 @@ class SignagePanel extends HTMLElement {
     return s.currency_position === "before" ? `${s.currency} ${t}` : `${t} ${s.currency}`;
   }
 
+  // same rules as the server: list special days of the window if one lies within the lead time
+  specialDayFields() {
+    const s = this.data.settings;
+    const lead = Number(s.special_days_lead ?? 7), win = Math.max(lead, Number(s.special_days_window ?? 21));
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const day = (iso) => { const [y, m, d] = String(iso).split("-").map(Number); return new Date(y, m - 1, d); };
+    const days = (s.special_days || []).map((x) => ({ x, d: day(x.date) }))
+      .filter(({ d }) => !isNaN(d) && d >= today && (d - today) / 86400000 <= win).sort((a, b) => a.d - b.d);
+    if (!days.some(({ d }) => (d - today) / 86400000 <= lead)) return { special_days: "", special_days_with_notes: "" };
+    const lbl = (d) => `${["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d.getDay()]} ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.`;
+    const hrs = (x) => (x.closed ? "geschlossen" : `${x.open || "?"}–${x.close || "?"}`);
+    return {
+      special_days: days.map(({ x, d }) => `${lbl(d)} ${hrs(x)}`).join("\n"),
+      special_days_with_notes: days.map(({ x, d }) => (x.note ? `${lbl(d)} ${x.note} – ${hrs(x)}` : `${lbl(d)} ${hrs(x)}`)).join("\n"),
+    };
+  }
+  // editor/thumbnail preview: real list if special days are coming up, otherwise an example
+  specialDayPreview() {
+    const f = this.specialDayFields();
+    if (f.special_days) return f;
+    return { special_days: "Mi 24.12. geschlossen\nDo 25.12. geschlossen\nMi 31.12. 11:00–15:00",
+      special_days_with_notes: "Mi 24.12. Heiligabend – geschlossen\nDo 25.12. Christtag – geschlossen\nMi 31.12. Silvester – 11:00–15:00" };
+  }
+
   itemFields(item, thumbs = false) {
     const img = this.mediaById(item.image_id);
     return {
+      ...this.specialDayPreview(),
       id: item.id, name: item.name || "", description: item.description || "",
       type: { food: "Speisen", drink: "Getränke" }[item.type] || item.type || "",
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
@@ -303,8 +328,8 @@ class SignagePanel extends HTMLElement {
   }
 
   // "⋮" button opening a menu
-  dotsMenu(items, title = "Mehr") {
-    return h("button", { class: "iconbtn", title, onclick: (e) => contextMenu(e, items()) },
+  dotsMenu(items, title = "Mehr", inRow = false) {
+    return h("button", { class: inRow ? "iconbtn" : "btn sqbtn", title, onclick: (e) => contextMenu(e, items()) },
       iconSvg("M12 8a2 2 0 110-4 2 2 0 010 4m0 6a2 2 0 110-4 2 2 0 010 4m0 6a2 2 0 110-4 2 2 0 010 4z"));
   }
 
@@ -324,15 +349,15 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "row" },
           h("h2", { class: "grow", style: { margin: 0 } }, st.open ? "🟢 Geöffnet" : "🔴 Geschlossen",
             h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || "") + this.nextChangeText(st))),
-          btn("📢 Laufschrift", () => this.messageDialog(null)),
-          btn("Alle ein", () => this.action({ action: "all_power", on: true })),
-          btn("Alle aus", () => this.action({ action: "all_power", on: false })),
           this.dotsMenu(() => [
             ["Alle Player neu laden", () => this.action({ action: "reload" })],
             ["Zeitplan für alle anwenden", () => this.action({ action: "apply_schedule" })],
             ["Laufschrift für alle …", () => this.messageDialog(null)],
             Object.keys(msgs).length ? ["Alle Laufschriften entfernen", () => this.action({ action: "message", text: "" }), "danger"] : null,
-          ], "Alle Fernseher")),
+          ], "Alle Fernseher"),
+          btn("📢 Laufschrift", () => this.messageDialog(null)),
+          btn("Alle aus", () => this.action({ action: "all_power", on: false })),
+          btn("Alle ein", () => this.action({ action: "all_power", on: true }), "primary")),
         this.messageLine(msgs["*"], () => this.messageDialog(null))),
     );
     const groupCard = (g) => {
@@ -350,14 +375,14 @@ class SignagePanel extends HTMLElement {
           h("span", { class: "muted" }, gs.desired === null || gs.desired === undefined ? "manuell" : `Zeitplan: ${gs.desired ? "an" : "aus"}`),
           h("span", { class: "muted" }, "Präsentation:"),
           sel(gsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "groups", id: g.id, value: v }) }),
-          h("button", { class: "btn " + (gs.power ? "primary" : ""), onclick: () => this.action({ action: "group_power", group_id: g.id, on: !gs.power }) },
-            gs.power ? "⏻ Ein" : "⏻ Aus"),
           this.dotsMenu(() => [
             ["Player dieser Gruppe neu laden", () => this.action({ action: "reload", group_id: g.id })],
             ["Zeitplan anwenden", () => this.action({ action: "apply_schedule", group_id: g.id })],
             ["Laufschrift für diese Gruppe …", () => this.messageDialog(g)],
             msgs[g.id] ? ["Laufschrift dieser Gruppe entfernen", () => this.action({ action: "message", text: "", groups: [g.id] }), "danger"] : null,
-          ], "Gruppe " + g.name)),
+          ], "Gruppe " + g.name),
+          h("button", { class: "btn " + (gs.power ? "primary" : ""), onclick: () => this.action({ action: "group_power", group_id: g.id, on: !gs.power }) },
+            gs.power ? "⏻ Ein" : "⏻ Aus")),
         this.messageLine(msgs[g.id], () => this.messageDialog(g)),
         displays.length ? this.displayTable(displays, st) : h("p", { class: "muted" }, "Keine Fernseher in dieser Gruppe."));
     };
@@ -394,7 +419,7 @@ class SignagePanel extends HTMLElement {
           h("td", { style: { whiteSpace: "nowrap" } },
             iconBtn(I.play, "Vorschau", () => this.previewDisplay(d)),
             iconBtn(I.copy, "Player-URL kopieren", () => this.copy(ds.url || "")),
-            this.dotsMenu(menu, d.name))), menu);
+            this.dotsMenu(menu, d.name, true))), menu);
       }));
   }
 
@@ -427,10 +452,19 @@ class SignagePanel extends HTMLElement {
           const m = this.mediaById(i.image_id);
           return withMenu(h("tr", { class: i.active === false ? "inactive" : "", ondblclick: () => this.editItem(i) },
             h("td", null, m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" })),
-            h("td", null, h("b", null, i.name), h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))),
-            h("td", null, this.catName(i.category), h("div", { class: "muted", style: { fontSize: "12px" } }, i.type === "drink" ? "Getränk" : "Speise")),
-            h("td", null, this.formatPrice(i.price), i.price_label ? ` (${i.price_label})` : "",
-              i.price2 ? h("div", { class: "muted" }, this.formatPrice(i.price2), i.price2_label ? ` (${i.price2_label})` : "") : null),
+            h("td", null,
+              this.inline(h("b", null, i.name), { value: i.name, onSave: (v) => this.saveField("items", i.id, { name: v }) }),
+              h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))),
+            h("td", null,
+              this.inline(h("div", null, this.catName(i.category) || "–"), { kind: "select", value: i.category || "",
+                options: [["", "– ohne –"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])],
+                onSave: (v) => this.saveField("items", i.id, { category: v }) }),
+              h("div", { class: "muted", style: { fontSize: "12px" } }, i.type === "drink" ? "Getränk" : "Speise")),
+            h("td", { style: { whiteSpace: "nowrap" } },
+              this.inline(h("div", null, this.formatPrice(i.price) || "–", i.price_label ? ` (${i.price_label})` : ""),
+                { kind: "price", value: i.price, onSave: (v) => this.saveField("items", i.id, { price: v }) }),
+              this.inline(h("div", { class: "muted" }, i.price2 ? [this.formatPrice(i.price2), i.price2_label ? ` (${i.price2_label})` : ""] : "+ 2. Preis"),
+                { kind: "price", value: i.price2, title: "Doppelklick: 2. Preis bearbeiten", onSave: (v) => this.saveField("items", i.id, { price2: v }) })),
             h("td", null, h("input", { type: "checkbox", checked: i.active !== false, onchange: (e) => this.save("items", { id: i.id, active: e.target.checked }) })),
             h("td", { style: { whiteSpace: "nowrap" } },
               iconBtn(I.edit, "Bearbeiten", () => this.editItem(i)),
@@ -475,6 +509,59 @@ class SignagePanel extends HTMLElement {
     return wrap;
   }
 
+  /**
+   * Inline editing: double click on el turns it into an input/select.
+   * Enter or leaving the field saves via onSave(value) (may be async), Esc cancels.
+   * kind: "text" | "price" | "select" (options: [[value, label]]).
+   */
+  inline(el, { kind = "text", value, options = [], onSave, title = "Doppelklick zum Bearbeiten" }) {
+    el.classList.add("inl");
+    el.title = title;
+    el.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      if (el.querySelector(".inl-edit")) return;
+      const prev = [...el.childNodes];
+      let done = false;
+      const input = kind === "select"
+        ? h("select", { class: "inl-edit" }, options.map(([v, l]) => h("option", { value: v }, l)))
+        : h("input", { class: "inl-edit", type: "text", inputmode: kind === "price" ? "decimal" : "text" });
+      input.value = kind === "price" ? (value === null || value === undefined ? "" : String(value).replace(".", this.data.settings.decimal_separator || ",")) : (value ?? "");
+      const restore = () => { el.innerHTML = ""; el.append(...prev); };
+      const finish = async (save) => {
+        if (done) return;
+        done = true;
+        if (!save) { restore(); return; }
+        let v = input.value;
+        if (kind === "price") {
+          v = v.trim() === "" ? null : Number(v.replace(/\s/g, "").replace(",", "."));
+          if (v !== null && isNaN(v)) { this.toast("Ungültiger Preis", true); restore(); return; }
+        } else if (kind === "text") {
+          v = v.trim();
+          if (!v) { restore(); return; }
+        }
+        if (v === value || (kind === "select" && String(v) === String(value))) { restore(); return; }
+        try { await onSave(v); } catch (err) { this.toast(err.message, true); restore(); }
+      };
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+        else if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+      });
+      input.addEventListener("blur", () => finish(true));
+      if (kind === "select") input.addEventListener("change", () => finish(true));
+      input.addEventListener("click", (ev) => ev.stopPropagation());
+      el.innerHTML = "";
+      el.appendChild(input);
+      input.focus();
+      if (input.select) input.select();
+    });
+    return el;
+  }
+
+  async saveField(coll, id, patch) {
+    await this.save(coll, { id, ...patch });
+    this.render();
+  }
+
   catSort(id) { const c = this.data.categories.find((x) => x.id === id); return c ? (c.sort || 0) : 9999; }
 
   categoriesCard(head, tabBar) {
@@ -494,8 +581,9 @@ class SignagePanel extends HTMLElement {
     const rows = cats.map((c, idx) => {
       const tr = withMenu(h("tr", { class: "dragrow", draggable: true, ondblclick: () => this.editCategory(clone(c)) },
         h("td", { class: "handle", title: "Ziehen zum Sortieren", style: { width: "1%" } }, iconSvg(I.drag)),
-        h("td", null, h("b", null, c.name)),
-        h("td", null, c.type === "drink" ? "Getränke" : "Speisen"),
+        h("td", null, this.inline(h("b", null, c.name), { value: c.name, onSave: (v) => this.saveField("categories", c.id, { name: v }) })),
+        h("td", null, this.inline(h("span", null, c.type === "drink" ? "Getränke" : "Speisen"), { kind: "select", value: c.type || "food",
+          options: [["food", "Speisen"], ["drink", "Getränke"]], onSave: (v) => this.saveField("categories", c.id, { type: v }) })),
         h("td", null, this.data.items.filter((i) => i.category === c.id).length),
         h("td", null, iconBtn(I.up, "Nach oben", () => reorder(idx, idx - 1 < 0 ? 0 : idx - 1)),
           iconBtn(I.down, "Nach unten", () => reorder(idx, Math.min(cats.length - 1, idx + 1))),
@@ -1232,7 +1320,7 @@ class SignagePanel extends HTMLElement {
           iconBtn(I.up, "Nach oben", () => moveTo(idx - 1)),
           iconBtn(I.down, "Nach unten", () => moveTo(idx + 1)),
           iconBtn(I.del, "Entfernen", () => { p.slides.splice(idx, 1); dirty(); renderSlides(); }, "danger"),
-          this.dotsMenu(menu, "Mehr")), menu);
+          this.dotsMenu(menu, "Mehr", true)), menu);
         row.addEventListener("dragstart", (e) => { dragIdx = idx; e.dataTransfer.effectAllowed = "move"; });
         row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("dragover"); });
         row.addEventListener("dragleave", () => row.classList.remove("dragover"));
@@ -1396,7 +1484,7 @@ class SignagePanel extends HTMLElement {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     ctx.translate((W - lay.width * f) / 2, (H - lay.height * f) / 2);
     ctx.scale(f, f);
-    await renderLayout(ctx, lay, item ? this.itemFields(item, true) : { restaurant: this.data.settings.restaurant_name }, this.thumbMap());
+    await renderLayout(ctx, lay, item ? this.itemFields(item, true) : { ...this.specialDayPreview(), restaurant: this.data.settings.restaurant_name }, this.thumbMap());
   }
 
   async exportPresentation(p) {
@@ -1731,7 +1819,8 @@ class SignagePanel extends HTMLElement {
     };
     renderSpec();
     const saveHours = async () => {
-      await this.api("PUT", "/settings", { opening_hours: s.opening_hours, special_days: s.special_days, pre_run_min: s.pre_run_min, post_run_min: s.post_run_min });
+      await this.api("PUT", "/settings", { opening_hours: s.opening_hours, special_days: s.special_days, pre_run_min: s.pre_run_min, post_run_min: s.post_run_min,
+        special_days_lead: s.special_days_lead, special_days_window: s.special_days_window });
       this.unsaved = false;
       await this.refresh(); this.toast("Gespeichert");
     };
@@ -1746,7 +1835,16 @@ class SignagePanel extends HTMLElement {
           field("Nachlauf (nach Schließung ausschalten)", h("span", { class: "unitinp" }, num(s, "post_run_min", { min: 0 }), h("span", { class: "unit" }, "Minuten"))))),
       h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Sondertage (Feiertage, Betriebsurlaub)"),
         btn("+ Sondertag", () => { s.special_days.push({ date: isoDate(new Date()), closed: true }); renderSpec(); }), save2),
-        specBox));
+        specBox,
+        h("h3", { class: "sec" }, "Anzeige auf den Fernsehern"),
+        h("div", { class: "row" },
+          field("Ankündigen ab", h("span", { class: "unitinp" }, num(s, "special_days_lead", { min: 0, placeholder: "7" }), h("span", { class: "unit" }, "Tage vorher"))),
+          field("Liste umfasst", h("span", { class: "unitinp" }, num(s, "special_days_window", { min: 1, placeholder: "21" }), h("span", { class: "unit" }, "Tage ab heute")))),
+        h("p", { class: "muted", style: { fontSize: "13px" } },
+          "Liegt ein Sondertag innerhalb der Ankündigungsfrist, wird automatisch der Tag ", h("span", { class: "tag", style: { paddingRight: "10px" } }, "Sondertage"),
+          " aktiv – Overlays und Layouts mit diesem Tag erscheinen dann von selbst (ohne Kalender-Event). In Text-Ebenen liefern ",
+          h("span", { class: "pill mono" }, "{special_days}"), " und ", h("span", { class: "pill mono" }, "{special_days_with_notes}"),
+          " die Liste aller Sondertage im Zeitraum, eine Zeile pro Tag; vergangene Tage fallen automatisch heraus.")));
     // any edit / added or removed row marks the page as unsaved
     root.addEventListener("input", mark);
     root.addEventListener("change", mark);
