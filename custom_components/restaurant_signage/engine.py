@@ -445,6 +445,14 @@ def build_playlist(
             "transition": base.get("transition") or "",
         }
 
+    def static_slide(layout_id: str, duration: Any = None, transition: Any = None) -> dict[str, Any]:
+        return {
+            "kind": "item", "item_id": "", "layouts": [layout_id],
+            "data": {"restaurant": settings.get("restaurant_name", ""), "name": "", "description": "",
+                     "price": "", "image": "", "highlighted": False, "highlight_label": ""},
+            "duration": duration, "transition": transition or "",
+        }
+
     base_slides: list[dict[str, Any]] = []
     for slide in pres.get("slides", []):
         if slide.get("enabled") is False:
@@ -477,12 +485,7 @@ def build_playlist(
                 })
         elif kind == "layout":
             # static layout without item (e.g. "Happy hour" poster built in the editor)
-            base_slides.append({
-                "kind": "item", "item_id": "", "layouts": [slide.get("layout_id")],
-                "data": {"restaurant": settings.get("restaurant_name", ""), "name": "", "description": "",
-                         "price": "", "image": "", "highlighted": False, "highlight_label": ""},
-                "duration": slide.get("duration"), "transition": slide.get("transition") or "",
-            })
+            base_slides.append(static_slide(slide.get("layout_id"), slide.get("duration"), slide.get("transition")))
 
     if pres.get("shuffle"):
         rng.shuffle(base_slides)
@@ -492,10 +495,18 @@ def build_playlist(
     for ev in events:
         every = int(ev.get("every_n") or 0)
         if ev.get("mode") == "poster":
-            media_ids = ev.get("media_ids") or ([ev["media_id"]] if ev.get("media_id") else [])
+            # entries: [{kind: media|layout, id}] in display order (older events: media_ids only)
+            entries = ev.get("entries")
+            if not entries:
+                media_ids = ev.get("media_ids") or ([ev["media_id"]] if ev.get("media_id") else [])
+                entries = [{"kind": "media", "id": mid} for mid in media_ids]
             posters = []
-            for mid in media_ids:
-                media = _by_id(data.get("media", []), mid)
+            for entry in entries:
+                if entry.get("kind") == "layout":
+                    if _by_id(data.get("layouts", []), entry.get("id")):
+                        posters.append(static_slide(entry["id"], ev.get("duration"), ev.get("transition")))
+                    continue
+                media = _by_id(data.get("media", []), entry.get("id"))
                 if media:
                     posters.append(_media_slide(media, media_url, {
                         "duration": ev.get("duration"), "fit": ev.get("fit"), "transition": ev.get("transition"),

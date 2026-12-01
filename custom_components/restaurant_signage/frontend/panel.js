@@ -12,7 +12,7 @@ const MEDIA_URL = "/restaurant_signage_media";
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WEEKDAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schieben ←"], ["slideup", "Schieben ↑"], ["zoom", "Zoom"], ["kenburns", "Ken Burns (langsamer Zoom)"], ["cut", "Harter Schnitt"]];
-const MODES = [["theme", "Thema (Layouts & Overlays mit Tag)"], ["poster", "Plakat einblenden"], ["highlight", "Produkte hervorheben"], ["override", "Präsentation ersetzen"]];
+const MODES = [["theme", "Thema (Layouts & Overlays mit Tag)"], ["poster", "Plakat / Folie einblenden"], ["highlight", "Produkte hervorheben"], ["override", "Präsentation ersetzen"]];
 const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
 const TABS = [
@@ -1349,6 +1349,8 @@ class SignagePanel extends HTMLElement {
     e.groups = e.groups || [];
     e.item_ids = e.item_ids || [];
     e.media_ids = e.media_ids || (e.media_id ? [e.media_id] : []);
+    // poster events: ordered list of images and static layouts (older events only had media_ids)
+    e.entries = e.entries || e.media_ids.map((id) => ({ kind: "media", id }));
     if (e.enabled === undefined) e.enabled = true;
     const sec = (t) => h("h3", { class: "sec", style: { marginTop: "4px" } }, t);
 
@@ -1369,23 +1371,48 @@ class SignagePanel extends HTMLElement {
     const renderMode = () => {
       modeBox.innerHTML = "";
       if (e.mode === "poster") {
-        const thumbs = h("div", { class: "row" });
+        const thumbs = h("div", { class: "row", style: { alignItems: "flex-start" } });
+        const statics = this.data.layouts.filter((l) => l.purpose === "static");
+        const addLay = { id: "" };
         const fill = () => {
           thumbs.innerHTML = "";
-          e.media_ids.forEach((id, idx) => {
-            const m = this.mediaById(id);
-            thumbs.appendChild(h("div", { style: { position: "relative" } },
-              this.thumbImg(m, { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } }),
-              iconBtn(I.del, "Entfernen", () => { e.media_ids.splice(idx, 1); fill(); }, "danger")));
+          e.entries.forEach((en, idx) => {
+            const move = (d) => { const j = idx + d; if (j < 0 || j >= e.entries.length) return; [e.entries[idx], e.entries[j]] = [e.entries[j], e.entries[idx]]; fill(); };
+            let pic, label;
+            if (en.kind === "layout") {
+              const lay = this.data.layouts.find((l) => l.id === en.id);
+              pic = h("canvas", { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } });
+              if (lay) this.thumb(pic, lay, { restaurant: this.data.settings.restaurant_name }, 240);
+              label = lay ? "Layout: " + lay.name : "⚠ Layout gelöscht";
+            } else {
+              const m = this.mediaById(en.id);
+              pic = this.thumbImg(m, { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } });
+              label = m ? m.name : "⚠ Bild gelöscht";
+            }
+            thumbs.appendChild(withMenu(h("div", { style: { width: "124px" } }, pic,
+              h("div", { class: "muted", style: { fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: label }, label),
+              h("div", { class: "row", style: { gap: "0" } },
+                iconBtn("M15.4 7.4L14 6l-6 6 6 6 1.4-1.4L10.8 12z", "Nach vorne", () => move(-1)),
+                iconBtn("M8.6 16.6L10 18l6-6-6-6-1.4 1.4 4.6 4.6z", "Nach hinten", () => move(1)),
+                iconBtn(I.del, "Entfernen", () => { e.entries.splice(idx, 1); fill(); }, "danger"))), () => [
+              ["Nach vorne", () => move(-1), "", idx === 0],
+              ["Nach hinten", () => move(1), "", idx === e.entries.length - 1],
+              "-",
+              ["Entfernen", () => { e.entries.splice(idx, 1); fill(); }, "danger"],
+            ]));
           });
-          thumbs.appendChild(btn("+ Plakat", async () => { const m = await this.pickMedia("poster"); if (m) { e.media_ids.push(m.id); fill(); } }, "small"));
+          thumbs.appendChild(h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+            btn("+ Bild / Plakat", async () => { const m = await this.pickMedia("poster"); if (m) { e.entries.push({ kind: "media", id: m.id }); fill(); } }, "small"),
+            statics.length
+              ? sel(addLay, "id", [["", "+ Statisches Layout …"], ...statics.map((l) => [l.id, l.name])], { onChange: (v) => { if (v) { e.entries.push({ kind: "layout", id: v }); addLay.id = ""; fill(); } } })
+              : h("span", { class: "muted", style: { fontSize: "12px", maxWidth: "200px" } }, "Für Layouts hier: unter Layouts ein Layout mit Zweck „Statisch“ anlegen.")));
         };
         fill();
-        modeBox.append(field("Plakate (werden abwechselnd gezeigt)", thumbs),
+        modeBox.append(field("Folien (werden abwechselnd eingeblendet)", thumbs),
           h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1fr", marginTop: "8px" } },
             field("Alle n Folien einblenden", num(e, "every_n", { min: 0 }), "0 = einmal pro Durchlauf am Ende"),
             field("Dauer (s)", num(e, "duration", { placeholder: "Standard" })),
-            field("Einpassen", sel(e, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]]))));
+            field("Bilder einpassen", sel(e, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]]))));
       } else if (e.mode === "highlight") {
         const layOpts = [["", "Automatisch (Aktions-Layouts, sonst normale)"], ...this.data.layouts.map((l) => [l.id, l.name])];
         modeBox.append(
@@ -1449,6 +1476,7 @@ class SignagePanel extends HTMLElement {
       ["Speichern", async (c) => {
         if (!e.title) { this.toast("Titel fehlt", true); return; }
         delete e.media_id;
+        if (e.mode === "poster") e.media_ids = e.entries.filter((x) => x.kind === "media").map((x) => x.id);
         await this.save("events", e); c(); this.render();
       }, "primary"],
     ], { wide: true });
