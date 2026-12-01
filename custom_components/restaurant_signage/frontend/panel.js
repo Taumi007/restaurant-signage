@@ -786,27 +786,86 @@ class SignagePanel extends HTMLElement {
   }
 
   // ================================================================== LAYOUTS
+  formatLabel(w, hgt) {
+    const names = { "3840x2160": "4K Querformat", "2160x3840": "4K Hochformat", "1920x1080": "Full HD Querformat", "1080x1920": "Full HD Hochformat" };
+    return names[`${w}x${hgt}`] || `${w}×${hgt} ${w >= hgt ? "Querformat" : "Hochformat"}`;
+  }
+
   tab_layouts() {
-    const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" } });
+    const PURPOSE = { item: "Produkt", highlight: "Aktion", static: "Statisch" };
+    const VIEWS = [
+      ["grid", "Raster", "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"],
+      ["list", "Liste", "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"],
+    ];
+    const f = this.layoutFilter = this.layoutFilter || { format: "", purpose: "", active: "" };
+    if (!VIEWS.some(([k]) => k === this.layoutView)) this.layoutView = "grid";
+    const fmtKey = (l) => `${l.width}x${l.height}`;
+    // sort: format (landscape first, larger first), then name A–Z
+    const fmtRank = (l) => [(l.width >= l.height ? 0 : 1), -(l.width * l.height)];
+    const sorted = [...this.data.layouts].sort((a, b) => {
+      const ra = fmtRank(a), rb = fmtRank(b);
+      return (ra[0] - rb[0]) || (ra[1] - rb[1]) || (a.name || "").localeCompare(b.name || "", "de", { sensitivity: "base" });
+    });
+    const formats = [];
+    for (const l of sorted) if (!formats.some(([k]) => k === fmtKey(l))) formats.push([fmtKey(l), this.formatLabel(l.width, l.height)]);
     const sample = this.data.items.find((i) => i.image_id) || this.data.items[0];
-    for (const lay of this.data.layouts) {
-      const cv = h("canvas", { style: { width: "100%", borderRadius: "6px", background: "#000", aspectRatio: `${lay.width}/${lay.height}`, maxHeight: "300px", objectFit: "contain" } });
-      this.lazyDraw(cv, () => this.thumb(cv, lay, sample ? this.itemFields(sample, true) : {}, 300));
-      grid.appendChild(h("div", { class: "card", style: { margin: 0 } }, cv,
-        h("div", { class: "row", style: { marginTop: "8px" } },
-          h("div", { class: "grow" }, h("b", null, lay.name), h("br"),
-            h("span", { class: "muted", style: { fontSize: "12px" } }, `${lay.width}×${lay.height} · ${{ item: "Produkt", highlight: "Aktion", static: "Statisch" }[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`)),
-          iconBtn(I.edit, "Bearbeiten", () => this.openLayout(lay)),
-          iconBtn(I.copy, "Duplizieren", async () => { const c = clone(lay); delete c.id; c.name += " (Kopie)"; await this.save("layouts", c); this.render(); }),
-          iconBtn(I.del, "Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"))));
-    }
+    const content = h("div");
+    const actions = (lay) => h("span", { style: { whiteSpace: "nowrap" } },
+      iconBtn(I.edit, "Bearbeiten", () => this.openLayout(lay)),
+      iconBtn(I.copy, "Duplizieren", async () => { const c = clone(lay); delete c.id; c.name += " (Kopie)"; await this.save("layouts", c); this.render(); }),
+      iconBtn(I.del, "Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"));
+    const preview = (lay, width, style) => {
+      const cv = h("canvas", { style: { borderRadius: "6px", background: "#000", aspectRatio: `${lay.width}/${lay.height}`, objectFit: "contain", ...style } });
+      this.lazyDraw(cv, () => this.thumb(cv, lay, sample ? this.itemFields(sample, true) : {}, width));
+      return cv;
+    };
+    const fill = () => {
+      content.innerHTML = "";
+      const list = sorted.filter((l) => (!f.format || fmtKey(l) === f.format)
+        && (!f.purpose || (l.purpose || "item") === f.purpose)
+        && (!f.active || (f.active === "yes" ? l.enabled !== false : l.enabled === false)));
+      if (!list.length) { content.appendChild(h("p", { class: "muted" }, "Keine Layouts für diesen Filter.")); return; }
+      if (this.layoutView === "grid") {
+        const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" } });
+        for (const lay of list) {
+          grid.appendChild(h("div", { class: "card", style: { margin: 0, cursor: "pointer" }, ondblclick: () => this.openLayout(lay) },
+            preview(lay, 300, { width: "100%", maxHeight: "300px" }),
+            h("div", { class: "row", style: { marginTop: "8px" } },
+              h("div", { class: "grow" }, h("b", null, lay.name), h("br"),
+                h("span", { class: "muted", style: { fontSize: "12px" } }, `${this.formatLabel(lay.width, lay.height)} · ${PURPOSE[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`)),
+              actions(lay))));
+        }
+        content.appendChild(grid);
+      } else {
+        content.appendChild(h("table", null,
+          h("tr", null, ["", "Name", "Format", "Zweck", "Aktiv", "Gewichtung", ""].map((t) => h("th", null, t))),
+          list.map((lay) => h("tr", { class: lay.enabled === false ? "inactive" : "", ondblclick: () => this.openLayout(lay) },
+            h("td", null, preview(lay, 120, { height: "48px", width: "auto", display: "block" })),
+            h("td", null, h("b", null, lay.name)),
+            h("td", { style: { whiteSpace: "nowrap" } }, this.formatLabel(lay.width, lay.height)),
+            h("td", null, PURPOSE[lay.purpose || "item"]),
+            h("td", null, h("input", { type: "checkbox", checked: lay.enabled !== false, title: "Aktiv (wird in der Zufallsauswahl verwendet)",
+              onchange: async (e) => { await this.save("layouts", { id: lay.id, enabled: e.target.checked }); } })),
+            h("td", null, lay.weight || 1),
+            h("td", null, actions(lay))))));
+      }
+    };
+    fill();
+    const viewBtns = h("span", { class: "seg" }, VIEWS.map(([k, l, path]) =>
+      h("button", { class: "vbtn" + (this.layoutView === k ? " on" : ""), title: l, onclick: () => { this.layoutView = k; this.render(); } }, iconSvg(path))));
     return h("div", { class: "card" },
       h("div", { class: "row", style: { marginBottom: "12px" } },
         h("h2", { class: "grow", style: { margin: 0 } }, "Layouts"),
-        h("span", { class: "muted" }, "Aktive Produkt-Layouts wechseln sich zufällig ab."),
         btn("+ Querformat", () => this.openLayout({ name: "Neues Layout", width: 3840, height: 2160, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
         btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }))),
-      grid);
+      h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
+        sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
+        sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["static", "Statisch (Plakat / Folie)"]], { onChange: fill }),
+        sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive (Zufallsauswahl)"], ["no", "Nur inaktive"]], { onChange: fill }),
+        h("span", { class: "grow" }),
+        h("span", { class: "muted", style: { fontSize: "12px" } }, "Aktive Produkt-Layouts wechseln sich zufällig ab."),
+        viewBtns),
+      content);
   }
 
   async thumb(canvas, layout, data, width) {
@@ -1069,7 +1128,10 @@ class SignagePanel extends HTMLElement {
         evs.map((e) => h("span", { class: "ev " + e.mode, title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}`, onclick: () => this.editEvent(clone(e)) },
           (e.time_from ? e.time_from + " " : "") + e.title))));
     }
-    const rows = [...this.data.events].sort((a, b) => String(a.date_from || "").localeCompare(String(b.date_from || "")));
+    const pastCount = this.data.events.filter((e) => e.date_to && e.date_to < todayIso).length;
+    const rows = [...this.data.events]
+      .filter((e) => this.showPastEvents || !(e.date_to && e.date_to < todayIso))
+      .sort((a, b) => String(a.date_from || "").localeCompare(String(b.date_from || "")));
     const active = new Set((this.status && this.status.active_events) || []);
     return h("div", null,
       h("div", { class: "card" },
@@ -1082,7 +1144,11 @@ class SignagePanel extends HTMLElement {
           h("span", { class: "ev poster", style: { display: "inline" } }, "Plakat"), h("span", { class: "ev highlight", style: { display: "inline" } }, "Hervorhebung"), h("span", { class: "ev override", style: { display: "inline" } }, "Präsentation"),
           btn("+ Event", () => this.editEvent({ mode: "poster", enabled: true, date_from: todayIso, every_n: 4 }), "primary")),
         cal, h("small", { class: "muted" }, "Doppelklick auf einen Tag legt ein Event an.")),
-      h("div", { class: "card" }, h("h2", null, "Alle Events"),
+      h("div", { class: "card" },
+        h("div", { class: "row", style: { marginBottom: "8px" } },
+          h("h2", { class: "grow", style: { margin: 0 } }, "Alle Events"),
+          check({ v: !!this.showPastEvents }, "v", `Vergangene Events anzeigen (${pastCount})`, { onChange: (v) => { this.showPastEvents = v; this.render(); } })),
+        rows.length ? null : h("p", { class: "muted" }, "Keine anstehenden Events."),
         h("table", null, h("tr", null, ["", "Titel", "Art", "Zeitraum", "Zeit", "Gruppen", ""].map((t) => h("th", null, t))),
           rows.map((e) => h("tr", { class: e.enabled === false ? "inactive" : "" },
             h("td", null, h("span", { class: "dot " + (active.has(e.id) ? "on" : ""), title: active.has(e.id) ? "gerade aktiv" : "" })),
@@ -1097,10 +1163,26 @@ class SignagePanel extends HTMLElement {
   }
 
   editEvent(e) {
-    e.weekdays = e.weekdays || [];
+    e.weekdays = (e.weekdays || []).map(Number);
     e.groups = e.groups || [];
     e.item_ids = e.item_ids || [];
     e.media_ids = e.media_ids || (e.media_id ? [e.media_id] : []);
+    if (e.enabled === undefined) e.enabled = true;
+    const sec = (t) => h("h3", { class: "sec", style: { marginTop: "4px" } }, t);
+
+    // weekday toggle buttons (none pressed = daily)
+    const wdBox = h("div", { class: "toggles" });
+    const renderWd = () => {
+      wdBox.innerHTML = "";
+      WEEKDAYS.forEach((d, i) => wdBox.appendChild(h("button", { class: "tgl" + (e.weekdays.includes(i) ? " on" : ""), onclick: (ev) => {
+        ev.preventDefault();
+        e.weekdays = e.weekdays.includes(i) ? e.weekdays.filter((x) => x !== i) : [...e.weekdays, i].sort();
+        renderWd();
+      } }, d)));
+      wdBox.appendChild(h("span", { class: "muted", style: { fontSize: "12px", marginLeft: "6px" } }, e.weekdays.length ? "" : "täglich"));
+    };
+    renderWd();
+
     const modeBox = h("div");
     const renderMode = () => {
       modeBox.innerHTML = "";
@@ -1118,44 +1200,47 @@ class SignagePanel extends HTMLElement {
         };
         fill();
         modeBox.append(field("Plakate (werden abwechselnd gezeigt)", thumbs),
-          h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1fr" } },
+          h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1fr", marginTop: "8px" } },
             field("Alle n Folien einblenden", num(e, "every_n", { min: 0 }), "0 = einmal pro Durchlauf am Ende"),
-            field("Dauer s", num(e, "duration", { placeholder: "Standard" })),
+            field("Dauer (s)", num(e, "duration", { placeholder: "Standard" })),
             field("Einpassen", sel(e, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]]))));
       } else if (e.mode === "highlight") {
         const layOpts = [["", "Automatisch (Aktions-Layouts, sonst normale)"], ...this.data.layouts.map((l) => [l.id, l.name])];
         modeBox.append(
-          h("div", { class: "grid2" },
-            field("Aktions-Text ({highlight_label})", text(e, "label", { placeholder: "z. B. Spargelwochen" })),
-            field("Layout", sel(e, "layout_id", layOpts))),
           h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
+            field("Aktions-Text ({highlight_label})", text(e, "label", { placeholder: "z. B. Spargelwochen" })),
+            field("Layout", sel(e, "layout_id", layOpts)),
             field("Zusätzlich alle n Folien einschieben", num(e, "every_n", { min: 0 }), "0 = nur in bestehender Präsentation markieren"),
-            field("Dauer s", num(e, "duration", { placeholder: "Standard" }))),
-          field("Produkte", h("div", { style: { maxHeight: "220px", overflow: "auto", border: "1px solid var(--line)", borderRadius: "6px", padding: "6px" } },
-            multiCheck(e.item_ids, this.data.items.map((i) => [i.id, `${i.name} (${this.catName(i.category)})`]), (v) => (e.item_ids = v)))));
+            field("Dauer (s)", num(e, "duration", { placeholder: "Standard" }))),
+          this.itemPickerTable(e));
       } else if (e.mode === "override") {
         modeBox.append(
-          h("div", { class: "grid2" },
+          h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
             field("Präsentation", sel(e, "presentation_id", this.presentationOptions(null))),
             field("Priorität (höher gewinnt)", num(e, "priority"))),
           h("p", { class: "muted", style: { fontSize: "12px" } }, "Manuelle Auswahl (Select in HA / Übersicht) hat immer Vorrang vor dem Kalender."));
       }
     };
     renderMode();
-    const content = h("div", null,
-      h("div", { class: "grid2" },
-        field("Titel", text(e, "title", { placeholder: "z. B. Weihnachtsfeier Firma X" })),
-        field("Art", sel(e, "mode", MODES, { onChange: renderMode }))),
-      h("div", { class: "grid2", style: { gridTemplateColumns: "repeat(4,1fr)", marginTop: "8px" } },
-        field("Von Datum", text(e, "date_from", { type: "date" })), field("Bis Datum", text(e, "date_to", { type: "date" })),
-        field("Von Uhrzeit", text(e, "time_from", { type: "time" })), field("Bis Uhrzeit", text(e, "time_to", { type: "time" }))),
+
+    const left = h("div", null,
+      sec("Wann"),
+      h("div", { class: "row", style: { alignItems: "flex-end" } },
+        h("span", { class: "grow" }, field("Titel", text(e, "title", { placeholder: "z. B. Weihnachtsfeier Firma X" }))),
+        h("span", { style: { paddingBottom: "8px" } }, check(e, "enabled", "Aktiv"))),
+      h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr", marginTop: "8px" } },
+        field("Datum von", text(e, "date_from", { type: "date" })), field("Datum bis", text(e, "date_to", { type: "date" })),
+        field("Zeit von", text(e, "time_from", { type: "time" })), field("Zeit bis", text(e, "time_to", { type: "time" }))),
       h("small", { class: "muted" }, "Leere Felder = unbegrenzt / ganztägig. Zeitfenster über Mitternacht (z. B. 18:00–02:00) werden unterstützt."),
-      field("Nur an Wochentagen (leer = täglich)", multiCheck(e.weekdays, WEEKDAYS.map((d, i) => [i, d]), (v) => (e.weekdays = v))),
-      field("Nur für Gruppen (leer = alle)", multiCheck(e.groups, this.data.groups.map((g) => [g.id, g.name]), (v) => (e.groups = v))),
-      h("div", { class: "row", style: { margin: "8px 0" } },
-        check(e, "enabled", "Aktiv"),
-        check(e, "power_on", "Fernseher während des Events einschalten (auch außerhalb der Öffnungszeiten)")),
-      h("hr", { style: { border: 0, borderTop: "1px solid var(--line)" } }), modeBox);
+      h("div", { class: "field", style: { marginTop: "10px" } }, h("span", { class: "lbl" }, "Wochentage"), wdBox));
+    const right = h("div", null,
+      sec("Player"),
+      field("Gruppen (leer = alle)", multiCheck(e.groups, this.data.groups.map((g) => [g.id, g.name]), (v) => (e.groups = v))),
+      h("div", { style: { margin: "6px 0 12px" } }, check(e, "power_on", "Fernseher während des Events einschalten (auch außerhalb der Öffnungszeiten)")),
+      sec("Einstellungen"),
+      field("Art", sel(e, "mode", MODES, { onChange: renderMode })),
+      h("div", { style: { marginTop: "8px" } }, modeBox));
+    const content = h("div", { class: "evdlg" }, left, right);
     modal(this.root, e.id ? "Event bearbeiten" : "Neues Event", content, [
       ...(e.id ? [["Löschen", async (c) => { if (await this.remove("events", e.id, e.title)) c(); }, "danger"]] : []),
       ["Abbrechen", (c) => c()],
@@ -1165,6 +1250,60 @@ class SignagePanel extends HTMLElement {
         await this.save("events", e); c(); this.render();
       }, "primary"],
     ], { wide: true });
+  }
+
+  // filterable / sortable product table with checkboxes (bound to obj.item_ids)
+  itemPickerTable(obj) {
+    const st = { q: "", category: "", only: "", sort: "category", dir: 1 };
+    const box = h("div");
+    const info = h("span", { class: "muted", style: { fontSize: "12px" } });
+    const draw = () => {
+      box.innerHTML = "";
+      const chosen = new Set(obj.item_ids);
+      const q = st.q.toLowerCase();
+      const list = this.data.items
+        .filter((i) => !q || `${i.name} ${i.description || ""}`.toLowerCase().includes(q))
+        .filter((i) => !st.category || i.category === st.category)
+        .filter((i) => !st.only || (st.only === "sel" ? chosen.has(i.id) : !chosen.has(i.id)))
+        .sort((a, b) => {
+          let r = 0;
+          if (st.sort === "name") r = a.name.localeCompare(b.name, "de");
+          else if (st.sort === "price") r = (Number(a.price) || 0) - (Number(b.price) || 0);
+          else r = (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name, "de");
+          return r * st.dir;
+        });
+      const allOn = list.length && list.every((i) => chosen.has(i.id));
+      const head = (key, label) => h("th", { style: { cursor: "pointer", userSelect: "none" }, onclick: () => { st.dir = st.sort === key ? -st.dir : 1; st.sort = key; draw(); } },
+        label, st.sort === key ? (st.dir > 0 ? " ▲" : " ▼") : "");
+      box.appendChild(h("div", { class: "pickt" }, h("table", null,
+        h("tr", null,
+          h("th", null, h("input", { type: "checkbox", checked: allOn, title: "Alle angezeigten auswählen", onchange: (ev) => {
+            const ids = new Set(obj.item_ids);
+            for (const i of list) ev.target.checked ? ids.add(i.id) : ids.delete(i.id);
+            obj.item_ids = [...ids]; draw();
+          } })),
+          head("name", "Produkt"), head("category", "Kategorie"), head("price", "Preis")),
+        list.map((i) => h("tr", { class: i.active === false ? "inactive" : "", style: { cursor: "pointer" }, onclick: (ev) => {
+          if (ev.target.tagName === "INPUT") return;
+          obj.item_ids = chosen.has(i.id) ? obj.item_ids.filter((x) => x !== i.id) : [...obj.item_ids, i.id]; draw();
+        } },
+          h("td", null, h("input", { type: "checkbox", checked: chosen.has(i.id), onchange: (ev) => {
+            obj.item_ids = ev.target.checked ? [...obj.item_ids, i.id] : obj.item_ids.filter((x) => x !== i.id); draw();
+          } })),
+          h("td", null, i.name), h("td", null, this.catName(i.category)), h("td", { style: { whiteSpace: "nowrap" } }, this.formatPrice(i.price)))))));
+      if (!list.length) box.appendChild(h("p", { class: "muted" }, "Keine Produkte für diesen Filter."));
+      info.textContent = `${obj.item_ids.length} ausgewählt`;
+    };
+    draw();
+    const cats = [["", "Alle Kategorien"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])];
+    return h("div", { class: "field", style: { marginTop: "8px" } },
+      h("span", { class: "lbl" }, "Produkte"),
+      h("div", { class: "row", style: { gap: "6px", marginBottom: "6px" } },
+        h("span", { style: { flex: "1", minWidth: "120px" } }, text(st, "q", { placeholder: "Suchen…", onChange: draw })),
+        sel(st, "category", cats, { onChange: draw }),
+        sel(st, "only", [["", "Alle"], ["sel", "Nur ausgewählte"], ["unsel", "Nur nicht ausgewählte"]], { onChange: draw }),
+        info),
+      box);
   }
 
   // ================================================================== HOURS
