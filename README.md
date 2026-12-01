@@ -46,6 +46,16 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 | Export/Import | ZIP komplett (inkl. Bilder & Schriften), nur Konfiguration oder JSON |
 | Layouts teilen | Einzelne oder mehrere Layouts als `.signage-layout.json` exportieren und auf einem anderen System importieren – verwendete Bilder und Schriften reisen mit |
 
+### Themen (Advent, Ostern, …) mit Tags und Overlays
+
+* Layouts können **Tags** bekommen (Layout-Einstellungen), z. B. „Advent“.
+* **Overlay** ist ein eigener Layout-Zweck: nur Deko-Ebenen (Lichterkette, Schneefall, Schriftzug …), ohne Hintergrund.
+  Ein Overlay passt sich automatisch an jedes Format an (Quer/Hoch, 4K/Full HD).
+* Kalender-Event **„Thema“** mit Tags: Solange es aktiv ist, werden Produkt-/Aktions-Layouts mit diesen Tags verwendet
+  (gibt es keine, laufen die normalen weiter) und **alle Overlays mit diesen Tags über jedes Layout gelegt**.
+* Ohne aktives Thema laufen nur Layouts **ohne** Tag; Overlays sind dann unsichtbar.
+* Mehrere Themen können gleichzeitig aktiv sein (z. B. „Winter“ + „Advent“).
+
 ### Welche Präsentation läuft?
 
 Priorität (höchste zuerst): manuelle Auswahl am Fernseher → manuelle Auswahl an der Gruppe → Kalender-Event

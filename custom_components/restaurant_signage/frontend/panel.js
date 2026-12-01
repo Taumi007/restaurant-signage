@@ -1,7 +1,7 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
-  contextMenu, withMenu,
+  contextMenu, withMenu, tagInput,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
@@ -12,7 +12,7 @@ const MEDIA_URL = "/restaurant_signage_media";
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WEEKDAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schieben ←"], ["slideup", "Schieben ↑"], ["zoom", "Zoom"], ["kenburns", "Ken Burns (langsamer Zoom)"], ["cut", "Harter Schnitt"]];
-const MODES = [["poster", "Plakat einblenden"], ["highlight", "Produkte hervorheben"], ["override", "Präsentation ersetzen"]];
+const MODES = [["theme", "Thema (Layouts & Overlays mit Tag)"], ["poster", "Plakat einblenden"], ["highlight", "Produkte hervorheben"], ["override", "Präsentation ersetzen"]];
 const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
 const TABS = [
@@ -286,7 +286,8 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "card" },
         h("div", { class: "row" },
           h("h2", { class: "grow", style: { margin: 0 } }, st.open ? "🟢 Geöffnet" : "🔴 Geschlossen",
-            h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || "") + this.nextChangeText(st))),
+            h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || "") + this.nextChangeText(st)),
+            (st.themes || []).length ? h("span", { style: { fontSize: "14px", marginLeft: "12px" } }, "Thema: ", st.themes.map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "4px" } }, t))) : null),
           btn("Player neu laden", () => this.action({ action: "reload" })),
           btn("Alle ein", () => this.action({ action: "all_power", on: true })),
           btn("Alle aus", () => this.action({ action: "all_power", on: false })),
@@ -817,18 +818,32 @@ class SignagePanel extends HTMLElement {
   }
 
   // ================================================================== LAYOUTS
+  // tags used anywhere (layouts and theme events), for suggestions
+  allTags() {
+    const set = new Map();
+    for (const o of [...this.data.layouts, ...this.data.events]) {
+      for (const t of o.tags || []) if (!set.has(t.toLowerCase())) set.set(t.toLowerCase(), t);
+    }
+    return [...set.values()].sort((a, b) => a.localeCompare(b, "de"));
+  }
+  tagMatch(obj, tags) {
+    const want = new Set((tags || []).map((t) => t.toLowerCase()));
+    return (obj.tags || []).some((t) => want.has(t.toLowerCase()));
+  }
+
   formatLabel(w, hgt) {
     const names = { "3840x2160": "4K Querformat", "2160x3840": "4K Hochformat", "1920x1080": "Full HD Querformat", "1080x1920": "Full HD Hochformat" };
     return names[`${w}x${hgt}`] || `${w}×${hgt} ${w >= hgt ? "Querformat" : "Hochformat"}`;
   }
 
   tab_layouts() {
-    const PURPOSE = { item: "Produkt", highlight: "Aktion", static: "Statisch" };
+    const PURPOSE = { item: "Produkt", highlight: "Aktion", static: "Statisch", overlay: "Overlay" };
+    const tagPills = (lay) => (lay.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginLeft: "4px", fontSize: "11px" } }, t));
     const VIEWS = [
       ["grid", "Raster", "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"],
       ["list", "Liste", "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"],
     ];
-    const f = this.layoutFilter = this.layoutFilter || { format: "", purpose: "", active: "" };
+    const f = this.layoutFilter = this.layoutFilter || { format: "", purpose: "", active: "", tag: "" };
     if (!VIEWS.some(([k]) => k === this.layoutView)) this.layoutView = "grid";
     const fmtKey = (l) => `${l.width}x${l.height}`;
     // sort: format (landscape first, larger first), then name A–Z
@@ -851,6 +866,7 @@ class SignagePanel extends HTMLElement {
       ["Zweck: Produkt", async () => { await this.save("layouts", { id: lay.id, purpose: "item" }); this.render(); }, "", (lay.purpose || "item") === "item"],
       ["Zweck: Aktion", async () => { await this.save("layouts", { id: lay.id, purpose: "highlight" }); this.render(); }, "", lay.purpose === "highlight"],
       ["Zweck: Statisch", async () => { await this.save("layouts", { id: lay.id, purpose: "static" }); this.render(); }, "", lay.purpose === "static"],
+      ["Zweck: Overlay (Deko für Themen)", async () => { await this.save("layouts", { id: lay.id, purpose: "overlay" }); this.render(); }, "", lay.purpose === "overlay"],
       "-",
       ["Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"],
     ];
@@ -869,7 +885,8 @@ class SignagePanel extends HTMLElement {
       content.innerHTML = "";
       const list = shown = sorted.filter((l) => (!f.format || fmtKey(l) === f.format)
         && (!f.purpose || (l.purpose || "item") === f.purpose)
-        && (!f.active || (f.active === "yes" ? l.enabled !== false : l.enabled === false)));
+        && (!f.active || (f.active === "yes" ? l.enabled !== false : l.enabled === false))
+        && (!f.tag || (f.tag === "__none" ? !(l.tags || []).length : this.tagMatch(l, [f.tag]))));
       if (!list.length) { content.appendChild(h("p", { class: "muted" }, "Keine Layouts für diesen Filter.")); return; }
       if (this.layoutView === "grid") {
         const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" } });
@@ -878,18 +895,19 @@ class SignagePanel extends HTMLElement {
             preview(lay, 300, { width: "100%", maxHeight: "300px" }),
             h("div", { class: "row", style: { marginTop: "8px" } },
               h("div", { class: "grow" }, h("b", null, lay.name), h("br"),
-                h("span", { class: "muted", style: { fontSize: "12px" } }, `${this.formatLabel(lay.width, lay.height)} · ${PURPOSE[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`)),
+                h("span", { class: "muted", style: { fontSize: "12px" } }, `${this.formatLabel(lay.width, lay.height)} · ${PURPOSE[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`), tagPills(lay)),
               actions(lay))), () => layMenu(lay)));
         }
         content.appendChild(grid);
       } else {
         content.appendChild(h("table", null,
-          h("tr", null, ["", "Name", "Format", "Zweck", "Aktiv", "Gewichtung", ""].map((t) => h("th", null, t))),
+          h("tr", null, ["", "Name", "Format", "Zweck", "Tags", "Aktiv", "Gewichtung", ""].map((t) => h("th", null, t))),
           list.map((lay) => withMenu(h("tr", { class: lay.enabled === false ? "inactive" : "", ondblclick: () => this.openLayout(lay) },
             h("td", null, preview(lay, 120, { height: "48px", width: "auto", display: "block" })),
             h("td", null, h("b", null, lay.name)),
             h("td", { style: { whiteSpace: "nowrap" } }, this.formatLabel(lay.width, lay.height)),
             h("td", null, PURPOSE[lay.purpose || "item"]),
+            h("td", null, tagPills(lay)),
             h("td", null, h("input", { type: "checkbox", checked: lay.enabled !== false, title: "Aktiv (wird in der Zufallsauswahl verwendet)",
               onchange: async (e) => { await this.save("layouts", { id: lay.id, enabled: e.target.checked }); } })),
             h("td", null, lay.weight || 1),
@@ -904,6 +922,7 @@ class SignagePanel extends HTMLElement {
         h("h2", { class: "grow", style: { margin: 0 } }, "Layouts"),
         btn("+ Querformat", () => this.openLayout({ name: "Neues Layout", width: 3840, height: 2160, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
         btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] })),
+        btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", enabled: true, tags: [], layers: [] })),
         h("select", {
           class: "btn", title: "Import / Export",
           onchange: (e) => { const v = e.target.value; e.target.value = ""; if (v === "exp") this.exportLayouts(shown); else if (v === "expall") this.exportLayouts(sorted); else if (v === "imp") this.importLayouts(); },
@@ -913,7 +932,8 @@ class SignagePanel extends HTMLElement {
           h("option", { value: "imp" }, "Layouts importieren …"))),
       h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
         sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
-        sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["static", "Statisch (Plakat / Folie)"]], { onChange: fill }),
+        sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["static", "Statisch (Plakat / Folie)"], ["overlay", "Overlay (Deko für Themen)"]], { onChange: fill }),
+        sel(f, "tag", [["", "Alle Tags"], ["__none", "Ohne Tag (Standard)"], ...this.allTags().map((t) => [t, "Tag: " + t])], { onChange: fill }),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive (Zufallsauswahl)"], ["no", "Nur inaktive"]], { onChange: fill }),
         h("span", { class: "grow" }),
         h("span", { class: "muted", style: { fontSize: "12px" } }, "Aktive Produkt-Layouts wechseln sich zufällig ab. Rechtsklick = Menü."),
@@ -1296,7 +1316,7 @@ class SignagePanel extends HTMLElement {
           btn("›", () => { this.calMonth = new Date(year, month + 1, 1); this.render(); }, "small"),
           btn("Heute", () => { this.calMonth = new Date(); this.render(); }, "small"),
           h("span", { class: "grow" }),
-          h("span", { class: "ev poster", style: { display: "inline" } }, "Plakat"), h("span", { class: "ev highlight", style: { display: "inline" } }, "Hervorhebung"), h("span", { class: "ev override", style: { display: "inline" } }, "Präsentation"),
+          h("span", { class: "ev poster", style: { display: "inline" } }, "Plakat"), h("span", { class: "ev highlight", style: { display: "inline" } }, "Hervorhebung"), h("span", { class: "ev override", style: { display: "inline" } }, "Präsentation"), h("span", { class: "ev theme", style: { display: "inline" } }, "Thema"),
           btn("+ Event", () => this.editEvent({ mode: "poster", enabled: true, date_from: todayIso, every_n: 4 }), "primary")),
         cal, h("small", { class: "muted" }, "Doppelklick auf einen Tag legt ein Event an.")),
       h("div", { class: "card" },
@@ -1308,7 +1328,7 @@ class SignagePanel extends HTMLElement {
           rows.map((e) => withMenu(h("tr", { class: e.enabled === false ? "inactive" : "", ondblclick: () => this.editEvent(clone(e)) },
             h("td", null, h("span", { class: "dot " + (active.has(e.id) ? "on" : ""), title: active.has(e.id) ? "gerade aktiv" : "" })),
             h("td", null, h("b", null, e.title), e.power_on ? h("span", { class: "pill" }, "TVs ein") : null),
-            h("td", null, (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
+            h("td", null, e.mode === "theme" ? ["Thema ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
             h("td", null, `${fmtDate(e.date_from) || "∞"} – ${fmtDate(e.date_to) || "∞"}`, (e.weekdays || []).length ? h("div", { class: "muted" }, e.weekdays.map((w) => WEEKDAYS[w]).join(", ")) : null),
             h("td", null, e.time_from || e.time_to ? `${e.time_from || "00:00"}–${e.time_to || "24:00"}` : "ganztägig"),
             h("td", null, (e.groups || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : "alle"),
@@ -1375,6 +1395,26 @@ class SignagePanel extends HTMLElement {
             field("Zusätzlich alle n Folien einschieben", num(e, "every_n", { min: 0 }), "0 = nur in bestehender Präsentation markieren"),
             field("Dauer (s)", num(e, "duration", { placeholder: "Standard" }))),
           this.itemPickerTable(e));
+      } else if (e.mode === "theme") {
+        e.tags = e.tags || [];
+        const info = h("div", { style: { marginTop: "10px" } });
+        const showInfo = () => {
+          info.innerHTML = "";
+          const lays = this.data.layouts.filter((l) => this.tagMatch(l, e.tags));
+          const prod = lays.filter((l) => (l.purpose || "item") !== "overlay");
+          const ovs = lays.filter((l) => l.purpose === "overlay");
+          info.append(
+            h("div", { class: "lbl muted", style: { fontSize: "12px" } }, "Während des Events"),
+            h("div", null, h("b", null, "Overlays: "), ovs.length ? ovs.map((l) => l.name).join(", ") : h("span", { class: "muted" }, "keine")),
+            h("div", null, h("b", null, "Produkt-/Aktions-Layouts: "), prod.length ? prod.map((l) => l.name).join(", ") : h("span", { class: "muted" }, "keine eigenen – die normalen Layouts laufen weiter")));
+        };
+        showInfo();
+        modeBox.append(
+          field("Tags", tagInput(e.tags, showInfo, this.allTags(), "z. B. Advent")),
+          info,
+          h("p", { class: "muted", style: { fontSize: "12px" } },
+            "Solange das Event aktiv ist, werden Produkt-Layouts mit diesen Tags verwendet (gibt es keine, die normalen) und alle Overlays mit diesen Tags darübergelegt. ",
+            "Ohne aktives Thema laufen nur Layouts ohne Tag."));
       } else if (e.mode === "override") {
         modeBox.append(
           h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },

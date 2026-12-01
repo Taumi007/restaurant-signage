@@ -332,6 +332,7 @@ class Signage:
             "displays": displays,
             "groups": groups,
             "message": self.message,
+            "themes": sorted(engine.active_themes(engine.active_events(self.data, now, None))),
             "active_events": [
                 e.get("id") for e in self.data["events"] if engine.event_active(e, now)
             ],

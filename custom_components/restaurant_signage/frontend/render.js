@@ -238,18 +238,44 @@ export async function preloadSlide(layout, data, media) {
  * Render a layout onto a 2D context. The context should already be scaled so that
  * 1 unit == 1 layout pixel.
  */
+/**
+ * Fit an overlay layout (theme decoration) onto a layout of size W×H: positions and sizes scale
+ * per axis, font sizes / strokes / radii / effect sizes uniformly, so one overlay serves every format.
+ */
+export function fitOverlay(ov, W, H) {
+  const sx = W / (ov.width || W), sy = H / (ov.height || H), sf = Math.min(sx, sy);
+  const layers = (ov.layers || []).map((l) => {
+    const c = { ...l, id: `ov_${ov.id || "x"}_${l.id}`, target: l.target ? `ov_${ov.id || "x"}_${l.target}` : l.target,
+      x: l.x * sx, y: l.y * sy, w: l.w * sx, h: l.h * sy };
+    for (const k of ["font_size", "stroke_width", "radius", "letter_spacing", "dash"]) if (l[k]) c[k] = l[k] * sf;
+    if (l.type === "effect" && l.size) c.size = l.size * sf;
+    return c;
+  });
+  return { ...ov, width: W, height: H, layers };
+}
+
+/** All layers of a layout plus the fitted layers of the given overlays (overlays on top). */
+export function combinedLayers(layout, overlays = []) {
+  const extra = (overlays || []).filter(Boolean).flatMap((ov) => fitOverlay(ov, layout.width, layout.height).layers);
+  return [...(layout.layers || []), ...extra];
+}
+
 export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
+  const overlays = (opts.overlays || []).filter(Boolean);
   await preloadSlide(layout, data, media);
+  for (const ov of overlays) await preloadSlide(ov, data, media);
   const W = layout.width, H = layout.height;
   ctx.save();
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = cssColor(layout.background || "#000");
-  ctx.fillRect(0, 0, W, H);
-  if (layout.background_media_id && media[layout.background_media_id]) {
-    const bg = await loadImage(media[layout.background_media_id]);
-    drawImageFit(ctx, bg, 0, 0, W, H, "cover");
+  if (!opts.noClear) ctx.clearRect(0, 0, W, H);
+  if (layout.purpose !== "overlay") { // overlays have no background of their own
+    ctx.fillStyle = cssColor(layout.background || "#000");
+    ctx.fillRect(0, 0, W, H);
+    if (layout.background_media_id && media[layout.background_media_id]) {
+      const bg = await loadImage(media[layout.background_media_id]);
+      drawImageFit(ctx, bg, 0, 0, W, H, "cover");
+    }
   }
-  const ordered = resolveEffectLayers(layout.layers).sort((a, b) => (a.type === "effect") - (b.type === "effect"));
+  const ordered = resolveEffectLayers(combinedLayers(layout, overlays)).sort((a, b) => (a.type === "effect") - (b.type === "effect"));
   for (const l of ordered) {
     if (!opts.showHidden && !layerVisible(l, data)) continue;
     ctx.save();

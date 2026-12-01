@@ -1,5 +1,5 @@
 // Layer based layout editor.
-import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal, contextMenu } from "./ui.js";
+import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, I, clone, modal, contextMenu, tagInput } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
@@ -79,6 +79,12 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   const lay = clone(original);
   lay.layers = lay.layers || [];
   lay.applies_to = lay.applies_to || { types: [], categories: [] };
+  lay.tags = lay.tags || [];
+  // overlays are previewed on top of a real product layout (same orientation preferred)
+  const baseChoices = () => app.data.layouts
+    .filter((x) => x.id !== lay.id && (x.purpose || "item") !== "overlay")
+    .sort((a, b) => ((a.width >= a.height) !== (lay.width >= lay.height)) - ((b.width >= b.height) !== (lay.width >= lay.height)));
+  let previewBaseId = (baseChoices()[0] || {}).id || "";
   let selIds = [];           // multi-selection, last entry = primary
   let propTab = "text";
   let sampleId = (app.data.items.find((i) => i.image_id) || app.data.items[0] || {}).id || "";
@@ -195,7 +201,15 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       off.width = canvas.width; off.height = canvas.height;
       const ctx = off.getContext("2d");
       ctx.scale(scale * dpr, scale * dpr);
-      await renderLayout(ctx, lay, sampleData(), app.mediaMap(), { placeholders: true, effects: false });
+      const base = lay.purpose === "overlay" ? app.data.layouts.find((x) => x.id === previewBaseId) : null;
+      if (base) {
+        // the base layout scaled to the overlay's size, then the overlay on top
+        ctx.save();
+        ctx.scale(lay.width / base.width, lay.height / base.height);
+        await renderLayout(ctx, base, sampleData(), app.mediaMap(), { placeholders: true, effects: false });
+        ctx.restore();
+      }
+      await renderLayout(ctx, lay, sampleData(), app.mediaMap(), { placeholders: true, effects: false, noClear: !!base });
       if (token !== renderToken) return;
       canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
       canvas.getContext("2d").drawImage(off, 0, 0);
@@ -742,7 +756,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       const sizeKey = `${lay.width}x${lay.height}`;
       const st = { preset: SIZE_PRESETS.some(([k]) => k === sizeKey) ? sizeKey : "custom" };
       const cats = app.data.categories.map((c) => [c.id, c.name]);
-      body.append(
+      const ov = lay.purpose === "overlay";
+      body.append(...[
         h("h4", { style: { marginTop: 0 } }, "Format"),
         field("Größe", sel(st, "preset", SIZE_PRESETS, {
           onChange: (v) => {
@@ -755,16 +770,20 @@ export function layoutEditor(app, original, { onSave, onClose }) {
           field("Breite (px)", num(lay, "width", { onChange: () => { markDirty(); fit(); } })),
           field("Höhe (px)", num(lay, "height", { onChange: () => { markDirty(); fit(); } }))),
         btn("Ebenen an Größe anpassen …", () => scaleLayersDialog(), "small"),
-        h("h4", null, "Hintergrund"),
-        field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
-        field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
+        ov ? null : h("h4", null, "Hintergrund"),
+        ov ? null : field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
+        ov ? null : field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
         h("h4", null, "Verwendung"),
-        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["static", "Statisch (Plakat / eigene Folie)"]], { onChange: markDirty })),
-        check(lay, "enabled", "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
-        field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: markDirty })),
-        field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
-        field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
-      );
+        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["static", "Statisch (Plakat / eigene Folie)"], ["overlay", "Overlay (Deko über allen Layouts eines Themas)"]], { onChange: () => { markDirty(); draw(); renderPreviewBar(); scheduleRender(); } })),
+        field("Tags (Themen)", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
+        h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, lay.purpose === "overlay"
+          ? "Ein Overlay wird gezeigt, solange im Kalender ein Thema mit einem dieser Tags aktiv ist – über jedem Produkt-Layout, in jedem Format angepasst."
+          : "Ohne Tag: normales Layout. Mit Tag: wird nur verwendet, solange im Kalender ein Thema mit diesem Tag aktiv ist (und ersetzt dann die normalen Layouts)."),
+        check(lay, "enabled", ov ? "Aktiv" : "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
+        ov ? null : field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: markDirty })),
+        ov ? null : field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
+        ov ? null : field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
+      ].filter(Boolean));
     };
     draw();
     modal(app.root, "Layout-Einstellungen", body, [["Fertig", (c) => c(), "primary"]]);
@@ -808,8 +827,17 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     onchange: (e) => { const v = e.target.value; e.target.value = ""; if (v) exportAs(v); },
   }, h("option", { value: "" }, "Export ▾"), h("option", { value: "jpeg" }, "als JPEG"), h("option", { value: "png" }, "als PNG"));
 
+  const baseSel = h("select", { title: "Overlay-Vorschau über diesem Layout", onchange: (e) => { previewBaseId = e.target.value; scheduleRender(); } });
+  const baseWrap = h("span", { class: "row", style: { gap: "6px" } }, h("span", { class: "muted" }, "über Layout:"), baseSel);
+  function renderPreviewBar() {
+    baseSel.innerHTML = "";
+    baseSel.append(h("option", { value: "" }, "– ohne –"), ...baseChoices().map((x) => h("option", { value: x.id }, x.name)));
+    baseSel.value = previewBaseId;
+    baseWrap.style.display = lay.purpose === "overlay" ? "" : "none";
+  }
+  renderPreviewBar();
   const previewBar = h("div", { class: "row", style: { marginBottom: "8px", gap: "8px" } },
-    h("span", { class: "muted" }, "Vorschau mit:"), itemSel,
+    h("span", { class: "muted" }, "Vorschau mit:"), itemSel, baseWrap,
     check({ v: sampleHighlight }, "v", "als Aktion", { onChange: (v) => { sampleHighlight = v; scheduleRender(); } }),
     h("span", { class: "muted" }, "Raster"),
     h("select", { onchange: (e) => { snap = Number(e.target.value); } },

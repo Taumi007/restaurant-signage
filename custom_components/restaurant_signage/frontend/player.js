@@ -1,5 +1,5 @@
 // Signage player – runs on the UniFi Display Cast (or any browser).
-import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown } from "./render.js";
+import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers } from "./render.js";
 import { runEffects, resolveEffectLayers } from "./effects.js";
 
 const API = window.SIGNAGE_API;
@@ -205,8 +205,9 @@ async function drawSlide(canvas, slide) {
   const ox = (W - layout.width * s) / 2, oy = (H - layout.height * s) / 2;
   ctx.translate(ox, oy);
   ctx.scale(s, s);
-  await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false });
-  return { layout, s, ox, oy };
+  const overlays = (playlist.overlays || []).map((id) => playlist.layouts[id]).filter(Boolean);
+  await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false, overlays });
+  return { layout, overlays, s, ox, oy };
 }
 
 function stopEffects() {
@@ -216,7 +217,7 @@ function stopEffects() {
 
 // animated effect layers of the slide shown now (overlay canvas above the slide)
 function startEffects(geo, slide, ms) {
-  const layers = geo && geo.layout ? resolveEffectLayers(geo.layout.layers).filter((l) => l.type === "effect" && layerShown(l, slide.data)) : [];
+  const layers = geo && geo.layout ? resolveEffectLayers(combinedLayers(geo.layout, geo.overlays)).filter((l) => l.type === "effect" && layerShown(l, slide.data)) : [];
   // same effect on consecutive slides keeps running (no flicker between slides)
   const key = JSON.stringify([layers, geo && [geo.s, geo.ox, geo.oy]]);
   if (fxRun && key === fxKey) return;

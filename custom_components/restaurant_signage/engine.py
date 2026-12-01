@@ -257,8 +257,36 @@ def _aspect(width: float, height: float) -> float:
     return (width or 1) / (height or 1)
 
 
+def _tags(obj: dict[str, Any]) -> set[str]:
+    """Normalised tags of a layout / theme event (case-insensitive)."""
+    raw = obj.get("tags") or []
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    return {str(t).strip().lower() for t in raw if str(t).strip()}
+
+
+def active_themes(events: list[dict[str, Any]]) -> set[str]:
+    """Tags of all active 'Thema' events."""
+    themes: set[str] = set()
+    for ev in events:
+        if ev.get("mode") == "theme":
+            themes |= _tags(ev)
+    return themes
+
+
+def active_overlays(data: dict[str, Any], themes: set[str]) -> list[str]:
+    """Overlay layouts belonging to the active themes (untagged overlays are never shown)."""
+    if not themes:
+        return []
+    return [
+        lay["id"] for lay in data.get("layouts", [])
+        if lay.get("purpose") == "overlay" and lay.get("enabled", True) and _tags(lay) & themes
+    ]
+
+
 def layout_candidates(
-    data: dict[str, Any], item: dict[str, Any], width: int, height: int, purpose: str = "item"
+    data: dict[str, Any], item: dict[str, Any], width: int, height: int, purpose: str = "item",
+    themes: set[str] | None = None,
 ) -> list[str]:
     """Layout ids that may be used for an item on a display of the given size."""
     target = _aspect(width, height)
@@ -266,6 +294,14 @@ def layout_candidates(
         lay for lay in data.get("layouts", [])
         if lay.get("enabled", True) and lay.get("purpose", "item") == purpose
     ]
+    if not layouts:
+        return []
+    themes = themes or set()
+    # a theme only counts if it has layouts of this purpose at all; then it wins over the shape
+    if themes and any(_tags(lay) & themes for lay in layouts):
+        layouts = [lay for lay in layouts if _tags(lay) & themes]
+    else:
+        layouts = [lay for lay in layouts if not _tags(lay)] or layouts
     same_shape = [lay for lay in layouts if abs(_aspect(lay["width"], lay["height"]) - target) < 0.15]
     pool = same_shape or layouts
 
@@ -332,6 +368,7 @@ def build_playlist(
     group = _by_id(data.get("groups", []), display.get("group_id"))
     group_id = group["id"] if group else None
     events = active_events(data, now, group_id)
+    themes = active_themes(events)
     pres_id, source = resolve_presentation(data, display, group, events)
     width, height = int(display.get("width") or 3840), int(display.get("height") or 2160)
 
@@ -342,6 +379,8 @@ def build_playlist(
         },
         "presentation": {"id": pres_id, "name": "", "source": source},
         "events": [{"id": e.get("id"), "title": e.get("title"), "mode": e.get("mode")} for e in events],
+        "themes": sorted(themes),
+        "overlays": [],
         "slides": [],
         "layouts": {},
         "blank": False,
@@ -391,9 +430,9 @@ def build_playlist(
         else:
             layouts = []
             if hl:
-                layouts = layout_candidates(data, item, width, height, "highlight")
+                layouts = layout_candidates(data, item, width, height, "highlight", themes)
             if not layouts:
-                layouts = layout_candidates(data, item, width, height, "item")
+                layouts = layout_candidates(data, item, width, height, "item", themes)
         if hl:
             fields["highlighted"] = True
             fields["highlight_label"] = hl.get("label") or hl.get("title", "")
@@ -496,6 +535,13 @@ def build_playlist(
             if lay:
                 result["layouts"][lay_id] = lay
         slide["layouts"] = [lid for lid in slide.get("layouts", []) if lid in result["layouts"]]
+
+    # decorative overlays of the active themes (drawn on top of every layout slide)
+    for lay_id in active_overlays(data, themes):
+        lay = _by_id(data.get("layouts", []), lay_id)
+        if lay:
+            result["layouts"][lay_id] = lay
+            result["overlays"].append(lay_id)
 
     # media referenced as layer image / background
     media_map = {}

@@ -142,6 +142,34 @@ export function color(obj, key, opts = {}) {
   return h("span", { class: "color" }, pick, txt, fav);
 }
 
+/**
+ * Tag editor: chips + input (Enter / comma adds, Backspace removes the last one).
+ * values: array (mutated), suggestions: known tags for the datalist.
+ */
+let tagListSeq = 0;
+export function tagInput(values, onChange, suggestions = [], placeholder = "Tag hinzufügen…") {
+  const listId = "taglist" + (++tagListSeq);
+  const wrap = h("div", { class: "tags" });
+  const input = h("input", { list: listId, placeholder, onkeydown: (e) => {
+    if ((e.key === "Enter" || e.key === ",") && input.value.trim()) { e.preventDefault(); add(input.value); }
+    else if (e.key === "Backspace" && !input.value && values.length) { values.pop(); draw(); onChange(values); }
+  }, onchange: () => { if (input.value.trim()) add(input.value); } });
+  const add = (v) => {
+    for (const t of v.split(",").map((x) => x.trim()).filter(Boolean)) {
+      if (!values.some((x) => x.toLowerCase() === t.toLowerCase())) values.push(t);
+    }
+    input.value = ""; draw(); onChange(values);
+  };
+  const draw = () => {
+    wrap.innerHTML = "";
+    for (const t of values) wrap.appendChild(h("span", { class: "tag" }, t,
+      h("button", { title: "Entfernen", onclick: (e) => { e.preventDefault(); values.splice(values.indexOf(t), 1); draw(); onChange(values); } }, "×")));
+    wrap.append(input, h("datalist", { id: listId }, suggestions.filter((s) => !values.includes(s)).map((s) => h("option", { value: s }))));
+  };
+  draw();
+  return wrap;
+}
+
 export function multiCheck(values, options, onChange) {
   const set = new Set(values || []);
   return h("div", { class: "multicheck" }, options.map(([v, l]) => h("label", { class: "check" },
@@ -296,6 +324,11 @@ textarea{resize:vertical}
 .cmenu-i.danger{color:var(--err)}
 .cmenu-i:disabled{opacity:.4;cursor:default;background:none}
 .cmenu-sep{height:1px;background:var(--line);margin:4px 2px}
+.tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px;background:var(--card)}
+.tags input{border:0;flex:1;min-width:110px;padding:4px;background:transparent}
+.tags input:focus{outline:none}
+.tag{display:inline-flex;align-items:center;gap:2px;background:rgba(3,169,244,.18);color:var(--acc);border-radius:12px;padding:2px 4px 2px 10px;font-size:13px}
+.tag button{border:0;background:none;color:inherit;cursor:pointer;font-size:15px;line-height:1;padding:0 4px}
 .subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto}
 .subtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap}
 .subtabs button.on{color:var(--acc);border-color:var(--acc)}
@@ -375,7 +408,7 @@ tr.inactive td{opacity:.45}
 .cal .d.other{opacity:.4}.cal .d.today{border-color:var(--acc);border-width:2px}
 .cal .h{font-weight:500;text-align:center;font-size:12px;color:var(--muted)}
 .cal .ev{display:block;border-radius:3px;padding:1px 3px;margin-top:2px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.ev.poster{background:#8e44ad}.ev.highlight{background:#e67e22}.ev.override{background:#c0392b}
+.ev.poster{background:#8e44ad}.ev.highlight{background:#e67e22}.ev.override{background:#c0392b}.ev.theme{background:#16a085}
 /* layout editor */
 .le{display:grid;grid-template-columns:240px 1fr 300px;gap:12px;height:calc(100vh - 150px);min-height:520px}
 .le .pane{background:var(--card);border-radius:10px;border:1px solid var(--line);overflow:auto;padding:10px}
