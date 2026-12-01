@@ -66,8 +66,9 @@ const EDITOR_CSS = `
 .le .tabs button.on{color:var(--acc);border-color:var(--acc)}
 .le .slider{display:flex;align-items:center;gap:8px}
 .le .slider input[type=range]{flex:1;padding:0}
-.le .slider input[type=number]{width:70px}
+.le .slider input[type=number]{width:64px}
 .le .multi-hint{font-size:12px;color:var(--muted);margin:4px 0}
+.le .props input[type=checkbox],.le .props input[type=radio]{width:auto}
 .modal .props .two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .modal .props .field{margin-bottom:8px}
 `;
@@ -148,13 +149,15 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     return b;
   };
 
-  const slider = (obj, key, { min = 0, max = 1, step = 0.01, def = 1, onChange }) => {
-    const val = obj[key] ?? def;
-    const nr = h("input", { type: "number", min, max, step, value: val });
-    const rg = h("input", { type: "range", min, max, step, value: val });
-    rg.oninput = () => { obj[key] = Number(rg.value); nr.value = rg.value; onChange(); };
-    nr.oninput = () => { if (nr.value === "") return; obj[key] = Math.min(max, Math.max(min, Number(nr.value))); rg.value = obj[key]; onChange(); };
-    return h("div", { class: "slider" }, rg, nr);
+  // slider + number; shown values are stored value * factor (e.g. opacity 0–1 shown as 0–100 %)
+  const slider = (obj, key, { min = 0, max = 100, step = 1, def = 1, factor = 100, suffix = "%", onChange }) => {
+    const shown = Math.round((obj[key] ?? def) * factor);
+    const nr = h("input", { type: "number", min, max, step, value: shown });
+    const rg = h("input", { type: "range", min, max, step, value: shown });
+    const set = (v) => { obj[key] = Math.min(max, Math.max(min, v)) / factor; onChange(); };
+    rg.oninput = () => { nr.value = rg.value; set(Number(rg.value)); };
+    nr.oninput = () => { if (nr.value === "") return; rg.value = nr.value; set(Number(nr.value)); };
+    return h("div", { class: "slider" }, rg, nr, suffix ? h("span", { class: "muted" }, suffix) : null);
   };
 
   function sampleData() {
@@ -417,21 +420,11 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     });
     if (!lay.layers.length) layerPane.append(h("p", { class: "muted", style: { fontSize: "13px" } }, "Noch keine Ebenen."));
     layerPane.append(h("p", { class: "multi-hint" }, "Strg/Shift + Klick: mehrere auswählen"));
-    const imgSel = h("select", {
-      title: "Bild hinzufügen",
-      onchange: (e) => {
-        const v = e.target.value;
-        e.target.value = "";
-        if (v === "item") addLayer("image", { name: "Produktfoto" });
-        else if (v === "media") addLayer("image", { source: "media", name: "Logo/Bild", fit: "contain", w: 600, h: 300 });
-      },
-    }, h("option", { value: "" }, "🖼 Bild…"), h("option", { value: "item" }, "Produktfoto"), h("option", { value: "media" }, "Logo / Bild (feste Datei)"));
     layerPane.append(
       h("h4", { style: { margin: "14px 0 6px", fontSize: "12px", color: "var(--muted)" } }, "HINZUFÜGEN"),
       h("div", { class: "addbar" },
         tbb(P.text, "Text", () => addLayer("text")),
-        imgSel,
-        h("span", { class: "sep", style: { width: "1px", height: "22px", background: "var(--line)", margin: "0 4px" } }),
+        tbb(I.image, "Bild (Produktfoto oder feste Datei, rechts unter „Bild“ einstellbar)", () => addLayer("image", { name: "Bild" })),
         tbb(P.rect, "Rechteck", () => addLayer("rect")),
         tbb(P.ellipse, "Ellipse", () => addLayer("ellipse")),
         tbb(P.line, "Linie", () => addLayer("line"))),
@@ -498,14 +491,14 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       h("div", { class: "row", style: { marginBottom: "6px" } }, h("b", { class: "grow" }, TYPE_LABEL[l.type]),
         n > 1 ? h("span", { class: "pill" }, `${n} ausgewählt`) : null),
       field("Name", text(l, "name", { onChange: () => renderLayers() })),
-      field("Anzeigen", sel(l, "show_if", SHOW_IF, { onChange: onCh })),
-      field("Deckkraft", slider(l, "opacity", { def: 1, onChange: onCh }))));
+      field("Bedingung", sel(l, "show_if", SHOW_IF, { onChange: onCh })),
+      field("Deckkraft", slider(l, "opacity", { onChange: onCh }))));
 
     const tabs = [];
     if (l.type === "text") tabs.push(["text", "Text"]);
-    tabs.push(["pos", "Position"]);
     if (l.type === "image") tabs.push(["image", "Bild"]);
     if (["rect", "ellipse", "line"].includes(l.type)) tabs.push(["shape", "Form"]);
+    tabs.push(["pos", "Position"]);
     if (!tabs.some(([k]) => k === propTab)) propTab = tabs[0][0];
     propPane.append(h("div", { class: "tabs" }, tabs.map(([k, label]) =>
       h("button", { class: propTab === k ? "on" : "", onclick: () => { propTab = k; renderProps(); } }, label))));
@@ -519,6 +512,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   }
 
   function textTab(l) {
+    if (!l.font_weight) l.font_weight = "400";
+    if (!l.font_style) l.font_style = "normal";
     const ta = text(l, "text", { multiline: true, rows: 3, onChange: onCh });
     const ins = h("select", {
       onchange: (e) => {
@@ -534,14 +529,16 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       field("Inhalt (Platzhalter in {geschweiften Klammern})", ta), ins,
       h("div", { class: "two", style: { marginTop: "8px" } },
         field("Schriftart", fontSelect(l, rch)),
-        field("Größe px", num(l, "font_size", { onChange: rch }))),
+        field("Größe (px)", num(l, "font_size", { onChange: rch }))),
+      h("div", { class: "multicheck", style: { margin: "-2px 0 8px" } }, check(l, "auto_shrink", "Schriftgröße automatisch anpassen", { onChange: onCh })),
       h("div", { class: "two" },
         field("Stärke", sel(l, "font_weight", WEIGHTS, { onChange: rch })),
         field("Stil", sel(l, "font_style", [["normal", "Normal"], ["italic", "Kursiv"]], { onChange: rch }))),
       h("div", { class: "row", style: { gap: "4px", margin: "4px 0 8px" } },
         tbb("U", "Unterstrichen", () => { l.underline = !l.underline; refresh(); }, l.underline, { textDecoration: "underline" }),
-        tbb("S", "Durchgestrichen", () => { l.strike = !l.strike; refresh(); }, l.strike, { textDecoration: "line-through" })),
-      field("Farbe", color(l, "color", { onChange: rch })),
+        tbb("S", "Durchgestrichen", () => { l.strike = !l.strike; refresh(); }, l.strike, { textDecoration: "line-through" }),
+        tbb("AA", "GROSSBUCHSTABEN", () => { l.uppercase = !l.uppercase; refresh(); }, l.uppercase, { fontSize: "12px", fontWeight: 700, letterSpacing: "1px" }),
+        tbb("A", "Schatten", () => { l.shadow = !l.shadow; refresh(); }, l.shadow, { fontWeight: 700, textShadow: "2px 2px 2px rgba(0,0,0,.55)" })),
       h("div", { class: "two" },
         field("Ausrichtung", seg(l, "align", [["left", P.alignLeft, "Links"], ["center", P.alignCenter, "Zentriert"], ["right", P.alignRight, "Rechts"]], "left", refresh)),
         field("Vertikal", seg(l, "valign", [["top", P.vTop, "Oben"], ["middle", P.vMiddle, "Mitte"], ["bottom", P.vBottom, "Unten"]], "top", refresh))),
@@ -549,10 +546,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         field("Zeilenhöhe", num(l, "line_height", { step: 0.05, onChange: onCh })),
         field("Zeichenabstand", num(l, "letter_spacing", { onChange: onCh }))),
       field("Max. Zeilen (0 = ∞)", num(l, "max_lines", { min: 0, onChange: onCh })),
-      h("div", { class: "multicheck" },
-        check(l, "auto_shrink", "Automatisch verkleinern", { onChange: onCh }),
-        check(l, "uppercase", "GROSSBUCHSTABEN", { onChange: onCh }),
-        check(l, "shadow", "Schatten", { onChange: onCh })),
+      field("Farbe", color(l, "color", { onChange: rch })),
       field("Texthintergrund (leer = keiner)", color(l, "text_bg", { onChange: rch })),
     ];
   }
@@ -561,9 +555,9 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     const isLine = l.type === "line";
     return [
       h("div", { class: "two" },
-        kf("X", "x", num(l, "x", { onChange: onCh })), kf("Y", "y", num(l, "y", { onChange: onCh })),
-        kf(isLine ? "Δ X" : "Breite", "w", num(l, "w", { onChange: onCh })),
-        kf(isLine ? "Δ Y" : "Höhe", "h", num(l, "h", { onChange: onCh }))),
+        kf("X (px)", "x", num(l, "x", { onChange: onCh })), kf("Y (px)", "y", num(l, "y", { onChange: onCh })),
+        kf(isLine ? "Δ X (px)" : "Breite (px)", "w", num(l, "w", { onChange: onCh })),
+        kf(isLine ? "Δ Y (px)" : "Höhe (px)", "h", num(l, "h", { onChange: onCh }))),
       h("div", { class: "lbl muted", style: { fontSize: "12px", margin: "6px 0 2px" } }, "Anordnen"),
       h("div", { class: "row", style: { gap: "4px" } },
         tbb(P.centerH, "Horizontal zentrieren", () => centerSel("h")),
@@ -635,8 +629,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
           },
         })),
         h("div", { class: "two" },
-          field("Breite", num(lay, "width", { onChange: () => { markDirty(); fit(); } })),
-          field("Höhe", num(lay, "height", { onChange: () => { markDirty(); fit(); } }))),
+          field("Breite (px)", num(lay, "width", { onChange: () => { markDirty(); fit(); } })),
+          field("Höhe (px)", num(lay, "height", { onChange: () => { markDirty(); fit(); } }))),
         btn("Ebenen an Größe anpassen …", () => scaleLayersDialog(), "small"),
         h("h4", null, "Hintergrund"),
         field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
@@ -704,7 +698,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     oninput: (e) => { lay.name = e.target.value; markDirty(); } });
   const header = h("div", { class: "le-head" },
     h("div", { class: "title" }, h("span", null, "Layout:"), nameInp),
-    btn("⚙ Einstellungen", layoutSettings),
+    h("button", { class: "btn", onclick: layoutSettings, style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
+      h("span", { style: { fontSize: "20px", lineHeight: "1" } }, "⚙"), "Einstellungen"),
     btn("Schließen", async () => {
       if (dirty && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
       onClose();

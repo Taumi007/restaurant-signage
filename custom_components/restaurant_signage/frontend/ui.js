@@ -176,7 +176,7 @@ export function fmtBytes(b) {
 }
 
 export const STYLE = `
-:host{display:block;height:100%;--bg:var(--primary-background-color,#f5f5f5);--card:var(--card-background-color,#fff);--fg:var(--primary-text-color,#222);--muted:var(--secondary-text-color,#666);--line:var(--divider-color,#ddd);--acc:var(--primary-color,#03a9f4);--err:var(--error-color,#db4437);--ok:var(--success-color,#43a047);font-family:var(--paper-font-body1_-_font-family,Roboto,system-ui,sans-serif);color:var(--fg);background:var(--bg)}
+:host{display:block;height:100%;--bg:var(--primary-background-color,#f5f5f5);--card:var(--card-background-color,#fff);--fg:var(--primary-text-color,#222);--muted:var(--secondary-text-color,#666);--muted:color-mix(in srgb,var(--fg) 78%,var(--card));--line:var(--divider-color,#ddd);--acc:var(--primary-color,#03a9f4);--err:var(--error-color,#db4437);--ok:var(--success-color,#43a047);font-family:var(--paper-font-body1_-_font-family,Roboto,system-ui,sans-serif);color:var(--fg);background:var(--bg)}
 *{box-sizing:border-box}
 .app{display:flex;flex-direction:column;height:100%}
 header{display:flex;align-items:center;gap:12px;padding:0 16px;height:56px;background:var(--app-header-background-color,var(--acc));color:var(--app-header-text-color,#fff);flex-shrink:0}
