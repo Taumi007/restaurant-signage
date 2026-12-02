@@ -716,6 +716,8 @@ def build_playlist(
 
     slides: list[dict[str, Any]] = []
     cursors = [0] * len(rules)
+    # random start position: the first insertion comes after 1..n slides (not always after exactly n)
+    offsets = [rng.randint(0, every - 1) if every > 1 else 0 for every, _ in rules]
     if not base_slides:
         for _, extra in rules:
             slides.extend(extra)
@@ -723,7 +725,7 @@ def build_playlist(
         for index, slide in enumerate(base_slides):
             slides.append(slide)
             for r_index, (every, extra) in enumerate(rules):
-                if every > 0 and (index + 1) % every == 0:
+                if every > 0 and (index + 1 + offsets[r_index]) % every == 0:
                     slides.append(extra[cursors[r_index] % len(extra)])
                     cursors[r_index] += 1
         for every, extra in rules:
@@ -748,6 +750,7 @@ def build_playlist(
         if lay:
             result["layouts"][lay_id] = lay
             result["overlays"].append(lay_id)
+            result.setdefault("overlay_tags", {})[lay_id] = sorted(_tags(lay) & themes)
 
     # media referenced as layer image / background
     media_map = {}

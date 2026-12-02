@@ -1798,18 +1798,35 @@ class SignagePanel extends HTMLElement {
           src[1] ? h("span", { class: "pill", style: { background: src[1], color: "#fff" } }, src[0]) : null,
           sl.event && (sl.why || {}).src === "presentation" ? h("span", { class: "pill", style: { background: sl.event.mode === "highlight" ? "#e67e22" : "#c2185b", color: "#fff" } },
             (sl.event.mode === "highlight" ? "Hervorgehoben: " : "Aktion: ") + sl.event.title) : null,
-          ...(sl.layout_tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px" } }, t)),
           sl.data && sl.data.on_sale ? h("span", { class: "muted" }, `${sl.data.price} statt ${sl.data.price_regular}`) : null,
         ];
+        // only the tags that brought a layout / overlay into the playlist
+        const themesLc = (pl.themes || []).map((t) => String(t).toLowerCase());
+        const respTags = (id) => ((pl.layouts[id] || {}).tags || []).filter((t) => themesLc.includes(String(t).trim().toLowerCase()));
+        const tagBadges = (tags) => tags.map((t) => h("span", { class: "tagb" }, t));
+        const expander = (title, ids, hint, tagIds = ids) => {
+          const list = h("div", { class: "pvx-list", style: { display: "none" } },
+            ids.map((id) => h("div", { class: "pvx-row" }, h("span", null, layName(id)), ...tagBadges(respTags(id)))),
+            hint ? h("div", { class: "muted" }, hint) : null);
+          const allTags = [...new Set(tagIds.flatMap(respTags))];
+          const head = h("div", { class: "pvx-head", onclick: (ev) => {
+            ev.stopPropagation(); const open = list.style.display === "none";
+            list.style.display = open ? "block" : "none"; head.classList.toggle("open", open);
+          } }, h("span", { class: "pvx-arrow" }, icon(I.chev)), h("span", null, title), ...tagBadges(allTags));
+          return h("div", { class: "pvx" }, head, list);
+        };
+        const overlays = sl.kind === "item" && uniq.length ? (pl.overlays || []) : [];
         const layText = sl.kind === "item" && uniq.length
-          ? (uniq.length > 1 ? `${uniq.length} Layouts im Wechsel (${uniq.map(layName).join(", ")})` : `Layout „${layName(uniq[0])}“`) + (sl.layout_src ? ` · ${sl.layout_src}` : "")
-          : "";
+          ? h("div", null,
+            expander(uniq.length > 1 ? `${uniq.length} Layouts im Wechsel` : `Layout „${layName(uniq[0])}“`, uniq.length > 1 ? uniq : [], sl.layout_src, uniq),
+            overlays.length ? expander(`${overlays.length} ${overlays.length > 1 ? "Overlays" : "Overlay"} darüber`, overlays, overlays.length > 1 ? "Alle Overlays werden gleichzeitig über das Layout gelegt." : "") : null)
+          : null;
         grid.appendChild(h("div", { class: "card", style: { margin: 0, padding: "10px", cursor: "pointer" }, title: "Klick: Player ab dieser Folie starten", onclick: () => this.previewPlayer(d, pv, i, W, H) },
           h("div", { style: { position: "relative" } }, cv,
             h("span", { style: { position: "absolute", right: "6px", bottom: "6px", background: "#000b", color: "#fff", borderRadius: "10px", padding: "1px 8px", fontSize: "12px" } }, String(i + 1))),
           h("div", { style: { marginTop: "6px" } }, h("b", null, name || "–"), h("span", { class: "muted", style: { fontSize: "12px" } }, ` · ${sl.duration} s`)),
           h("div", { class: "muted", style: { fontSize: "12px" } }, (sl.why || {}).text || ""),
-          layText ? h("div", { class: "muted", style: { fontSize: "12px" } }, layText) : null,
+          layText,
           h("div", { class: "row", style: { gap: "4px", flexWrap: "wrap", marginTop: "4px", fontSize: "12px" } }, badges.filter(Boolean))));
         this.lazyDraw(cv, () => this.previewThumb(cv, pl, sl, tw * 2));
       });
@@ -1874,7 +1891,9 @@ class SignagePanel extends HTMLElement {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
       const iso = isoDate(d);
-      const evs = this.data.events.filter((e) => e.enabled !== false && occursOn(e, d));
+      // longest events on top, one-day events at the bottom
+      const evs = this.data.events.filter((e) => e.enabled !== false && occursOn(e, d))
+        .sort((a, b) => eventSpan(b) - eventSpan(a) || String(a.time_from || "").localeCompare(String(b.time_from || "")) || String(a.title).localeCompare(String(b.title)));
       cal.appendChild(h("div", { class: "d" + (d.getMonth() !== month ? " other" : "") + (iso === todayIso ? " today" : ""), ondblclick: () => this.editEvent({ date_from: iso, date_to: iso, mode: "poster", enabled: true, every_n: 4 }) },
         h("div", null, d.getDate()),
         evs.map((e) => withMenu(h("span", { class: "ev " + e.mode, title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}`, onclick: () => this.editEvent(clone(e)) },
@@ -2623,6 +2642,11 @@ function hoursPhrase(ivs) {
 }
 function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 function fmtDate(s) { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d}.${m}.${y}`; }
+/** Total length of an event in days (open-ended events count as endless). */
+function eventSpan(e) {
+  if (!e.date_from || !e.date_to) return 1e6;
+  return Math.round((new Date(e.date_to + "T12:00") - new Date(e.date_from + "T12:00")) / 86400000) + 1;
+}
 function occursOn(e, d) {
   const iso = isoDate(d);
   if (e.date_from && iso < e.date_from) return false;
