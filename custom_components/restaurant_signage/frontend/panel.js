@@ -1897,8 +1897,8 @@ class SignagePanel extends HTMLElement {
       const closed = closedReason(this.data.settings, d);
       cal.appendChild(h("div", { class: "d" + (d.getMonth() !== month ? " other" : "") + (iso === todayIso ? " today" : "") + (closed ? " closed" : ""), ondblclick: () => this.editEvent({ date_from: iso, date_to: iso, mode: "poster", enabled: true, every_n: 4 }) },
         h("div", { class: "dhead" }, h("span", null, d.getDate()), closed ? h("span", { class: "closedb", title: "Restaurant geschlossen" }, closed) : null),
-        evs.map((e) => withMenu(h("span", { class: "ev " + e.mode + (closed && !e.power_on ? " off" : ""),
-          title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}${closed && !e.power_on ? " – läuft nicht (geschlossen, Fernseher aus)" : ""}`, onclick: () => this.editEvent(clone(e)) },
+        evs.map((e) => withMenu(h("span", { class: "ev " + e.mode + (closed && !evPower(e).on ? " off" : ""),
+          title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}${closed && !evPower(e).on ? " – läuft nicht (geschlossen, Fernseher aus)" : ""}`, onclick: () => this.editEvent(clone(e)) },
           (e.time_from ? e.time_from + " " : "") + e.title), () => [
           ["Bearbeiten", () => this.editEvent(clone(e))],
           ["Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })],
@@ -1938,7 +1938,7 @@ class SignagePanel extends HTMLElement {
         h("table", null, h("tr", null, ["", "Titel", "Art", "Zeitraum", "Zeit", "Gruppen", ""].map((t) => h("th", null, t))),
           rows.map((e) => withMenu(h("tr", { class: e.enabled === false ? "inactive" : "", ondblclick: () => this.editEvent(clone(e)) },
             h("td", null, h("span", { class: "dot " + (active.has(e.id) ? "on" : ""), title: active.has(e.id) ? "gerade aktiv" : "" })),
-            h("td", null, h("b", null, e.title), e.power_on ? h("span", { class: "pill" }, "TVs ein") : null),
+            h("td", null, h("b", null, e.title), evPower(e).on ? h("span", { class: "pill" }, "TVs ein") : null, evPower(e).off ? h("span", { class: "pill" }, "TVs aus") : null),
             h("td", null, e.mode === "theme" ? ["Tags ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
             h("td", null, `${fmtDate(e.date_from) || "∞"} – ${fmtDate(e.date_to) || "∞"}`, (e.weekdays || []).length ? h("div", { class: "muted" }, e.weekdays.map((w) => WEEKDAYS[w]).join(", ")) : null),
             h("td", null, e.time_from || e.time_to ? `${e.time_from || "00:00"}–${e.time_to || "24:00"}` : "ganztägig"),
@@ -1958,6 +1958,11 @@ class SignagePanel extends HTMLElement {
   editEvent(e) {
     e.weekdays = (e.weekdays || []).map(Number);
     e.groups = e.groups || [];
+    // TVs per group: {group_id: "on" | "off"} (older events: power_on for the event's groups)
+    if (!e.power_groups || typeof e.power_groups !== "object") {
+      e.power_groups = {};
+      if (e.power_on) for (const g of this.data.groups) if (!e.groups.length || e.groups.includes(g.id)) e.power_groups[g.id] = "on";
+    }
     e.item_ids = e.item_ids || [];
     e.media_ids = e.media_ids || (e.media_id ? [e.media_id] : []);
     // poster events: ordered list of images and static layouts (older events only had media_ids)
@@ -2121,9 +2126,20 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "field", style: { marginTop: "10px" } }, h("span", { class: "lbl" }, "Wochentage"), wdBox),
       h("div", { style: { height: "14px" } }),
       sec("Player"),
-      field("Gruppen (leer = alle)", multiCheck(e.groups, this.data.groups.map((g) => [g.id, g.name]), (v) => (e.groups = v))),
-      h("div", { style: { margin: "6px 0 12px" } }, check(e, "power_on", "Fernseher während des Events einschalten (auch außerhalb der Öffnungszeiten)"),
-        h("p", { class: "muted", style: { fontSize: "12px", margin: "4px 0 0 26px" } }, "Gilt nur für die oben gewählten Gruppen – z. B. nur „Gastraum“ wählen, dann bleibt die Bar aus.")));
+      h("table", { class: "pwrtab" },
+        h("tr", null, h("th", null, "Gruppe"), h("th", null, "Event zeigen"), h("th", null, "Fernseher während des Events")),
+        this.data.groups.map((g) => {
+          const pw = { v: e.power_groups[g.id] || "" };
+          return h("tr", null,
+            h("td", null, g.name),
+            h("td", null, h("input", { type: "checkbox", checked: e.groups.includes(g.id), onchange: (ev) => {
+              e.groups = ev.target.checked ? [...e.groups, g.id] : e.groups.filter((x) => x !== g.id);
+            } })),
+            h("td", null, sel(pw, "v", [["", "Nicht ändern (Zeitplan)"], ["on", "Einschalten"], ["off", "Ausschalten"]], {
+              onChange: (v) => { if (v) e.power_groups[g.id] = v; else delete e.power_groups[g.id]; } })));
+        })),
+      h("p", { class: "muted", style: { fontSize: "12px", margin: "6px 0 12px" } },
+        "Keine Gruppe angehakt = Event auf allen Fernsehern. „Einschalten“ gilt auch außerhalb der Öffnungszeiten, „Ausschalten“ auch während der Öffnungszeiten (z. B. geschlossene Gesellschaft: Gastraum ein, Bar aus)."));
     const right = h("div", null,
       sec("Einstellungen"),
       field("Art", sel(e, "mode", MODES, { onChange: renderMode })),
@@ -2136,6 +2152,7 @@ class SignagePanel extends HTMLElement {
         if (!e.title) { this.toast("Titel fehlt", true); return; }
         delete e.media_id;
         if (e.mode === "poster") e.media_ids = e.entries.filter((x) => x.kind === "media").map((x) => x.id);
+        e.power_on = Object.values(e.power_groups).includes("on");  // older versions / quick checks
         await this.save("events", e); c(); this.render();
       }, "primary"],
     ], { wide: true });
@@ -2654,6 +2671,11 @@ function hoursPhrase(ivs) {
 }
 function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 function fmtDate(s) { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d}.${m}.${y}`; }
+/** Does an event switch TVs on / off (any group)? */
+function evPower(e) {
+  const pg = e.power_groups && Object.keys(e.power_groups).length ? Object.values(e.power_groups) : (e.power_on ? ["on"] : []);
+  return { on: pg.includes("on"), off: pg.includes("off") };
+}
 /** Total length of an event in days (open-ended events count as endless). */
 function eventSpan(e) {
   if (!e.date_from || !e.date_to) return 1e6;

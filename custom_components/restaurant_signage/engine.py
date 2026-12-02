@@ -285,6 +285,21 @@ def event_occurrences(event: dict[str, Any], start: datetime, end: datetime) -> 
 
 
 # ---------------------------------------------------------------------- power
+def event_power(event: dict[str, Any], group_id: str) -> str:
+    """What an event does with the TVs of a group: 'on', 'off' or '' (no change).
+
+    Since 1.22 per group in ``power_groups`` ({group_id: 'on'|'off'}); older events: ``power_on`` for
+    the event's groups (all if none).
+    """
+    pg = event.get("power_groups")
+    if isinstance(pg, dict) and pg:
+        return pg.get(group_id) or ""
+    if event.get("power_on"):
+        groups = event.get("groups") or []
+        return "on" if not groups or group_id in groups else ""
+    return ""
+
+
 def group_desired_power(data: dict[str, Any], group: dict[str, Any], now: datetime) -> bool | None:
     """Desired power state of a group according to schedule (None = manual)."""
     settings = data["settings"]
@@ -292,8 +307,8 @@ def group_desired_power(data: dict[str, Any], group: dict[str, Any], now: dateti
     if mode == "manual":
         return None
     if mode == "always":
-        return True
-    if mode == "schedule":
+        desired = True
+    elif mode == "schedule":
         desired = False
         minutes = now.hour * 60 + now.minute
         for entry in group.get("schedule", []):
@@ -313,9 +328,12 @@ def group_desired_power(data: dict[str, Any], group: dict[str, Any], now: dateti
         desired = is_open(
             settings, now, int(settings.get("pre_run_min", 0)), int(settings.get("post_run_min", 0))
         )
-    for event in active_events(data, now, group["id"]):
-        if event.get("power_on"):
-            desired = True
+    # calendar: switch on / off (independent of the groups the event content is shown on); off wins
+    actions = {event_power(ev, group["id"]) for ev in data.get("events", []) if event_active(ev, now)}
+    if "off" in actions:
+        return False
+    if "on" in actions:
+        return True
     return desired
 
 

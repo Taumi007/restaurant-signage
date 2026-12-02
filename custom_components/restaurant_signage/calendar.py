@@ -10,6 +10,15 @@ from homeassistant.util import dt as dt_util
 from . import engine
 from .entity import SignageEntity
 
+def _power_text(data, ev) -> str:
+    parts = []
+    for grp in data.get("groups", []):
+        act = engine.event_power(ev, grp["id"])
+        if act:
+            parts.append(f"{grp.get('name')} {'ein' if act == 'on' else 'aus'}")
+    return (" · TVs: " + ", ".join(parts)) if parts else ""
+
+
 MODE_LABEL = {"poster": "Plakat", "highlight": "Hervorhebung", "promo_items": "Aktion", "promo_cat": "Aktion", "override": "Präsentation", "theme": "Tags"}
 
 
@@ -35,7 +44,7 @@ class SignageCalendar(SignageEntity, CalendarEntity):
                 result.append(CalendarEvent(
                     start=occ_start, end=occ_end, summary=ev.get("title") or "Event",
                     description=f"{MODE_LABEL.get(ev.get('mode'), ev.get('mode'))}"
-                                + (" · TVs ein" if ev.get("power_on") else ""),
+                                + _power_text(self.sig.data, ev),
                     uid=ev.get("id"),
                 ))
         result.sort(key=lambda e: e.start)
