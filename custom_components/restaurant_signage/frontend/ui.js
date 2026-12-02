@@ -507,7 +507,7 @@ tr.inactive td{opacity:.45}
 .cal .d{min-height:78px;border:1px solid var(--line);border-radius:4px;padding:2px 4px;font-size:11px;overflow:hidden}
 .cal .d.other{opacity:.4}.cal .d.today{border-color:var(--acc);border-width:2px}
 .cal .h{font-weight:500;text-align:center;font-size:12px;color:var(--muted)}
-.cal .dhead{position:relative;min-height:18px}
+.cal .dhead{position:relative;min-height:20px;font-size:14px;font-weight:500}
 .cal .closedb{position:absolute;left:50%;top:0;transform:translateX(-50%);background:#5c1a1a;color:#f0b4b4;font-size:11px;line-height:1.5;padding:0 9px;border-radius:9px;white-space:nowrap;max-width:70%;overflow:hidden;text-overflow:ellipsis}
 .cal .d.closed{background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(120,30,30,.13) 8px 16px)}
 .closedb.lg{background:#5c1a1a;color:#f0b4b4;font-size:11px;line-height:1.5;padding:1px 9px;border-radius:9px;white-space:nowrap}

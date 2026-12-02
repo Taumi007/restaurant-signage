@@ -2122,7 +2122,8 @@ class SignagePanel extends HTMLElement {
       h("div", { style: { height: "14px" } }),
       sec("Player"),
       field("Gruppen (leer = alle)", multiCheck(e.groups, this.data.groups.map((g) => [g.id, g.name]), (v) => (e.groups = v))),
-      h("div", { style: { margin: "6px 0 12px" } }, check(e, "power_on", "Fernseher während des Events einschalten (auch außerhalb der Öffnungszeiten)")));
+      h("div", { style: { margin: "6px 0 12px" } }, check(e, "power_on", "Fernseher während des Events einschalten (auch außerhalb der Öffnungszeiten)"),
+        h("p", { class: "muted", style: { fontSize: "12px", margin: "4px 0 0 26px" } }, "Gilt nur für die oben gewählten Gruppen – z. B. nur „Gastraum“ wählen, dann bleibt die Bar aus.")));
     const right = h("div", null,
       sec("Einstellungen"),
       field("Art", sel(e, "mode", MODES, { onChange: renderMode })),
