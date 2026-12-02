@@ -1170,6 +1170,12 @@ class SignagePanel extends HTMLElement {
       folder === "image" ? sel(f, "category", cats, { onChange: fill }) : null,
       folder === "image" ? sel(f, "assigned", [["", "Alle Fotos"], ["yes", "Einem Produkt zugeordnet"], ["no", "Nicht zugeordnet"]], { onChange: fill }) : null,
       viewBtns,
+      this.dotsMenu(() => [
+        [`Ordner „${label}“ exportieren …`, () => this.exportMedia(this.data.media.filter((m) => kindOf(m) === folder), [], `Medien-${label}`)],
+        ["Alle Medien und Schriften exportieren …", () => this.exportMedia(this.data.media, this.data.fonts, "Medien-alle")],
+        "-",
+        ["Paket importieren …", () => this.importLayouts()],
+      ], "Export / Import"),
       btn("Hochladen", () => fileInput.click(), "primary"),
       fileInput);
     const pane = h("div", { class: "card mcontent" }, toolbar,
@@ -1222,7 +1228,9 @@ class SignagePanel extends HTMLElement {
       st.style = /italic|oblique/.test(n) ? "italic" : "normal"; styleSel.value = st.style;
     } });
     return h("div", { class: "card" },
-      h("h2", null, "Schriftarten (selbst gehostet)"),
+      h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Schriftarten (selbst gehostet)"),
+        btn("Alle exportieren", () => this.exportMedia([], this.data.fonts, "Schriftarten")),
+        btn("Paket importieren", () => this.importLayouts())),
       h("p", { class: "muted" }, "TTF/OTF/WOFF/WOFF2 hochladen. Für fett/kursiv einfach die jeweilige Datei mit gleichem Familiennamen und passender Stärke hochladen."),
       h("div", { class: "row" },
         field("Familienname", text(st, "family", { placeholder: "z. B. Playfair Display" })),
@@ -1240,7 +1248,10 @@ class SignagePanel extends HTMLElement {
         h("tr", null, ["Familie", "Stärke", "Stil", "Vorschau", ""].map((t) => h("th", null, t))),
         this.data.fonts.map((f) => h("tr", null, h("td", null, f.family), h("td", null, weightLabel(f.weight)), h("td", null, f.style === "italic" ? "Kursiv" : "Normal"),
           h("td", { style: { fontFamily: `"${f.family}"`, fontWeight: f.weight, fontStyle: f.style, fontSize: "20px" } }, "Pizza Margherita 12,90 €"),
-          h("td", null, iconBtn(I.del, "Löschen", () => this.remove("fonts", f.id, f.family), "danger"))))));
+          h("td", { style: { whiteSpace: "nowrap" } },
+            h("a", { href: `${MEDIA_URL}/fonts/${f.file}`, download: f.filename || f.file, class: "iconbtn", title: "Datei herunterladen (TTF/OTF …)" }, iconSvg(I.download)),
+            iconBtn(I.pack, "Als Paket exportieren (mit Familie, Stärke, Stil – für den Import auf einem anderen System)", () => this.exportMedia([], [f], `Schrift-${f.family}-${f.weight}${f.style === "italic" ? "-kursiv" : ""}`)),
+            iconBtn(I.del, "Löschen", () => this.remove("fonts", f.id, f.family), "danger"))))));
   }
 
   // ================================================================== LAYOUTS
@@ -1379,14 +1390,6 @@ class SignagePanel extends HTMLElement {
   // can be moved to another Home Assistant without re-assigning anything.
   async exportLayouts(layouts) {
     if (!layouts.length) { this.toast("Keine Layouts", true); return; }
-    const toB64 = async (url) => {
-      const r = await fetch(url);
-      if (!r.ok) throw new Error(url + ": " + r.status);
-      const buf = new Uint8Array(await r.arrayBuffer());
-      let bin = "";
-      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-      return btoa(bin);
-    };
     const mediaIds = new Set(), families = new Set();
     for (const l of layouts) {
       if (l.background_media_id) mediaIds.add(l.background_media_id);
@@ -1396,26 +1399,45 @@ class SignagePanel extends HTMLElement {
         for (const c of x.type === "list" ? x.columns || [] : []) if (c.font_family) families.add(c.font_family);
       }
     }
+    const name = layouts.length === 1 ? (layouts[0].name || "layout").replace(/[^\wäöüÄÖÜß -]+/g, "_") : `layouts-${layouts.length}`;
+    await this.exportPack(layouts, [...mediaIds].map((id) => this.mediaById(id)).filter(Boolean),
+      this.data.fonts.filter((x) => families.has(x.family)), `${name}.signage-layout.json`);
+  }
+
+  // Package file (JSON, base64): layouts + images (original files) + fonts. The same format is used for
+  // pure media / font packages (layouts: []), imported via importLayouts().
+  async exportPack(layouts, media, fonts, filename) {
+    const toB64 = async (url) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(url + ": " + r.status);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return btoa(bin);
+    };
     const out = { type: "restaurant-signage-layouts", version: 1, exported: new Date().toISOString(), layouts: clone(layouts), media: [], fonts: [] };
+    if (media.length + fonts.length > 3) this.toast(`Packe ${[media.length ? `${media.length} Bild(er)` : "", fonts.length ? `${fonts.length} Schrift(en)` : ""].filter(Boolean).join(" und ")} …`);
     try {
-      for (const id of mediaIds) {
-        const m = this.mediaById(id);
-        if (!m) continue;
-        out.media.push({ id, name: m.name, kind: m.kind || "image", filename: m.filename || m.original, data: await toB64(`${ORIGINAL_URL}/${m.original}`) });
+      for (const m of media) {
+        out.media.push({ id: m.id, name: m.name, kind: m.kind || "image", filename: m.filename || m.original, data: await toB64(`${ORIGINAL_URL}/${m.original}`) });
       }
-      for (const f of this.data.fonts.filter((x) => families.has(x.family))) {
+      for (const f of fonts) {
         out.fonts.push({ family: f.family, weight: f.weight, style: f.style, filename: f.filename || f.file, data: await toB64(`${MEDIA_URL}/fonts/${f.file}`) });
       }
     } catch (e) { this.toast("Export fehlgeschlagen: " + e.message, true); return; }
     for (const l of out.layouts) delete l.id;
-    const name = layouts.length === 1 ? (layouts[0].name || "layout").replace(/[^\wäöüÄÖÜß -]+/g, "_") : `layouts-${layouts.length}`;
-    this.download(new Blob([JSON.stringify(out)], { type: "application/json" }), `${name}.signage-layout.json`);
+    this.download(new Blob([JSON.stringify(out)], { type: "application/json" }), filename);
+  }
+
+  async exportMedia(media, fonts, name) {
+    if (!media.length && !fonts.length) { this.toast("Nichts zu exportieren", true); return; }
+    await this.exportPack([], media, fonts, `${name.replace(/[^\wäöüÄÖÜß -]+/g, "_")}.signage-media.json`);
   }
 
   importLayouts() {
     const input = h("input", { type: "file", accept: ".json,application/json", multiple: true, style: { display: "none" } });
     input.onchange = async () => {
-      let n = 0;
+      let n = 0, nm = 0, nf = 0;
       for (const file of input.files) {
         try {
           const pack = JSON.parse(await file.text());
@@ -1425,12 +1447,16 @@ class SignagePanel extends HTMLElement {
           for (const f of pack.fonts || []) {
             if (this.data.fonts.some((x) => x.family === f.family && String(x.weight) === String(f.weight) && x.style === f.style)) continue;
             await this.upload([new File([fromB64(f.data)], f.filename || f.family + ".ttf")], "font", { family: f.family, weight: f.weight, style: f.style });
+            nf++;
           }
           // images: upload and remember new ids
           const idMap = {};
           for (const m of pack.media || []) {
-            const [res] = await this.upload([new File([fromB64(m.data)], m.filename || m.name + ".png")], m.kind || "image", { name: m.name });
-            if (res) idMap[m.id] = res.id;
+            const bytes = fromB64(m.data);
+            const same = this.data.media.find((x) => x.name === m.name && x.orig_bytes === bytes.length);
+            if (same) { idMap[m.id] = same.id; continue; } // already here (e.g. imported before)
+            const [res] = await this.upload([new File([bytes], m.filename || m.name + ".png")], m.kind || "image", { name: m.name });
+            if (res) { idMap[m.id] = res.id; nm++; }
           }
           for (const l of pack.layouts) {
             const lay = clone(l);
@@ -1445,7 +1471,8 @@ class SignagePanel extends HTMLElement {
       }
       input.remove();
       await this.refresh();
-      if (n) this.toast(`${n} Layout(s) importiert`);
+      const parts = [n ? `${n} Layout(s)` : "", nm ? `${nm} Bild(er)` : "", nf ? `${nf} Schrift(en)` : ""].filter(Boolean);
+      this.toast(parts.length ? parts.join(", ") + " importiert" : "Nichts Neues – alles schon vorhanden");
     };
     this.root.appendChild(input);
     input.click();

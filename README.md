@@ -48,6 +48,7 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 | Player | Überblenden/Schieben/Zoom/Ken Burns, Vorladen, Offline-Cache (läuft bei HA-Neustart weiter), Laufschrift, Schwarzbild, Kamera-Wand, täglicher Reload um 04:00 |
 | Export/Import | ZIP komplett (inkl. Bilder & Schriften), nur Konfiguration oder JSON |
 | Layouts teilen | Einzelne oder mehrere Layouts als `.signage-layout.json` exportieren und auf einem anderen System importieren – verwendete Bilder und Schriften reisen mit |
+| Medien & Schriften teilen | Unter Medien: Ordner oder alle Medien und Schriften als `.signage-media.json` exportieren und auf einem anderen System über „Paket importieren“ einspielen (bereits vorhandene Bilder und Schriften werden übersprungen). Einzelne Schriftdateien (TTF/OTF) direkt herunterladen |
 
 ### Tags (Advent, Ostern, …) und Overlays
 
