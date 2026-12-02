@@ -801,6 +801,51 @@ def build_playlist(
             "duration": duration, "transition": transition or "",
         }
 
+    def list_slides(slide: dict[str, Any]) -> list[dict[str, Any]]:
+        """Category as a list (layout purpose 'list'): one slide per category, split into pages if needed."""
+        cats = sorted(data.get("categories", []), key=lambda c: (c.get("sort", 0) or 0, c.get("name", "")))
+        wanted = slide.get("categories") or []
+        if wanted:
+            cats = [c for c in cats if c.get("id") in wanted]
+        elif slide.get("item_type"):
+            cats = [c for c in cats if (c.get("type") or "food") == slide["item_type"]]
+        out = []
+        for cat in cats:
+            members = [i for i in data.get("items", []) if i.get("active", True) and i.get("category") == cat.get("id")]
+            if not members:
+                continue
+            members.sort(key=lambda i: (i.get("sort", 0) or 0, i.get("name", "")))
+            probe = {"category": cat.get("id"), "type": cat.get("type") or "food", "image_id": "-"}
+            layouts = [slide["layout_id"]] if slide.get("layout_id") else layout_candidates(data, probe, width, height, "list", themes)
+            if not layouts:
+                continue  # no list layout for this display -> nothing to show
+            capacity = 0
+            for lay_id in set(layouts):
+                lay = _by_id(data.get("layouts", []), lay_id) or {}
+                for layer in lay.get("layers") or []:
+                    if layer.get("type") == "list":
+                        rows = max(1, int(float(layer.get("h") or 0) // max(1.0, float(layer.get("row_height") or 100))))
+                        capacity = rows if not capacity else min(capacity, rows)
+            capacity = capacity or len(members)
+            pages = [members[i:i + capacity] for i in range(0, len(members), capacity)]
+            for no, page in enumerate(pages, 1):
+                rows = [item_slide(i, {})["data"] for i in page]
+                out.append({
+                    "kind": "item", "item_id": "", "layouts": layouts,
+                    "data": {
+                        "restaurant": settings.get("restaurant_name", ""), "name": cat.get("name", ""),
+                        "category": cat.get("name", ""), "category_description": cat.get("description", ""),
+                        "description": cat.get("description", ""), "price": "", "image": "",
+                        "highlighted": any(r.get("highlighted") for r in rows), "highlight_label": "",
+                        "items": rows, "page_no": no, "page_count": len(pages),
+                        "page": f"Seite {no} / {len(pages)}" if len(pages) > 1 else "",
+                    },
+                    "duration": slide.get("duration"), "transition": slide.get("transition") or "",
+                    "layout_src": "Fest in der Präsentation" if slide.get("layout_id") else "Listen-Layouts",
+                    "layout_tags": [], "event": None, "list_category": cat.get("name", ""),
+                })
+        return out
+
     base_slides: list[dict[str, Any]] = []
     pres_why = ({"src": "poster", "text": f"Kalender „{exclusive[0].get('title', '')}“ · nur diese Folien"} if exclusive
                 else {"src": "presentation", "text": f"Präsentation „{pres.get('name', '')}“"})
@@ -837,10 +882,14 @@ def build_playlist(
         elif kind == "layout":
             # static layout without item (e.g. "Happy hour" poster built in the editor)
             base_slides.append(static_slide(slide.get("layout_id"), slide.get("duration"), slide.get("transition")))
+        elif kind == "category_list":
+            base_slides.extend(list_slides(slide))
         why = dict(pres_why)
         if kind == "category":
             cat = _by_id(data.get("categories", []), slide.get("category"))
             why["text"] += f" · Kategorie {cat.get('name', '') if cat else 'alle'}"
+        elif kind == "category_list":
+            why["text"] += " · Kategorie als Liste"
         for added in base_slides[count:]:
             added["why"] = why
 

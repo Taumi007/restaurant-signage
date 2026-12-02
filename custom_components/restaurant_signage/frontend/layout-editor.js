@@ -3,7 +3,7 @@ import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, 
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
-const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt" };
+const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste" };
 const SIZE_PRESETS = [
   ["3840x2160", "4K Querformat 3840×2160"], ["2160x3840", "4K Hochformat 2160×3840"],
   ["1920x1080", "Full HD Querformat"], ["1080x1920", "Full HD Hochformat"], ["custom", "Benutzerdefiniert"],
@@ -25,6 +25,7 @@ const P = {
   rect: "M3 6h18v12H3z",
   ellipse: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z",
   line: "M4.2 18.4L18.4 4.2l1.4 1.4L5.6 19.8z",
+  list: "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z",
   effect: "M11 2h2v20h-2zM2 11h20v2H2zM4.93 6.34l1.41-1.41 12.73 12.73-1.41 1.41zM17.66 4.93l1.41 1.41L6.34 19.07l-1.41-1.41z",
   alignLeft: "M3 4h18v2H3zM3 9h12v2H3zM3 14h18v2H3zM3 19h12v2H3z",
   alignCenter: "M3 4h18v2H3zM6 9h12v2H6zM3 14h18v2H3zM6 19h12v2H6z",
@@ -97,6 +98,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   let propTab = "text";
   let sampleId = (app.data.items.find((i) => i.image_id) || app.data.items[0] || {}).id || "";
   let sampleHighlight = false;
+  let listCol = 0;           // selected column of a product list layer
   let snap = 10;
   let scale = 0.2;
   let dirty = false;
@@ -184,6 +186,15 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   function sampleData() {
     const item = app.data.items.find((i) => i.id === sampleId);
     const d = item ? app.itemFields(item) : app.itemFields({ name: "Beispielgericht", description: "Leckere Beschreibung", price: 12.9 });
+    if (lay.purpose === "list") {
+      // list layouts: all active products of the sample's category
+      const catId = item ? item.category : (app.data.categories[0] || {}).id;
+      const cat = app.data.categories.find((c) => c.id === catId) || {};
+      const items = app.data.items.filter((i) => i.category === catId && i.active !== false)
+        .sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name).localeCompare(String(b.name)));
+      Object.assign(d, { name: cat.name || "", category: cat.name || "", category_description: cat.description || "",
+        description: cat.description || "", items: items.map((i) => app.itemFields(i)), page: "Seite 1 / 2", page_no: 1, page_count: 2 });
+    }
     if (sampleHighlight) {
       // preview of a promotion: example price 20 % off, regular price for {price_regular}
       d.highlighted = true; d.highlight_label = d.highlight_label || "Aktion";
@@ -376,16 +387,82 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       ellipse: { fill: "#d9a441", w: 300, h: 300 },
       line: { stroke: "#ffffff", stroke_width: 8, h: 0 },
       effect: { ...EFFECT_DEFAULTS, x: 0, y: 0, w: lay.width, h: lay.height, opacity: 0.8, name: "Schneefall" },
+      list: listDefaults(),
     }[type];
     const l = { ...base, ...defaults, ...extra };
     lay.layers.push(l);
     if (type === "text") propTab = "text";
     else if (type === "image") propTab = "image";
     else if (type === "effect") propTab = "effect";
+    else if (type === "list") { propTab = "list"; listCol = 0; }
     else propTab = "shape";
     markDirty();
     select(l.id);
     scheduleRender();
+  }
+
+  // a product list with name + description, unit / price 1 and unit / price 2 (sizes relative to the layout)
+  function listDefaults() {
+    const W = Math.round(lay.width * 0.84), H = Math.round(lay.height * 0.6), rh = Math.round(lay.height * 0.1);
+    const f = lay.height / 1080;
+    const col = (text, x, w, size, extra = {}) => ({ id: "c" + Math.random().toString(36).slice(2, 7), text, x: Math.round(x), y: 0,
+      w: Math.round(w), h: rh, font_family: "serif", font_size: Math.round(size * f), font_weight: "400", font_style: "normal",
+      color: "#f3e6cc", align: "left", valign: "middle", line_height: 1.15, ...extra });
+    return {
+      x: Math.round(lay.width * 0.08), y: Math.round(lay.height * 0.27), w: W, h: H, row_height: rh,
+      separator_color: "#e9d3a64d", separator_width: Math.max(1, Math.round(2 * f)), separator_style: "dotted",
+      columns: [
+        col("{name}", 0, W * 0.6, 40, { valign: "top", y: Math.round(rh * 0.14), h: Math.round(rh * 0.5), font_weight: "600" }),
+        col("{description}", 0, W * 0.6, 26, { valign: "top", y: Math.round(rh * 0.58), h: Math.round(rh * 0.38), font_style: "italic", color: "#a8916a" }),
+        col("{price_label}", W * 0.62, W * 0.07, 22, { align: "right", color: "#9c8a68", font_family: "sans-serif" }),
+        col("{price}", W * 0.7, W * 0.1, 32, { align: "right", color: "#e9d3a6", font_family: "sans-serif", font_weight: "500" }),
+        col("{price2_label}", W * 0.82, W * 0.07, 22, { align: "right", color: "#9c8a68", font_family: "sans-serif" }),
+        col("{price2}", W * 0.9, W * 0.1, 32, { align: "right", color: "#e9d3a6", font_family: "sans-serif", font_weight: "500" }),
+      ],
+    };
+  }
+
+  function listTab(l) {
+    l.columns = l.columns || [];
+    if (listCol >= l.columns.length) listCol = Math.max(0, l.columns.length - 1);
+    const c = l.columns[listCol];
+    const addCol = () => {
+      l.columns.push({ id: "c" + Math.random().toString(36).slice(2, 7), text: "{name}", x: 0, y: 0, w: Math.round(l.w * 0.3), h: l.row_height || 100,
+        font_family: "sans-serif", font_size: Math.round((l.row_height || 100) * 0.35), font_weight: "400", font_style: "normal", color: "#ffffff", align: "left", valign: "middle", line_height: 1.15 });
+      listCol = l.columns.length - 1; refresh();
+    };
+    const rows = Math.max(1, Math.floor((l.h + 0.5) / Math.max(10, Number(l.row_height) || 120)));
+    return [
+      h("div", { class: "two" },
+        field("Zeilenhöhe (px)", num(l, "row_height", { min: 10, onChange: () => { onCh(); renderProps(); } })),
+        field("Zeilen pro Folie", h("div", { style: { padding: "8px 0" } }, `${rows} (aus Höhe ÷ Zeilenhöhe)`))),
+      h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, "Mehr Produkte als Zeilen → die Kategorie wird auf mehrere Folien verteilt ({page} = „Seite 1 / 2“)."),
+      h("div", { class: "lbl muted", style: { fontSize: "12px", margin: "8px 0 2px" } }, "Trennlinie"),
+      h("div", { class: "two" },
+        field("Farbe", color(l, "separator_color", { onChange: onCh })),
+        field("Stärke (px)", num(l, "separator_width", { min: 0, onChange: onCh }))),
+      h("div", { class: "two" },
+        field("Stil", sel(l, "separator_style", [["solid", "Durchgezogen"], ["dotted", "Gepunktet"], ["dashed", "Gestrichelt"]], { onChange: onCh })),
+        field("Zebra-Streifen (leer = keine)", color(l, "zebra", { onChange: onCh }))),
+      h("div", { class: "multicheck", style: { margin: "0 0 8px" } }, check(l, "separator_last", "Linie auch nach der letzten Zeile", { onChange: onCh })),
+      h("div", { class: "lbl muted", style: { fontSize: "12px", margin: "8px 0 4px" } }, "Spalten einer Zeile (Position relativ zur Zeile)"),
+      h("div", { class: "row", style: { gap: "4px", flexWrap: "wrap" } },
+        l.columns.map((col, i) => h("button", { class: "tgl" + (i === listCol ? " on" : ""), title: col.text, onclick: () => { listCol = i; renderProps(); } },
+          (col.text || "").replace(/[{}]/g, "") || `Spalte ${i + 1}`)),
+        iconBtn(I.add || "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z", "Spalte hinzufügen", addCol)),
+      c ? h("div", { class: "listcol" },
+        h("div", { class: "row", style: { gap: "4px", margin: "8px 0" } },
+          h("b", { class: "grow" }, `Spalte ${listCol + 1}`),
+          iconBtn(I.left, "Nach links (Reihenfolge)", () => { if (listCol > 0) { [l.columns[listCol - 1], l.columns[listCol]] = [l.columns[listCol], l.columns[listCol - 1]]; listCol--; refresh(); } }),
+          iconBtn(I.right, "Nach rechts (Reihenfolge)", () => { if (listCol < l.columns.length - 1) { [l.columns[listCol + 1], l.columns[listCol]] = [l.columns[listCol], l.columns[listCol + 1]]; listCol++; refresh(); } }),
+          iconBtn(I.copy, "Spalte duplizieren", () => { const d = clone(c); d.id = "c" + Math.random().toString(36).slice(2, 7); d.x = (d.x || 0) + 40; l.columns.splice(listCol + 1, 0, d); listCol++; refresh(); }),
+          iconBtn(I.del, "Spalte löschen", () => { l.columns.splice(listCol, 1); refresh(); }, "danger")),
+        h("div", { class: "two" },
+          field("X in der Zeile", num(c, "x", { onChange: onCh })), field("Y in der Zeile", num(c, "y", { onChange: onCh })),
+          field("Breite", num(c, "w", { onChange: onCh })), field("Höhe", num(c, "h", { onChange: onCh }))),
+        field("Bedingung", sel(c, "show_if", SHOW_IF, { onChange: onCh })),
+        ...textTab(c)) : h("p", { class: "muted" }, "Noch keine Spalte – mit + hinzufügen."),
+    ];
   }
 
   function removeSelected() {
@@ -517,7 +594,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         tbb(P.rect, "Rechteck", () => addLayer("rect")),
         tbb(P.ellipse, "Ellipse", () => addLayer("ellipse")),
         tbb(P.line, "Linie", () => addLayer("line")),
-        tbb(P.effect, "Effekt (z. B. Schneefall, liegt immer ganz vorne)", () => addLayer("effect"))),
+        tbb(P.effect, "Effekt (z. B. Schneefall, liegt immer ganz vorne)", () => addLayer("effect")),
+        lay.purpose === "list" ? tbb(P.list, "Produktliste (alle Produkte der Kategorie, eine Zeile pro Produkt)", () => addLayer("list")) : null),
     );
   }
 
@@ -589,6 +667,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (l.type === "image") tabs.push(["image", "Bild"]);
     if (["rect", "ellipse", "line"].includes(l.type)) tabs.push(["shape", "Form"]);
     if (l.type === "effect") tabs.push(["effect", "Effekt"]);
+    if (l.type === "list") tabs.push(["list", "Liste"]);
     tabs.push(["pos", "Position"]);
     if (!tabs.some(([k]) => k === propTab)) propTab = tabs[0][0];
     propPane.append(h("div", { class: "tabs" }, tabs.map(([k, label]) =>
@@ -601,6 +680,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (propTab === "image") body.append(...imageTab(l));
     if (propTab === "shape") body.append(...shapeTab(l));
     if (propTab === "effect") body.append(...effectTab(l));
+    if (propTab === "list") body.append(...listTab(l));
   }
 
   function effectTab(l) {
@@ -799,7 +879,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         ov ? null : field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
         ov ? null : field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
         h("h4", null, "Verwendung"),
-        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["static", "Statisch (Plakat / eigene Folie)"], ["overlay", "Overlay (Deko über allen Layouts, solange seine Tags aktiv sind)"]], { onChange: () => { markDirty(); draw(); renderPreviewBar(); scheduleRender(); } })),
+        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["list", "Kategorie-Liste (alle Produkte einer Kategorie auf einer Folie)"], ["static", "Statisch (Plakat / eigene Folie)"], ["overlay", "Overlay (Deko über allen Layouts, solange seine Tags aktiv sind)"]], { onChange: () => { markDirty(); draw(); renderLayers(); renderPreviewBar(); scheduleRender(); } })),
         field("Tags", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
         h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, lay.purpose === "overlay"
           ? "Ein Overlay wird gezeigt, solange im Kalender einer dieser Tags aktiv ist – über jedem Produkt-Layout, in jedem Format angepasst."

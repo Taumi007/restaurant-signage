@@ -31,7 +31,7 @@ class SignagePanel extends HTMLElement {
     this.status = null;
     this.editor = null;
     this.calMonth = new Date();
-    this.itemFilter = { q: "", type: "", category: "", active: "" };
+    this.itemFilter = { q: "", type: "", category: "", active: "", photo: "" };
     this.mediaFilter = "";
     this.presId = null;
   }
@@ -463,6 +463,12 @@ class SignagePanel extends HTMLElement {
   }
 
   // ================================================================== ITEMS
+  // food/drink: the product's own type, else that of its category
+  itemType(i) {
+    const c = this.data.categories.find((x) => x.id === i.category);
+    return i.type || (c && c.type) || "food";
+  }
+
   tab_items() {
     const f = this.itemFilter;
     const listBox = h("div");
@@ -470,8 +476,9 @@ class SignagePanel extends HTMLElement {
       listBox.innerHTML = "";
       const q = f.q.toLowerCase();
       const items = this.data.items
-        .filter((i) => (!f.type || i.type === f.type) && (!f.category || i.category === f.category))
+        .filter((i) => (!f.type || this.itemType(i) === f.type) && (!f.category || i.category === f.category))
         .filter((i) => !f.active || (f.active === "yes" ? i.active !== false : i.active === false))
+        .filter((i) => !f.photo || (f.photo === "yes") === !!(i.image_id && this.mediaById(i.image_id)))
         .filter((i) => !q || `${i.name} ${i.description}`.toLowerCase().includes(q))
         .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name));
       listBox.appendChild(h("table", null,
@@ -531,9 +538,10 @@ class SignagePanel extends HTMLElement {
       tabBar,
       h("div", { class: "row", style: { margin: "0 0 12px" } },
         h("span", { class: "grow" }, text(f, "q", { placeholder: "Suchen…", onChange: renderList })),
-        sel(f, "type", [["", "Alle Typen"], ["food", "Speisen"], ["drink", "Getränke"]], { onChange: renderList }),
+        sel(f, "type", [["", "Speisen und Getränke"], ["food", "Nur Speisen"], ["drink", "Nur Getränke"]], { onChange: renderList }),
         sel(f, "category", cats, { onChange: renderList }),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive"], ["no", "Nur inaktive (ausverkauft)"]], { onChange: renderList }),
+        sel(f, "photo", [["", "Mit und ohne Foto"], ["yes", "Nur mit Foto"], ["no", "Nur ohne Foto"]], { onChange: renderList }),
         btn("+ Produkt", () => this.editItem({ type: "food", active: true, category: f.category || "" }), "primary")),
       listBox);
     renderList();
@@ -595,7 +603,7 @@ class SignagePanel extends HTMLElement {
 
   // ================================================================== PRICE VERSIONS
   pricesCard(head, tabBar) {
-    const f = this.priceFilter = this.priceFilter || { q: "", category: "" };
+    const f = this.priceFilter = this.priceFilter || { q: "", type: "", category: "" };
     const edits = this.priceEdits = this.priceEdits || {}; // {item_id: {price, price2}} as typed
     const today = todayIso();
     const saveBtn = btn("Neue Preise übernehmen …", () => this.applyPricesDialog(), "primary act-save");
@@ -619,7 +627,7 @@ class SignagePanel extends HTMLElement {
       listBox.innerHTML = "";
       const q = f.q.toLowerCase();
       const items = this.data.items
-        .filter((i) => (!f.category || i.category === f.category) && (!q || i.name.toLowerCase().includes(q)))
+        .filter((i) => (!f.category || i.category === f.category) && (!f.type || this.itemType(i) === f.type) && (!q || i.name.toLowerCase().includes(q)))
         .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name, "de"));
       const inputs = [];
       const cell = (i, key, cur) => {
@@ -659,6 +667,7 @@ class SignagePanel extends HTMLElement {
       head, tabBar,
       h("div", { class: "row", style: { margin: "0 0 12px" } },
         h("span", { class: "grow" }, text(f, "q", { placeholder: "Suchen…", onChange: draw })),
+        sel(f, "type", [["", "Speisen und Getränke"], ["food", "Nur Speisen"], ["drink", "Nur Getränke"]], { onChange: draw }),
         sel(f, "category", cats, { onChange: draw }),
         btn("Eingaben verwerfen", () => { for (const k of Object.keys(edits)) delete edits[k]; this.render(); }),
         saveBtn),
@@ -830,7 +839,8 @@ class SignagePanel extends HTMLElement {
   editCategory(c) {
     modal(this.root, c.id ? "Kategorie bearbeiten" : "Neue Kategorie", h("div", { class: "grid2" },
       field("Name", text(c, "name")), field("Typ", sel(c, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
-      field("Sortierung", num(c, "sort"))), [
+      field("Sortierung", num(c, "sort")),
+      field("Beschreibung / Untertitel (für Listen-Layouts: {category_description})", text(c, "description", { placeholder: "z. B. Aus dem Keller des Hauses" }))), [
       ["Abbrechen", (close) => close()],
       ["Speichern", async (close) => { await this.save("categories", c); close(); this.render(); }, "primary"],
     ]);
@@ -1234,7 +1244,7 @@ class SignagePanel extends HTMLElement {
   }
 
   tab_layouts() {
-    const PURPOSE = { item: "Produkt", highlight: "Aktion", static: "Statisch", overlay: "Overlay" };
+    const PURPOSE = { item: "Produkt", highlight: "Aktion", list: "Liste", static: "Statisch", overlay: "Overlay" };
     const tagPills = (lay) => (lay.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginLeft: "4px", fontSize: "11px" } }, t));
     const VIEWS = [
       ["grid", "Raster", "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"],
@@ -1262,6 +1272,7 @@ class SignagePanel extends HTMLElement {
       [lay.enabled === false ? "Aktivieren (Zufallsauswahl)" : "Deaktivieren", async () => { await this.save("layouts", { id: lay.id, enabled: lay.enabled === false }); this.render(); }],
       ["Zweck: Produkt", async () => { await this.save("layouts", { id: lay.id, purpose: "item" }); this.render(); }, "", (lay.purpose || "item") === "item"],
       ["Zweck: Aktion", async () => { await this.save("layouts", { id: lay.id, purpose: "highlight" }); this.render(); }, "", lay.purpose === "highlight"],
+      ["Zweck: Kategorie-Liste", async () => { await this.save("layouts", { id: lay.id, purpose: "list" }); this.render(); }, "", lay.purpose === "list"],
       ["Zweck: Statisch", async () => { await this.save("layouts", { id: lay.id, purpose: "static" }); this.render(); }, "", lay.purpose === "static"],
       ["Zweck: Overlay (Deko für Tags)", async () => { await this.save("layouts", { id: lay.id, purpose: "overlay" }); this.render(); }, "", lay.purpose === "overlay"],
       "-",
@@ -1275,7 +1286,9 @@ class SignagePanel extends HTMLElement {
     let shown = [];
     const preview = (lay, width, style) => {
       const cv = h("canvas", { style: { borderRadius: "6px", background: "#000", aspectRatio: `${lay.width}/${lay.height}`, objectFit: "contain", ...style } });
-      this.lazyDraw(cv, () => this.thumb(cv, lay, sample ? this.itemFields(sample, true) : {}, width));
+      const listCat = () => this.data.categories.find((c) => sample && c.id === sample.category && this.listCats({ categories: [c.id] }).length)
+        || this.listCats({ item_type: "drink" })[0] || this.listCats({})[0];
+      this.lazyDraw(cv, () => this.thumb(cv, lay, lay.purpose === "list" && listCat() ? this.listFields(listCat(), true) : sample ? this.itemFields(sample, true) : {}, width));
       return cv;
     };
     const fill = () => {
@@ -1333,7 +1346,7 @@ class SignagePanel extends HTMLElement {
         btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", enabled: true, tags: [], layers: [] }), "primary")),
       h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
         sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
-        sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["static", "Statisch (Plakat / Folie)"], ["overlay", "Overlay (Deko für Tags)"]], { onChange: fill }),
+        sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["list", "Kategorie-Liste"], ["static", "Statisch (Plakat / Folie)"], ["overlay", "Overlay (Deko für Tags)"]], { onChange: fill }),
         sel(f, "tag", [["", "Alle Tags"], ["__none", "Ohne Tag (Standard)"], ...this.allTags().map((t) => [t, "Tag: " + t])], { onChange: fill }),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive (Zufallsauswahl)"], ["no", "Nur inaktive"]], { onChange: fill }),
         h("span", { class: "grow" }),
@@ -1361,6 +1374,7 @@ class SignagePanel extends HTMLElement {
       for (const x of l.layers || []) {
         if (x.media_id) mediaIds.add(x.media_id);
         if (x.type === "text" && x.font_family) families.add(x.font_family);
+        for (const c of x.type === "list" ? x.columns || [] : []) if (c.font_family) families.add(c.font_family);
       }
     }
     const out = { type: "restaurant-signage-layouts", version: 1, exported: new Date().toISOString(), layouts: clone(layouts), media: [], fonts: [] };
@@ -1486,6 +1500,11 @@ class SignagePanel extends HTMLElement {
         const n = this.data.items.filter((i) => i.category === s.category && i.active !== false).length;
         return ["Kategorie (dynamisch)", `${this.catName(s.category) || "?"} – ${n} Produkte`];
       }
+      if (s.kind === "category_list") {
+        const cats = this.listCats(s);
+        const what = (s.categories || []).length ? cats.map((c) => c.name).join(", ") : s.item_type === "drink" ? "alle Getränke-Kategorien" : s.item_type === "food" ? "alle Speisen-Kategorien" : "alle Kategorien";
+        return ["Kategorie als Liste", `${what} – ${cats.length} Kategorie${cats.length === 1 ? "" : "n"}`];
+      }
       if (s.kind === "media") { const m = this.mediaById(s.media_id); return ["Plakat/Bild", m ? m.name : "(gelöscht)"]; }
       if (s.kind === "camera") return ["Kamera", (s.camera_entities || []).map((e) => this.camName(e)).join(", ")];
       if (s.kind === "layout") { const l = this.data.layouts.find((x) => x.id === s.layout_id); return ["Statische Folie", l ? l.name : "?"]; }
@@ -1511,7 +1530,7 @@ class SignagePanel extends HTMLElement {
         const [kind, label] = describe(s);
         const cv = h("canvas", { width: 192, height: 108 });
         this.lazyDraw(cv, () => this.slideThumb(cv, s, firstItemLayout));
-        const layOpts = [["", "Zufällig"], ...this.data.layouts.filter((l) => !["static", "overlay"].includes(l.purpose)).map((l) => [l.id, l.name])];
+        const layOpts = [["", "Zufällig"], ...this.data.layouts.filter((l) => (s.kind === "category_list" ? l.purpose === "list" : !["static", "overlay", "list"].includes(l.purpose))).map((l) => [l.id, l.name])];
         const moveTo = (to) => { if (to < 0 || to >= p.slides.length) return; const [m] = p.slides.splice(idx, 1); p.slides.splice(to, 0, m); dirty(); renderSlides(); };
         const menu = () => [
           ["Nach oben", () => moveTo(idx - 1), "", idx === 0],
@@ -1534,7 +1553,7 @@ class SignagePanel extends HTMLElement {
         const row = withMenu(h("div", { class: "slide" + (s.enabled === false ? " off" : ""), draggable: true },
           h("span", { class: "handle" }, iconSvg(I.drag)), cv,
           h("div", { class: "grow", style: { minWidth: "140px" } }, h("div", { class: "muted", style: { fontSize: "11px" } }, kind), h("b", null, label)),
-          (s.kind === "item" || s.kind === "category") ? field("Layout", sel(s, "layout_id", layOpts, { onChange: () => { dirty(); renderSlides(); } })) : null,
+          (s.kind === "item" || s.kind === "category" || s.kind === "category_list") ? field("Layout", sel(s, "layout_id", layOpts, { onChange: () => { dirty(); renderSlides(); } })) : null,
           s.kind === "media" ? field("Einpassen", sel(s, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]], { onChange: dirty })) : null,
           s.kind === "media" ? field("Hintergrund", sel(s, "background", [["#000000", "Schwarz"], ["blur", "Unscharf"], ["#ffffff", "Weiß"]], { onChange: dirty })) : null,
           field("Dauer (s)", num(s, "duration", { placeholder: String(p.default_duration || this.data.settings.default_duration), width: "70px", onChange: dirty })),
@@ -1622,6 +1641,28 @@ class SignagePanel extends HTMLElement {
         ["+ Hinzufügen", (c) => { if (!st.c) return; c(); add([newSlide({ kind: "category", category: st.c })]); }, "primary"],
       ]);
     };
+    const addList = () => {
+      const cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+      const st = { mode: "drink", categories: [] };
+      const lists = this.data.layouts.filter((l) => l.purpose === "list" && l.enabled !== false);
+      const catBox = h("div");
+      const draw = () => {
+        catBox.innerHTML = "";
+        if (st.mode === "pick") catBox.append(multiCheck(st.categories, cats.map((c) => [c.id, `${c.name} (${this.data.items.filter((i) => i.category === c.id && i.active !== false).length})`]), (v) => { st.categories = v; }));
+      };
+      draw();
+      modal(this.root, "Kategorie als Liste hinzufügen", h("div", null,
+        lists.length ? null : h("p", { style: { color: "var(--warning-color, #c77700)" } }, ii(I.warn), " Noch kein Layout mit Zweck „Kategorie-Liste“ – unter Layouts anlegen oder importieren, sonst wird nichts gezeigt."),
+        field("Welche Kategorien", sel(st, "mode", [["drink", "Alle Getränke-Kategorien"], ["food", "Alle Speisen-Kategorien"], ["all", "Alle Kategorien"], ["pick", "Auswählen …"]], { onChange: draw })),
+        catBox,
+        h("p", { class: "muted", style: { fontSize: "12px" } }, "Pro Kategorie eine Folie mit allen aktiven Produkten als Liste – passen nicht alle hinein, wird auf mehrere Folien verteilt. Produkte ohne Foto sind hier kein Problem.")), [
+        ["Abbrechen", (c) => c()],
+        ["+ Hinzufügen", (c) => {
+          if (st.mode === "pick" && !st.categories.length) { this.toast("Keine Kategorie gewählt", true); return; }
+          c(); add([newSlide({ kind: "category_list", categories: st.mode === "pick" ? cats.filter((x) => st.categories.includes(x.id)).map((x) => x.id) : [], item_type: ["drink", "food"].includes(st.mode) ? st.mode : "" })]);
+        }, "primary"],
+      ]);
+    };
     const addMedia = async () => { const m = await this.pickMedia("poster"); if (m) add([newSlide({ kind: "media", media_id: m.id, fit: "contain", background: "#000000" })]); };
     const addStatic = () => {
       const statics = this.data.layouts.filter((l) => l.purpose === "static");
@@ -1681,6 +1722,7 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "row", style: { justifyContent: "flex-end", gap: "6px", margin: "10px 0 12px" } },
           btn("+ Produkte", addProducts, "primary small"),
           btn("+ Produkt-Kategorie (dynamisch)", addCategory, "primary small"),
+          btn("+ Kategorie als Liste", addList, "primary small"),
           btn("+ Bild / Plakat", addMedia, "primary small"),
           btn("+ Statische Folie", addStatic, "primary small"),
           btn("+ Kamera", addCamera, "primary small")),
@@ -1693,6 +1735,22 @@ class SignagePanel extends HTMLElement {
     return (c && c.name) || (st && st.attributes.friendly_name) || entity;
   }
 
+  // categories shown by a "category as list" slide (sorted, only those with active products)
+  listCats(s) {
+    let cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name).localeCompare(String(b.name)));
+    if ((s.categories || []).length) cats = cats.filter((c) => s.categories.includes(c.id));
+    else if (s.item_type) cats = cats.filter((c) => (c.type || "food") === s.item_type);
+    return cats.filter((c) => this.data.items.some((i) => i.category === c.id && i.active !== false));
+  }
+
+  // data of a list slide (first page) for thumbnails
+  listFields(cat, thumbs = false) {
+    const items = this.data.items.filter((i) => i.category === cat.id && i.active !== false)
+      .sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name).localeCompare(String(b.name)));
+    return { restaurant: this.data.settings.restaurant_name, name: cat.name, category: cat.name, category_description: cat.description || "",
+      description: cat.description || "", items: items.map((i) => this.itemFields(i, thumbs)), page: "", page_no: 1, page_count: 1 };
+  }
+
   async slideThumb(cv, s, defLayout) {
     const ctx = cv.getContext("2d");
     const W = 3840, H = 2160, sc = cv.width / W;
@@ -1702,6 +1760,17 @@ class SignagePanel extends HTMLElement {
     let item = null;
     if (s.kind === "item") item = this.data.items.find((i) => i.id === s.item_id);
     if (s.kind === "category") item = this.data.items.find((i) => i.category === s.category && i.active !== false);
+    if (s.kind === "category_list") {
+      const lay = this.data.layouts.find((l) => l.id === s.layout_id) || this.data.layouts.find((l) => l.purpose === "list" && l.enabled !== false);
+      const cat = this.listCats(s)[0];
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+      if (!lay || !cat) return;
+      const f = Math.min(W / lay.width, H / lay.height);
+      ctx.translate((W - lay.width * f) / 2, (H - lay.height * f) / 2);
+      ctx.scale(f, f);
+      await renderLayout(ctx, lay, this.listFields(cat, true), this.thumbMap());
+      return;
+    }
     const lay = this.data.layouts.find((l) => l.id === s.layout_id) || defLayout;
     if (!lay) return;
     const f = Math.min(W / lay.width, H / lay.height);

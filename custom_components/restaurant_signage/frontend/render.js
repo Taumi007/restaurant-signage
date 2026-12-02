@@ -208,6 +208,44 @@ function drawText(ctx, l, data) {
   });
 }
 
+/**
+ * Product list (layout purpose "list"): one row is designed once (columns = text layers with x/y relative to
+ * the row) and repeated for every product in data.items; as many rows as fit into the layer's height.
+ */
+function drawList(ctx, l, data, opts = {}) {
+  const rh = Math.max(10, Number(l.row_height) || 120);
+  const fit = Math.max(1, Math.floor((l.h + 0.5) / rh));
+  let items = (data && data.items) || [];
+  if (!items.length && opts.placeholders) {
+    items = Array.from({ length: Math.min(fit, 4) }, (_, i) => ({ name: `Produkt ${i + 1}`, description: "Beschreibung", price: "4,50 €", price_label: "0,2 l", price2: "8,00 €", price2_label: "0,5 l" }));
+  }
+  const rows = items.slice(0, fit);
+  const sw = Number(l.separator_width) || 0;
+  rows.forEach((it, i) => {
+    const oy = l.y + i * rh;
+    if (l.zebra && i % 2 === 1) { ctx.fillStyle = cssColor(l.zebra); ctx.fillRect(l.x, oy, l.w, rh); }
+    const rowData = { ...data, ...it };
+    for (const col of l.columns || []) {
+      if (!layerVisible(col, rowData)) continue;
+      ctx.save();
+      drawText(ctx, { ...col, x: l.x + (Number(col.x) || 0), y: oy + (Number(col.y) || 0) }, rowData);
+      ctx.restore();
+    }
+    if (sw > 0 && l.separator_color && (i < rows.length - 1 || l.separator_last)) {
+      ctx.save();
+      ctx.strokeStyle = cssColor(l.separator_color);
+      ctx.lineWidth = sw;
+      if (l.separator_style === "dotted") { ctx.setLineDash([0.01, sw * 3]); ctx.lineCap = "round"; }
+      else if (l.separator_style === "dashed") ctx.setLineDash([sw * 6, sw * 4]);
+      ctx.beginPath();
+      ctx.moveTo(l.x, oy + rh - sw / 2);
+      ctx.lineTo(l.x + l.w, oy + rh - sw / 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+}
+
 function gradientFill(ctx, l) {
   if (!l.gradient || l.gradient === "none" || !l.fill2) return cssColor(l.fill);
   let g;
@@ -348,6 +386,9 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
         case "text":
           drawText(ctx, l, data);
           break;
+        case "list":
+          drawList(ctx, l, data, opts);
+          break;
       }
     } catch (e) {
       console.warn("layer", l, e);
@@ -391,6 +432,7 @@ export const FIELDS = [
   ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Grund (Liste)"],
   ["opening_hours", "Öffnungszeiten"], ["opening_hours_compact", "Öffnungszeiten (kompakt)"],
   ["price_regular", "Normalpreis (bei Aktion)"], ["price2_regular", "Normalpreis 2 (bei Aktion)"],
+  ["category_description", "Kategorie-Beschreibung"], ["page", "Seite x / y (Listen)"],
 ];
 
 // --- minimal ZIP writer (store only) for bulk PNG export -------------------
