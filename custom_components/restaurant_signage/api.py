@@ -19,7 +19,8 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.util import dt as dt_util
 
 from . import media as media_util
-from .const import COLLECTIONS, DOMAIN, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, URL_STATIC_V, VERSION
+from . import live
+from .const import COLLECTIONS, DOMAIN, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, VERSION
 from .core import Signage
 from .storage import new_id
 
@@ -54,8 +55,9 @@ class DataView(HomeAssistantView):
     name = f"api:{DOMAIN}:data"
 
     async def get(self, request: web.Request) -> web.Response:
-        sig = _sig(request.app["hass"])
-        return self.json({"data": sig.data, "status": sig.status(), "version": VERSION})
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        return self.json({"data": sig.data, "status": sig.status(), "version": VERSION, "live": await live.async_info(hass)})
 
 
 class CollectionView(HomeAssistantView):
@@ -269,7 +271,8 @@ class StatusView(HomeAssistantView):
     name = f"api:{DOMAIN}:status"
 
     async def get(self, request: web.Request) -> web.Response:
-        return self.json(_sig(request.app["hass"]).status())
+        hass = request.app["hass"]
+        return self.json({**_sig(hass).status(), "live": await live.async_info(hass)})
 
 
 def _build_export(sig: Signage, include_media: bool) -> bytes:
@@ -415,8 +418,8 @@ class PlayerPageView(HomeAssistantView):
         html = (
             PLAYER_HTML.replace("__TOKEN__", json.dumps(token))
             .replace("__API__", json.dumps(f"{URL_API}/play/{token}"))
-            .replace("__STATIC__", URL_STATIC_V)
-            .replace("__VERSION__", VERSION)
+            .replace("__STATIC__", live.URL_STATIC_LIVE)
+            .replace("__VERSION__", (await live.async_info(request.app["hass"]))["assets"])
         )
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
 
@@ -469,7 +472,11 @@ class PlayerStateView(HomeAssistantView):
             }
             sig.touch(display, info)
         return self.json(
-            {"signature": sig.signature(display), "message": sig.current_message(display)},
+            {
+                "signature": sig.signature(display),
+                "message": sig.current_message(display),
+                "live": await live.async_info(request.app["hass"]),
+            },
             headers={"Cache-Control": "no-store"},
         )
 

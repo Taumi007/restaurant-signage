@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 
-from . import websocket
+from . import live, websocket
 from .api import async_import_file, register_views
 from .const import DOMAIN, PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC_V
 from .core import Signage
@@ -40,6 +40,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> b
     if not hass.data.get(f"{DOMAIN}_http"):
         # views and static paths cannot be unregistered -> only once per HA run
         register_views(hass)
+        hass.http.register_view(live.LiveStaticView())
+        await live.async_setup(hass)
         websocket.async_register(hass)
         await hass.http.async_register_static_paths([
             StaticPathConfig(URL_STATIC_V, os.path.join(os.path.dirname(__file__), "frontend"), True),
@@ -52,7 +54,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> b
         hass,
         frontend_url_path=PANEL_URL,
         webcomponent_name="restaurant-signage-panel",
-        module_url=f"{URL_STATIC_V}/panel.js",
+        module_url=f"{live.URL_STATIC_LIVE}/panel.js",
         sidebar_title="Signage",
         sidebar_icon="mdi:television-play",
         require_admin=True,

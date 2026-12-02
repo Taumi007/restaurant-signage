@@ -11,6 +11,14 @@ Digitale Speisekarten- und Plakat-Diashow für Fernseher, gehostet direkt in Hom
 3. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „Restaurant Signage“*.
 4. In der Seitenleiste erscheint **Signage** (nur für Admins). Dort passiert alles Weitere.
 
+### Updates
+
+Ändert ein Update nur die Oberfläche (Panel, Layout-Editor, Player), ist **kein Neustart** nötig: Das Panel zeigt
+oben „Neue Oberfläche verfügbar – Neu laden“, und die Fernseher laden sich innerhalb ihres Abfrage-Intervalls selbst
+neu. Enthält das Update auch Server-Code, meldet das Panel „Home Assistant neu starten“ – bis dahin laufen die
+Displays unverändert weiter. Den allgemeinen Neustart-Hinweis von HACS kann man bei reinen Oberflächen-Updates
+ignorieren.
+
 Beim ersten Start werden Beispieldaten angelegt (Kategorien, 6 Produkte, 3 Layouts, Präsentation „Standard“,
 Gruppe „Gastraum“, „TV 1“), damit sofort etwas läuft.
 

@@ -253,6 +253,7 @@ export function iconBtn(path, title, onClick, cls = "") {
 }
 
 export const I = {
+  refresh: "M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z",
   up: "M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z",
   down: "M11 4h2v12l5.5-5.5 1.42 1.42L12 19.84l-7.92-7.92L5.5 10.5 11 16V4z",
   left: "M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12z",
@@ -356,6 +357,10 @@ export const STYLE = `
 header{display:flex;align-items:center;gap:12px;padding:0 16px;height:56px;background:var(--app-header-background-color,var(--acc));color:var(--app-header-text-color,#fff);flex-shrink:0}
 header h1{font-size:20px;font-weight:400;margin:0;flex:1}
 header .menu{background:none;border:0;color:inherit;cursor:pointer;padding:6px;display:none}
+.update-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;background:color-mix(in srgb,var(--acc) 14%,var(--card));border-bottom:1px solid var(--line);font-size:14px;flex-shrink:0}
+.update-bar.restart{background:color-mix(in srgb,var(--err) 14%,var(--card))}
+.update-bar>svg{width:20px;height:20px;fill:currentColor;flex-shrink:0}
+.update-bar>span{flex:1;min-width:200px}
 nav{display:flex;gap:2px;overflow-x:auto;background:var(--card);border-bottom:1px solid var(--line);flex-shrink:0;padding:0 8px}
 nav button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;cursor:pointer;color:var(--muted);font-size:14px;white-space:nowrap}
 nav button.on{color:var(--acc);border-color:var(--acc)}

@@ -235,6 +235,7 @@ class SignagePanel extends HTMLElement {
     setPalette(this.data.settings.palette);
     this.status = res.status;
     this.version = res.version;
+    this.checkLive(res.live);
     if (rerender && !this.editor) this.render();
   }
 
@@ -242,21 +243,52 @@ class SignagePanel extends HTMLElement {
     const style = h("style", null, STYLE);
     this.main = h("main");
     this.nav = h("nav");
+    this.updateBar = h("div", { class: "update-bar", style: "display:none" });
     this.root.append(style, h("div", { class: "app" },
       h("header", null,
         h("button", { class: "menu", onclick: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) }, icon(I.menu)),
         h("h1", null, "Restaurant Signage")),
-      this.nav, this.main));
+      this.updateBar, this.nav, this.main));
     try {
       await this.refresh();
       await loadFonts(this.fontList());
     } catch (e) {
       this.main.textContent = "Fehler beim Laden: " + e.message;
     }
+    let ticks = 0;
     this._poll = setInterval(async () => {
-      if (this.tab !== "overview" || this.editor || this.root.querySelector(".modal-back")) return;
-      try { this.status = await this.api("GET", "/status"); this.render(); } catch (e) { /* ignore */ }
+      ticks++;
+      const busy = this.tab !== "overview" || this.editor || this.root.querySelector(".modal-back");
+      if (busy && ticks % 6) return; // elsewhere only check for updates once a minute
+      try {
+        const st = await this.api("GET", "/status");
+        this.checkLive(st.live);
+        if (!busy) { this.status = st; this.render(); }
+      } catch (e) { /* ignore */ }
     }, 10000);
+  }
+
+  // Notice when a (HACS) update has been installed: new UI files only need a reload, new Python code a restart.
+  checkLive(live) {
+    if (!live) return;
+    if (this.assets === undefined) this.assets = live.assets;
+    const ver = live.disk_version && live.disk_version !== this.version ? " " + live.disk_version : "";
+    let mode = null;
+    if (live.restart_needed) mode = "restart";
+    else if (live.assets !== this.assets) mode = "reload";
+    if (mode === this._liveMode) return;
+    this._liveMode = mode;
+    const bar = this.updateBar;
+    bar.innerHTML = "";
+    bar.className = "update-bar" + (mode === "restart" ? " restart" : "");
+    bar.style.display = mode ? "" : "none";
+    if (mode === "restart") {
+      bar.append(icon(I.warn), h("span", null,
+        `Update${ver} installiert – damit es vollständig greift, Home Assistant neu starten. Die Displays laufen bis dahin normal weiter.`));
+    } else if (mode === "reload") {
+      bar.append(icon(I.refresh), h("span", null, `Neue Oberfläche${ver} verfügbar – kein Neustart nötig.`),
+        icoBtn(I.refresh, "Neu laden", () => { if (this.confirmLeave()) location.reload(); }, "primary"));
+    }
   }
 
   disconnectedCallback() { clearInterval(this._poll); }

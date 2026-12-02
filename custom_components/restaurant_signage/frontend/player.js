@@ -13,6 +13,8 @@ const CACHE_KEY = "signage_playlist_" + window.SIGNAGE_TOKEN;
 let playlist = null;
 let signature = null;
 let needsReload = false;
+let pendingAssets = null;
+let assets = null; // version of the frontend files – a change reloads the page (new player code)
 let index = -1;
 let lastLayout = null;
 let timer = null;
@@ -168,6 +170,13 @@ async function pollState() {
       `${API}/state?screen=${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio || 1}&slide=${encodeURIComponent(slide)}`
     );
     if (signature && st.signature !== signature) needsReload = true;
+    if (st.live && !PREVIEW) {
+      if (assets === null) assets = st.live.assets;
+      else if (st.live.assets === assets || st.live.restart_needed) pendingAssets = null;
+      // reload only once the new state was seen twice in a row (HACS may still be writing files)
+      else if (pendingAssets === st.live.assets) { location.reload(); return; }
+      else pendingAssets = st.live.assets;
+    }
     applyMessage(st.message);
     if (needsReload && (!playlist || playlist.blank || playlist.camera || !playlist.slides.length)) {
       start();
