@@ -1894,9 +1894,11 @@ class SignagePanel extends HTMLElement {
       // longest events on top, one-day events at the bottom
       const evs = this.data.events.filter((e) => e.enabled !== false && occursOn(e, d))
         .sort((a, b) => eventSpan(b) - eventSpan(a) || String(a.time_from || "").localeCompare(String(b.time_from || "")) || String(a.title).localeCompare(String(b.title)));
-      cal.appendChild(h("div", { class: "d" + (d.getMonth() !== month ? " other" : "") + (iso === todayIso ? " today" : ""), ondblclick: () => this.editEvent({ date_from: iso, date_to: iso, mode: "poster", enabled: true, every_n: 4 }) },
-        h("div", null, d.getDate()),
-        evs.map((e) => withMenu(h("span", { class: "ev " + e.mode, title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}`, onclick: () => this.editEvent(clone(e)) },
+      const closed = closedReason(this.data.settings, d);
+      cal.appendChild(h("div", { class: "d" + (d.getMonth() !== month ? " other" : "") + (iso === todayIso ? " today" : "") + (closed ? " closed" : ""), ondblclick: () => this.editEvent({ date_from: iso, date_to: iso, mode: "poster", enabled: true, every_n: 4 }) },
+        h("div", { class: "dhead" }, h("span", null, d.getDate()), closed ? h("span", { class: "closedb", title: "Restaurant geschlossen" }, closed) : null),
+        evs.map((e) => withMenu(h("span", { class: "ev " + e.mode + (closed && !e.power_on ? " off" : ""),
+          title: `${e.title} ${e.time_from || ""}${e.time_to ? "–" + e.time_to : ""}${closed && !e.power_on ? " – läuft nicht (geschlossen, Fernseher aus)" : ""}`, onclick: () => this.editEvent(clone(e)) },
           (e.time_from ? e.time_from + " " : "") + e.title), () => [
           ["Bearbeiten", () => this.editEvent(clone(e))],
           ["Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })],
@@ -1926,7 +1928,8 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "row", style: { marginTop: "8px" } },
           h("small", { class: "muted grow" }, "Doppelklick auf einen Tag legt ein Event an."),
           h("span", { class: "muted", style: { fontSize: "13px" } }, "Legende:"),
-          [["poster", "Plakat / Folie"], ["promo_items", "Aktion"], ["highlight", "Hervorhebung"], ["override", "Präsentation"], ["theme", "Tags"]].map(([k, l]) => h("span", { class: "ev legend " + k }, l)))),
+          [["poster", "Plakat / Folie"], ["promo_items", "Aktion"], ["highlight", "Hervorhebung"], ["override", "Präsentation"], ["theme", "Tags"], ["off", "läuft nicht (geschlossen)"]].map(([k, l]) => h("span", { class: "ev legend " + k }, l)),
+          h("span", { class: "closedb lg" }, "geschlossen"))),
       h("div", { class: "card" },
         h("div", { class: "row", style: { marginBottom: "8px" } },
           h("h2", { class: "grow", style: { margin: 0 } }, "Alle Events"),
@@ -2632,6 +2635,14 @@ function setPriceEntry(it, entry) {
 }
 function syncPrice(it, iso = todayIso()) { const p = priceAt(it, iso); if (p.entry) { it.price = p.price; it.price2 = p.price2; } }
 
+/** Reason why the restaurant is closed on day d ("Ruhetag", note of the special day, "geschlossen"), or "". */
+function closedReason(settings, d) {
+  const iso = isoDate(d);
+  const sp = (settings.special_days || []).find((x) => x.date === iso);
+  if (sp) return sp.closed || !specialIntervals(sp).length ? (sp.note || "geschlossen") : "";
+  const ivs = ((settings.opening_hours || {})[String((d.getDay() + 6) % 7)] || []).filter((iv) => iv.open && iv.close);
+  return ivs.length ? "" : "Ruhetag";
+}
 function specialIntervals(x) {
   if ((x.intervals || []).length) return x.intervals.filter((iv) => iv.open && iv.close);
   return x.open && x.close ? [{ open: x.open, close: x.close }] : [];
