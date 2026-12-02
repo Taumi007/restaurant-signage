@@ -282,6 +282,9 @@ const IMPL = {
         this.burst(st, l, o, rand, l.x + l.w * (0.25 + rand() * 0.5), l.y + l.h * (0.2 + rand() * 0.3));
         for (let i = 0; i < 25; i++) for (const s of st.sparks) this.moveSpark(s, 0.03);
       }
+      this.launch(st, l, o, rand);
+      const r = st.rockets[st.rockets.length - 1];
+      for (let t = 0; t < (-r.vy / r.g) * 0.55; t += 1 / 30) this.moveRocket(st, r, o, 1 / 30, rand);
     },
     burst(st, l, o, rand, x, y) {
       const color = colorFor(o, rand), color2 = rand() < 0.4 ? colorFor(o, rand) : color;
@@ -297,18 +300,38 @@ const IMPL = {
       s.x += s.vx * dt; s.y += s.vy * dt;
       s.life -= s.decay * dt;
     },
+    // gravity for rockets: scaled to the layer height, "speed" changes the tempo (100 = ~1 s climb)
+    gravity(l, o) { const k = Math.max(0.2, Number(o.speed) || 100) / 100; return Math.max(200, l.h) * 1.25 * k * k; },
+    // ballistic launch: from the bottom edge towards an apex at (tx, ty); explodes shortly after the apex
+    launch(st, l, o, rand) {
+      const g = this.gravity(l, o);
+      const tx = l.x + l.w * (0.15 + rand() * 0.7), ty = l.y + l.h * (0.12 + rand() * 0.33);
+      // launched at a slant (towards the middle) so the path is a visible arc
+      const dir = tx < l.x + l.w / 2 ? -1 : 1;
+      const x0 = Math.min(l.x + l.w, Math.max(l.x, tx + dir * l.w * (0.1 + rand() * 0.18))), y0 = l.y + l.h;
+      const vy = -Math.sqrt(2 * g * (y0 - ty)), tApex = -vy / g;
+      st.rockets.push({ x: x0, y: y0, vx: (tx - x0) / tApex, vy, g, fuse: 0.22 + rand() * 0.22, trail: [], ember: 0 });
+    },
+    moveRocket(st, r, o, dt, rand) {
+      r.trail.push([r.x, r.y]); if (r.trail.length > 22) r.trail.shift();
+      r.vx += (Number(o.wind) || 0) * 0.3 * dt; r.vx *= 1 - 0.08 * dt;
+      r.vy += r.g * dt; r.x += r.vx * dt; r.y += r.vy * dt;
+      if (r.vy > 0) r.fuse -= dt; // past the apex: sinks a little, then bursts
+      r.ember -= dt;
+      if (r.ember <= 0 && r.vy < 0) { // glowing crumbs falling off the rising shell
+        r.ember = 0.025;
+        st.sparks.push({ x: r.x, y: r.y, px: r.x, py: r.y, vx: (rand() - 0.5) * 40 - r.vx * 0.05, vy: 20 + rand() * 30, life: 0.7, decay: 1.6 + rand(), color: "#ffcf8a", w: Math.max(1, o.size / 160) });
+      }
+    },
     step(st, l, o, dt, rand) {
       st.next -= dt;
       if (st.next <= 0) {
-        const tx = l.x + l.w * (0.15 + rand() * 0.7), ty = l.y + l.h * (0.12 + rand() * 0.35);
-        st.rockets.push({ x: tx + (rand() - 0.5) * l.w * 0.1, y: l.y + l.h, tx, ty, px: tx, py: l.y + l.h });
+        this.launch(st, l, o, rand);
         st.next = (60 / Math.max(0.2, Number(o.density))) * (0.4 + rand() * 1.2);
       }
-      const up = o.speed * 6;
       for (const r of st.rockets) {
-        r.px = r.x; r.py = r.y;
-        r.y -= up * dt; r.x += (r.tx - r.x) * Math.min(1, dt * 2);
-        if (r.y <= r.ty) { r.done = true; this.burst(st, l, o, rand, r.x, r.y); }
+        this.moveRocket(st, r, o, dt, rand);
+        if (r.fuse <= 0) { r.done = true; this.burst(st, l, o, rand, r.x, r.y); }
       }
       st.rockets = st.rockets.filter((r) => !r.done);
       for (const s of st.sparks) this.moveSpark(s, dt);
@@ -317,9 +340,19 @@ const IMPL = {
     draw(ctx, st, l, o) {
       const base = ctx.globalAlpha;
       ctx.lineCap = "round";
+      const w = Math.max(2, o.size / 80);
       for (const r of st.rockets) {
-        ctx.globalAlpha = base * 0.9; ctx.strokeStyle = "#ffe9b0"; ctx.lineWidth = Math.max(2, o.size / 80);
-        ctx.beginPath(); ctx.moveTo(r.x, r.y + o.size * 0.15); ctx.lineTo(r.x, r.y); ctx.stroke();
+        // fading trail along the real flight path
+        const pts = [...r.trail, [r.x, r.y]];
+        for (let i = 1; i < pts.length; i++) {
+          const t = i / (pts.length - 1);
+          ctx.globalAlpha = base * t * 0.85; ctx.strokeStyle = "#ffd9a0"; ctx.lineWidth = w * (0.4 + t * 0.6);
+          ctx.beginPath(); ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke();
+        }
+        // glowing shell
+        const gr = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, w * 4);
+        gr.addColorStop(0, "rgba(255,250,230,1)"); gr.addColorStop(0.35, "rgba(255,214,140,0.7)"); gr.addColorStop(1, "rgba(255,190,100,0)");
+        ctx.globalAlpha = base; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(r.x, r.y, w * 4, 0, Math.PI * 2); ctx.fill();
       }
       for (const s of st.sparks) {
         ctx.globalAlpha = base * Math.max(0, Math.min(1, s.life * 1.4));
