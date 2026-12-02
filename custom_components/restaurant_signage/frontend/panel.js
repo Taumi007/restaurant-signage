@@ -3,7 +3,7 @@ import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
   contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon, FONT_WEIGHTS, weightLabel,
 } from "./ui.js";
-import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor } from "./render.js";
+import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
 
@@ -201,6 +201,16 @@ class SignagePanel extends HTMLElement {
       this.render();
       return res;
     } catch (e) { this.toast(e.message, true); }
+  }
+
+  // manual presentation choice in the overview: keep the local copy in sync, then reload data + status
+  async selectPresentation(target, obj, value) {
+    const res = await this.action({ action: "select", target, id: obj.id, value });
+    if (!res) return;
+    const local = (this.data[target] || []).find((x) => x.id === obj.id);
+    if (local) local.select_override = value || "auto";
+    await this.refresh(false).catch(() => {});
+    if (!this.editor) this.render();
   }
 
   async upload(files, kind = "image", extra = {}) {
@@ -403,7 +413,7 @@ class SignagePanel extends HTMLElement {
               : null),
           h("span", { class: "muted" }, gs.desired === null || gs.desired === undefined ? "manuell" : `Zeitplan: ${gs.desired ? "an" : "aus"}`),
           h("span", { class: "muted" }, "Präsentation:"),
-          sel(gsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "groups", id: g.id, value: v }) }),
+          sel(gsel, "v", this.selectOptions(), { onChange: (v) => this.selectPresentation("groups", g, v) }),
           this.dotsMenu(() => [
             ["Player dieser Gruppe neu laden", () => this.action({ action: "reload", group_id: g.id })],
             ["Zeitplan anwenden", () => this.action({ action: "apply_schedule", group_id: g.id })],
@@ -442,7 +452,7 @@ class SignagePanel extends HTMLElement {
           h("td", { style: { fontSize: "13px" } },
             ds.blank ? h("span", null, ii(I.eyeoff), "Schwarz") : h("span", null, ii(I.play), (ds.presentation && ds.presentation.name) || "–"),
             h("div", { class: "muted", style: { fontSize: "12px" } }, ds.presentation ? `${ds.presentation.source} · ${ds.slides} Folien` : "")),
-          h("td", null, sel(dsel, "v", this.selectOptions(), { onChange: (v) => this.action({ action: "select", target: "displays", id: d.id, value: v }) })),
+          h("td", null, sel(dsel, "v", this.selectOptions(), { onChange: (v) => this.selectPresentation("displays", d, v) })),
           h("td", { class: "muted", style: { fontSize: "12px", whiteSpace: "nowrap" } }, ds.last_seen ? new Date(ds.last_seen * 1000).toLocaleString("de-AT") : "noch nie"),
           h("td", { style: { whiteSpace: "nowrap" } },
             iconBtn(I.play, "Vorschau", () => this.previewDisplay(d)),
@@ -1512,6 +1522,10 @@ class SignagePanel extends HTMLElement {
       if (s.kind === "category_list") {
         const cats = this.listCats(s);
         const what = (s.categories || []).length ? cats.map((c) => c.name).join(", ") : s.item_type === "drink" ? "alle Getränke-Kategorien" : s.item_type === "food" ? "alle Speisen-Kategorien" : "alle Kategorien";
+        if ((s.categories || []).length === 1) {
+          const n = this.data.items.filter((i) => i.category === s.categories[0] && i.active !== false).length;
+          return ["Kategorie als Liste", `${this.catName(s.categories[0]) || "?"} – ${n} Produkte`];
+        }
         return ["Kategorie als Liste", `${what} – ${cats.length} Kategorie${cats.length === 1 ? "" : "n"}`];
       }
       if (s.kind === "media") { const m = this.mediaById(s.media_id); return ["Plakat/Bild", m ? m.name : "(gelöscht)"]; }
@@ -1652,7 +1666,7 @@ class SignagePanel extends HTMLElement {
     };
     const addList = () => {
       const cats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
-      const st = { mode: "drink", categories: [] };
+      const st = { mode: "drink", categories: [], split: false };
       const lists = this.data.layouts.filter((l) => l.purpose === "list" && l.enabled !== false);
       const catBox = h("div");
       const draw = () => {
@@ -1664,11 +1678,20 @@ class SignagePanel extends HTMLElement {
         lists.length ? null : h("p", { style: { color: "var(--warning-color, #c77700)" } }, ii(I.warn), " Noch kein Layout mit Zweck „Kategorie-Liste“ – unter Layouts anlegen oder importieren, sonst wird nichts gezeigt."),
         field("Welche Kategorien", sel(st, "mode", [["drink", "Alle Getränke-Kategorien"], ["food", "Alle Speisen-Kategorien"], ["all", "Alle Kategorien"], ["pick", "Auswählen …"]], { onChange: draw })),
         catBox,
-        h("p", { class: "muted", style: { fontSize: "12px" } }, "Pro Kategorie eine Folie mit allen aktiven Produkten als Liste – passen nicht alle hinein, wird auf mehrere Folien verteilt. Produkte ohne Foto sind hier kein Problem.")), [
+        h("div", { class: "multicheck", style: { margin: "8px 0" } }, check(st, "split", "Für jede Kategorie ein eigenes Element anlegen (eigene Dauer und eigenes Layout je Kategorie möglich)")),
+        h("p", { class: "muted", style: { fontSize: "12px" } }, "Ohne Häkchen: ein Element für alle gewählten Kategorien – neue Kategorien kommen automatisch dazu. Pro Kategorie eine Folie mit allen aktiven Produkten als Liste – passen nicht alle hinein, wird auf mehrere Folien verteilt. Produkte ohne Foto sind hier kein Problem.")), [
         ["Abbrechen", (c) => c()],
         ["+ Hinzufügen", (c) => {
           if (st.mode === "pick" && !st.categories.length) { this.toast("Keine Kategorie gewählt", true); return; }
-          c(); add([newSlide({ kind: "category_list", categories: st.mode === "pick" ? cats.filter((x) => st.categories.includes(x.id)).map((x) => x.id) : [], item_type: ["drink", "food"].includes(st.mode) ? st.mode : "" })]);
+          const chosen = st.mode === "pick" ? cats.filter((x) => st.categories.includes(x.id))
+            : this.listCats({ item_type: ["drink", "food"].includes(st.mode) ? st.mode : "" });
+          if (st.split) {
+            if (!chosen.length) { this.toast("Keine Kategorie mit aktiven Produkten", true); return; }
+            c(); add(chosen.map((x) => newSlide({ kind: "category_list", categories: [x.id], item_type: "" })));
+            this.toast(`${chosen.length} Elemente hinzugefügt – Speichern nicht vergessen`);
+            return;
+          }
+          c(); add([newSlide({ kind: "category_list", categories: st.mode === "pick" ? chosen.map((x) => x.id) : [], item_type: ["drink", "food"].includes(st.mode) ? st.mode : "" })]);
         }, "primary"],
       ]);
     };
@@ -1893,7 +1916,7 @@ class SignagePanel extends HTMLElement {
           } }, h("span", { class: "pvx-arrow" }, icon(I.chev)), h("span", null, title), ...tagBadges(allTags));
           return h("div", { class: "pvx" }, head, list);
         };
-        const ovMode = (id) => ((pl.layouts[id] || {}).overlays || "");
+        const ovMode = (id) => overlayMode(pl.layouts[id] || {});
         const overlays = sl.kind === "item" && uniq.length && !uniq.every((id) => ovMode(id) === "none") ? (pl.overlays || []) : [];
         const layText = sl.kind === "item" && uniq.length
           ? h("div", null,

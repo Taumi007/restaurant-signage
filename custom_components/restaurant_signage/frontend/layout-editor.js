@@ -887,7 +887,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         check(lay, "enabled", ov ? "Aktiv" : "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
         ov ? null : field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: () => { markDirty(); shareInfo(); } })),
         ov ? null : shareBox,
-        ov ? null : field("Overlays (Deko von Kalender-Tags, z. B. Schneefall)", sel(lay, "overlays", [["", "Anzeigen"], ["static", "Nur ohne animierte Effekte (kein Schneefall o. Ä.)"], ["none", "Nie anzeigen – auch wenn ein Event eines verlangt"]], { onChange: () => { markDirty(); scheduleRender(); } })),
+        ov ? null : field("Overlays (Deko von Kalender-Tags, z. B. Schneefall)", sel(lay, "overlays", [["", lay.purpose === "list" ? "Standard (bei Listen: ohne animierte Effekte)" : "Standard (anzeigen)"], ["all", "Anzeigen – inkl. animierter Effekte"], ["static", "Nur ohne animierte Effekte (kein Schneefall o. Ä.)"], ["none", "Nie anzeigen – auch wenn ein Event eines verlangt"]], { onChange: () => { markDirty(); scheduleRender(); } })),
         ov ? null : field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
         ov ? null : field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
       ].filter(Boolean));

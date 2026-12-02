@@ -295,11 +295,15 @@ export function fitOverlay(ov, W, H) {
 }
 
 /**
- * Overlays a layout accepts: layout.overlays = "" (all), "static" (without animated effects such as
+ * Overlays a layout accepts: layout.overlays = "all", "static" (without animated effects such as
  * snowfall) or "none" (no overlays at all, even if a calendar event asks for them).
+ * Empty = default: list layouts "static", all others "all".
  */
+export function overlayMode(layout) {
+  return (layout && layout.overlays) || (layout && layout.purpose === "list" ? "static" : "all");
+}
 export function overlaysFor(layout, overlays) {
-  const mode = (layout && layout.overlays) || "";
+  const mode = overlayMode(layout);
   const list = (overlays || []).filter(Boolean);
   if (mode === "none") return [];
   if (mode === "static") return list.map((ov) => ({ ...ov, layers: (ov.layers || []).filter((l) => l.type !== "effect") }));
