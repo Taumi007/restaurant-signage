@@ -1890,6 +1890,14 @@ class SignagePanel extends HTMLElement {
       const tw = W >= H ? 300 : 170;
       const grid = h("div", { class: "grid", style: { gridTemplateColumns: `repeat(auto-fill,minmax(${tw}px,1fr))` } });
       const SRC = { presentation: ["Präsentation", ""], poster: ["Eingeschoben", "#8e44ad"], promo: ["Aktion", "#c2185b"], highlight: ["Hervorhebung", "#e67e22"] };
+      // pick a layout per slide like the player does (weighted random, never the same twice in a row)
+      let lastLay = null;
+      for (const sl of pl.slides) {
+        const ids = sl.layouts || [];
+        if (!ids.length) continue;
+        const pool = new Set(ids).size > 1 && lastLay ? ids.filter((x) => x !== lastLay) : ids;
+        sl.preview_layout = lastLay = pool[Math.floor(Math.random() * pool.length)];
+      }
       pl.slides.forEach((sl, i) => {
         const cv = h("canvas", { style: { width: "100%", height: "auto", aspectRatio: `${W}/${H}`, background: "#000", display: "block", borderRadius: "6px" } });
         const uniq = [...new Set(sl.layouts || [])];
@@ -1920,7 +1928,7 @@ class SignagePanel extends HTMLElement {
         const overlays = sl.kind === "item" && uniq.length && !uniq.every((id) => ovMode(id) === "none") ? (pl.overlays || []) : [];
         const layText = sl.kind === "item" && uniq.length
           ? h("div", null,
-            expander(uniq.length > 1 ? `${uniq.length} Layouts im Wechsel` : `Layout „${layName(uniq[0])}“`, uniq.length > 1 ? uniq : [], sl.layout_src, uniq),
+            expander(uniq.length > 1 ? `${uniq.length} Layouts im Wechsel · Bild: „${layName(sl.preview_layout)}“` : `Layout „${layName(uniq[0])}“`, uniq.length > 1 ? uniq : [], sl.layout_src, uniq),
             overlays.length ? expander(`${overlays.length} ${overlays.length > 1 ? "Overlays" : "Overlay"} darüber`, overlays, [overlays.length > 1 ? "Alle Overlays werden gleichzeitig über das Layout gelegt." : "", uniq.some((id) => ovMode(id) === "none") ? "Einige Layouts zeigen keine Overlays." : "", uniq.some((id) => ovMode(id) === "static") ? "Einige Layouts zeigen Overlays ohne animierte Effekte." : ""].filter(Boolean).join(" ")) : null)
           : null;
         grid.appendChild(h("div", { class: "card", style: { margin: 0, padding: "10px", cursor: "pointer" }, title: "Klick: Player ab dieser Folie starten", onclick: () => this.previewPlayer(d, pv, i, W, H) },
@@ -1959,7 +1967,7 @@ class SignagePanel extends HTMLElement {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     if (sl.kind === "media") { await renderMedia(ctx, W, H, sl.url, sl.fit, sl.background); return; }
     if (sl.kind === "camera") { ctx.fillStyle = "#223"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#fff"; const k = Math.min(W, H) / 48; ctx.translate(W / 2 - 12 * k, H / 2 - 12 * k); ctx.scale(k, k); ctx.fill(new Path2D(I.camera)); return; }
-    const lay = pl.layouts[(sl.layouts || [])[0]];
+    const lay = pl.layouts[sl.preview_layout || (sl.layouts || [])[0]];
     if (!lay) return;
     const s = Math.min(W / lay.width, H / lay.height);
     ctx.translate((W - lay.width * s) / 2, (H - lay.height * s) / 2);
