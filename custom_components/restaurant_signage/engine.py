@@ -539,6 +539,16 @@ def active_overlays(data: dict[str, Any], themes: set[str]) -> list[str]:
     ]
 
 
+def layout_needs_photo(lay: dict[str, Any]) -> bool:
+    """A layout shows the product photo unconditionally (would be empty / black without one)."""
+    for layer in lay.get("layers") or []:
+        if layer.get("type") != "image" or layer.get("visible") is False:
+            continue
+        if (layer.get("source") or "item") == "item" and (layer.get("show_if") or "") not in ("has_image", "no_image"):
+            return True
+    return False
+
+
 def layout_candidates(
     data: dict[str, Any], item: dict[str, Any], width: int, height: int, purpose: str = "item",
     themes: set[str] | None = None,
@@ -549,6 +559,9 @@ def layout_candidates(
         lay for lay in data.get("layouts", [])
         if lay.get("enabled", True) and lay.get("purpose", "item") == purpose
     ]
+    if not item.get("image_id"):
+        # no photo: only layouts that work without one (otherwise the product is skipped)
+        layouts = [lay for lay in layouts if not layout_needs_photo(lay)]
     if not layouts:
         return []
     themes = themes or set()
@@ -891,6 +904,8 @@ def build_playlist(
             if every <= 0:  # once per loop at the end
                 slides.extend(extra)
 
+    # products for which no layout fits (e.g. no photo, only photo layouts) are skipped instead of black
+    slides = [sl for sl in slides if not (sl.get("kind") == "item" and sl.get("item_id") and not sl.get("layouts"))]
     for slide in slides:
         if isinstance(slide.get("data"), dict):
             slide["data"].update(sd_fields)
