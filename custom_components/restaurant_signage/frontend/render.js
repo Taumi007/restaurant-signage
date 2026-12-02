@@ -294,6 +294,18 @@ export function fitOverlay(ov, W, H) {
   return { ...ov, width: W, height: H, layers };
 }
 
+/**
+ * Overlays a layout accepts: layout.overlays = "" (all), "static" (without animated effects such as
+ * snowfall) or "none" (no overlays at all, even if a calendar event asks for them).
+ */
+export function overlaysFor(layout, overlays) {
+  const mode = (layout && layout.overlays) || "";
+  const list = (overlays || []).filter(Boolean);
+  if (mode === "none") return [];
+  if (mode === "static") return list.map((ov) => ({ ...ov, layers: (ov.layers || []).filter((l) => l.type !== "effect") }));
+  return list;
+}
+
 /** All layers of a layout plus the fitted layers of the given overlays (overlays on top). */
 export function combinedLayers(layout, overlays = []) {
   const extra = (overlays || []).filter(Boolean).flatMap((ov) => fitOverlay(ov, layout.width, layout.height).layers);

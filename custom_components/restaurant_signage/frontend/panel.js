@@ -3,7 +3,7 @@ import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
   contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon,
 } from "./ui.js";
-import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip } from "./render.js";
+import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
 
@@ -1884,11 +1884,12 @@ class SignagePanel extends HTMLElement {
           } }, h("span", { class: "pvx-arrow" }, icon(I.chev)), h("span", null, title), ...tagBadges(allTags));
           return h("div", { class: "pvx" }, head, list);
         };
-        const overlays = sl.kind === "item" && uniq.length ? (pl.overlays || []) : [];
+        const ovMode = (id) => ((pl.layouts[id] || {}).overlays || "");
+        const overlays = sl.kind === "item" && uniq.length && !uniq.every((id) => ovMode(id) === "none") ? (pl.overlays || []) : [];
         const layText = sl.kind === "item" && uniq.length
           ? h("div", null,
             expander(uniq.length > 1 ? `${uniq.length} Layouts im Wechsel` : `Layout „${layName(uniq[0])}“`, uniq.length > 1 ? uniq : [], sl.layout_src, uniq),
-            overlays.length ? expander(`${overlays.length} ${overlays.length > 1 ? "Overlays" : "Overlay"} darüber`, overlays, overlays.length > 1 ? "Alle Overlays werden gleichzeitig über das Layout gelegt." : "") : null)
+            overlays.length ? expander(`${overlays.length} ${overlays.length > 1 ? "Overlays" : "Overlay"} darüber`, overlays, [overlays.length > 1 ? "Alle Overlays werden gleichzeitig über das Layout gelegt." : "", uniq.some((id) => ovMode(id) === "none") ? "Einige Layouts zeigen keine Overlays." : "", uniq.some((id) => ovMode(id) === "static") ? "Einige Layouts zeigen Overlays ohne animierte Effekte." : ""].filter(Boolean).join(" ")) : null)
           : null;
         grid.appendChild(h("div", { class: "card", style: { margin: 0, padding: "10px", cursor: "pointer" }, title: "Klick: Player ab dieser Folie starten", onclick: () => this.previewPlayer(d, pv, i, W, H) },
           h("div", { style: { position: "relative" } }, cv,
@@ -1931,7 +1932,7 @@ class SignagePanel extends HTMLElement {
     const s = Math.min(W / lay.width, H / lay.height);
     ctx.translate((W - lay.width * s) / 2, (H - lay.height * s) / 2);
     ctx.scale(s, s);
-    await renderLayout(ctx, lay, sl.data || {}, pl.media || {}, { effects: false, overlays: (pl.overlays || []).map((id) => pl.layouts[id]) });
+    await renderLayout(ctx, lay, sl.data || {}, pl.media || {}, { effects: false, overlays: overlaysFor(lay, (pl.overlays || []).map((id) => pl.layouts[id])) });
   }
 
   previewPlayer(d, pv, start, W, H) {

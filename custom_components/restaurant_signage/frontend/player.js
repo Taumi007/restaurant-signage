@@ -1,5 +1,5 @@
 // Signage player – runs on the UniFi Display Cast (or any browser).
-import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers } from "./render.js";
+import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers, overlaysFor } from "./render.js";
 import { runEffects, resolveEffectLayers } from "./effects.js";
 
 const API = window.SIGNAGE_API;
@@ -249,7 +249,7 @@ async function drawSlide(canvas, slide, forced) {
   const ox = (W - layout.width * s) / 2, oy = (H - layout.height * s) / 2;
   ctx.translate(ox, oy);
   ctx.scale(s, s);
-  const overlays = (playlist.overlays || []).map((id) => playlist.layouts[id]).filter(Boolean);
+  const overlays = overlaysFor(layout, (playlist.overlays || []).map((id) => playlist.layouts[id]));
   await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false, overlays });
   return { layout, overlays, s, ox, oy };
 }
