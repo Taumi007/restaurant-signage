@@ -300,7 +300,106 @@ def event_power(event: dict[str, Any], group_id: str) -> str:
     return ""
 
 
+TARGET_CONTENTS = ("event", "normal", "poster", "presentation")
+
+
+def event_target(event: dict[str, Any], display: dict[str, Any]) -> dict[str, Any]:
+    """How an event acts on one TV: {content, power, entries, presentation_id}.
+
+    Since 1.23 an event may carry ``target_default`` (all TVs) and ``targets`` – rows for a group or a single
+    TV (``kind`` group|display, ``id``); the most specific row wins (TV > group > default). content:
+    'event' (the event's own content), 'normal' (normal programme), 'poster' (only the row's ``entries``),
+    'presentation' (``presentation_id``). power: '' | 'on' | 'off'.
+    Older events: ``groups`` (where the content is shown) and ``power_groups`` / ``power_on``.
+    """
+    if event.get("targets") is not None or event.get("target_default"):
+        rows = event.get("targets") or []
+        row = (
+            next((r for r in rows if r.get("kind") == "display" and r.get("id") == display.get("id")), None)
+            or next((r for r in rows if r.get("kind") == "group" and r.get("id") == display.get("group_id")), None)
+            or event.get("target_default") or {}
+        )
+        return {
+            "content": row.get("content") or "event", "power": row.get("power") or "",
+            "entries": row.get("entries") or [], "presentation_id": row.get("presentation_id") or "",
+        }
+    groups = event.get("groups") or []
+    shown = not groups or display.get("group_id") in groups
+    return {"content": "event" if shown else "normal", "power": event_power(event, display.get("group_id") or ""),
+            "entries": [], "presentation_id": ""}
+
+
+def display_events(data: dict[str, Any], now: datetime, display: dict[str, Any]) -> list[dict[str, Any]]:
+    """Active events as they apply to one TV (per-TV content already resolved)."""
+    out = []
+    for ev in data.get("events", []):
+        if not event_active(ev, now):
+            continue
+        target = event_target(ev, display)
+        content = target["content"]
+        if content == "event":
+            out.append(ev)
+        elif content == "poster" and target["entries"]:
+            out.append({**ev, "mode": "exclusive", "entries": target["entries"]})
+        elif content == "presentation" and target["presentation_id"]:
+            out.append({**ev, "mode": "override", "presentation_id": target["presentation_id"],
+                        "priority": int(ev.get("priority", 0) or 0) + 1000})
+    return out
+
+
+def _schedule_power(data: dict[str, Any], group: dict[str, Any], now: datetime) -> bool | None:
+    """Power of a group by its own schedule / opening hours, without calendar events (None = manual)."""
+    settings = data["settings"]
+    mode = group.get("power_mode", "opening_hours")
+    if mode == "manual":
+        return None
+    if mode == "always":
+        return True
+    if mode == "schedule":
+        desired = False
+        minutes = now.hour * 60 + now.minute
+        for entry in group.get("schedule", []):
+            on, off = parse_hm(entry.get("on")), parse_hm(entry.get("off"))
+            if on is None or off is None:
+                continue
+            days = [int(d) for d in entry.get("days") or range(7)]
+            if on < off:
+                if now.weekday() in days and on <= minutes < off:
+                    desired = True
+            elif (now.weekday() in days and minutes >= on) or ((now.weekday() - 1) % 7 in days and minutes < off):
+                desired = True  # across midnight
+        return desired
+    return is_open(settings, now, int(settings.get("pre_run_min", 0)), int(settings.get("post_run_min", 0)))
+
+
+def display_desired_power(data: dict[str, Any], display: dict[str, Any], now: datetime) -> bool | None:
+    """Desired power of one TV: schedule of its group, then calendar events (off wins). None = manual."""
+    group = _by_id(data.get("groups", []), display.get("group_id"))
+    if group is None:
+        return None
+    desired = _schedule_power(data, group, now)
+    if desired is None:
+        return None
+    actions = {event_target(ev, display)["power"] for ev in data.get("events", []) if event_active(ev, now)}
+    if "off" in actions:
+        return False
+    if "on" in actions:
+        return True
+    return desired
+
+
 def group_desired_power(data: dict[str, Any], group: dict[str, Any], now: datetime) -> bool | None:
+    """Desired power of a group: on if any of its TVs should be on (None = manual)."""
+    displays = [d for d in data.get("displays", []) if d.get("group_id") == group.get("id")]
+    if not displays:
+        return _group_desired_power_legacy(data, group, now)
+    values = [display_desired_power(data, d, now) for d in displays]
+    if all(v is None for v in values):
+        return None
+    return any(bool(v) for v in values)
+
+
+def _group_desired_power_legacy(data: dict[str, Any], group: dict[str, Any], now: datetime) -> bool | None:
     """Desired power state of a group according to schedule (None = manual)."""
     settings = data["settings"]
     mode = group.get("power_mode", "opening_hours")
@@ -534,7 +633,7 @@ def build_playlist(
     settings = data["settings"]
     group = _by_id(data.get("groups", []), display.get("group_id"))
     group_id = group["id"] if group else None
-    events = active_events(data, now, group_id)
+    events = display_events(data, now, display)
     themes = active_themes(events)
     sd_fields = special_day_fields(settings, now.date())
     oh_fields = opening_hours_fields(settings)
@@ -569,10 +668,21 @@ def build_playlist(
         result["presentation"]["name"] = "Kamera"
         return result
 
-    pres = _by_id(data.get("presentations", []), pres_id)
-    if pres is None and data.get("presentations"):
-        pres = data["presentations"][0]
-        result["presentation"]["source"] += " (Fallback)"
+    # calendar: "only these slides" on this TV (manual selection still wins)
+    exclusive = [e for e in events if e.get("mode") == "exclusive"] if not source.startswith("Manuell") else []
+    if exclusive:
+        ex = exclusive[0]
+        pres = {"id": "", "name": f"Event: {ex.get('title', '')}", "slides": [
+            {"kind": "media", "media_id": en.get("id"), "duration": ex.get("duration"), "fit": ex.get("fit")}
+            if en.get("kind") != "layout" else {"kind": "layout", "layout_id": en.get("id"), "duration": ex.get("duration")}
+            for en in ex.get("entries") or []
+        ]}
+        result["presentation"]["source"] = f"Kalender: {ex.get('title', '')}"
+    else:
+        pres = _by_id(data.get("presentations", []), pres_id)
+        if pres is None and data.get("presentations"):
+            pres = data["presentations"][0]
+            result["presentation"]["source"] += " (Fallback)"
     if pres is None:
         return result
     result["presentation"]["id"] = pres["id"]
@@ -649,7 +759,8 @@ def build_playlist(
         }
 
     base_slides: list[dict[str, Any]] = []
-    pres_why = {"src": "presentation", "text": f"Präsentation „{pres.get('name', '')}“"}
+    pres_why = ({"src": "poster", "text": f"Kalender „{exclusive[0].get('title', '')}“ · nur diese Folien"} if exclusive
+                else {"src": "presentation", "text": f"Präsentation „{pres.get('name', '')}“"})
     for slide in pres.get("slides", []):
         if slide.get("enabled") is False:
             continue
@@ -695,7 +806,7 @@ def build_playlist(
 
     # insertion rules from calendar: posters and highlighted items
     rules: list[tuple[int, list[dict[str, Any]]]] = []
-    for ev in events:
+    for ev in ([] if exclusive else events):
         every = int(ev.get("every_n") or 0)
         if ev.get("mode") == "poster":
             # entries: [{kind: media|layout, id}] in display order (older events: media_ids only)
@@ -786,7 +897,7 @@ def build_playlist(
 def playlist_signature(data: dict[str, Any], display: dict[str, Any], now: datetime, extra: str = "") -> str:
     """Cheap signature that changes whenever the resolved playlist would change."""
     group = _by_id(data.get("groups", []), display.get("group_id"))
-    events = active_events(data, now, group["id"] if group else None)
+    events = display_events(data, now, display)
     pres_id, _ = resolve_presentation(data, display, group, events)
-    raw = json.dumps([data.get("version"), pres_id, sorted(e.get("id", "") for e in events), extra])
+    raw = json.dumps([data.get("version"), pres_id, sorted(f"{e.get('id', '')}:{e.get('mode')}" for e in events), extra])
     return hashlib.sha1(raw.encode()).hexdigest()[:12]

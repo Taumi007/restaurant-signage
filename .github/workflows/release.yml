@@ -32,4 +32,6 @@ jobs:
             echo "Release v$VERSION exists already"; exit 0
           fi
           NOTES=$(git log -1 --format=%B -- custom_components/restaurant_signage/manifest.json | sed '/^Co-Authored-By/d;/^Claude-Session/d')
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes "$NOTES"
+          PRE=""
+          case "$VERSION" in *a*|*b*|*rc*) PRE="--prerelease" ;; esac  # e.g. 1.23.0b1 = beta (HACS: "Beta-Versionen anzeigen")
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes "$NOTES" $PRE

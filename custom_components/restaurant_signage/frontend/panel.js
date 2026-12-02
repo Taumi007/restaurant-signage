@@ -1942,7 +1942,8 @@ class SignagePanel extends HTMLElement {
             h("td", null, e.mode === "theme" ? ["Tags ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
             h("td", null, `${fmtDate(e.date_from) || "∞"} – ${fmtDate(e.date_to) || "∞"}`, (e.weekdays || []).length ? h("div", { class: "muted" }, e.weekdays.map((w) => WEEKDAYS[w]).join(", ")) : null),
             h("td", null, e.time_from || e.time_to ? `${e.time_from || "00:00"}–${e.time_to || "24:00"}` : "ganztägig"),
-            h("td", null, (e.groups || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : "alle"),
+            h("td", null, (e.targets || []).length ? `alle + ${e.targets.length} ${e.targets.length > 1 ? "Ausnahmen" : "Ausnahme"}`
+              : (e.groups || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : "alle"),
             h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editEvent(clone(e))),
               iconBtn(I.copy, "Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })),
               iconBtn(I.del, "Löschen", () => this.remove("events", e.id, e.title), "danger"))), () => [
@@ -1958,17 +1959,70 @@ class SignagePanel extends HTMLElement {
   editEvent(e) {
     e.weekdays = (e.weekdays || []).map(Number);
     e.groups = e.groups || [];
-    // TVs per group: {group_id: "on" | "off"} (older events: power_on for the event's groups)
-    if (!e.power_groups || typeof e.power_groups !== "object") {
-      e.power_groups = {};
-      if (e.power_on) for (const g of this.data.groups) if (!e.groups.length || e.groups.includes(g.id)) e.power_groups[g.id] = "on";
+    // where the event acts: default for all TVs + exceptions per group / TV (older events: groups + power)
+    if (!e.target_default) {
+      const pg = e.power_groups && typeof e.power_groups === "object" ? e.power_groups : {};
+      e.target_default = { content: e.groups.length ? "normal" : "event", power: "" };
+      e.targets = [];
+      for (const g of this.data.groups) {
+        const content = !e.groups.length || e.groups.includes(g.id) ? "event" : "normal";
+        const power = pg[g.id] || (e.power_on && !Object.keys(pg).length && (!e.groups.length || e.groups.includes(g.id)) ? "on" : "");
+        if (content !== e.target_default.content || power) e.targets.push({ kind: "group", id: g.id, content, power });
+      }
+      // same power for every group -> belongs to "all TVs"
+      const powers = new Set(this.data.groups.map((g) => (e.targets.find((r) => r.id === g.id) || {}).power || ""));
+      if (this.data.groups.length && powers.size === 1) {
+        e.target_default.power = [...powers][0];
+        e.targets = e.targets.map((r) => ({ ...r, power: "" })).filter((r) => r.content !== e.target_default.content);
+      }
     }
+    e.targets = e.targets || [];
     e.item_ids = e.item_ids || [];
     e.media_ids = e.media_ids || (e.media_id ? [e.media_id] : []);
     // poster events: ordered list of images and static layouts (older events only had media_ids)
     e.entries = e.entries || e.media_ids.map((id) => ({ kind: "media", id }));
     if (e.enabled === undefined) e.enabled = true;
     const sec = (t) => h("h3", { class: "sec", style: { marginTop: "4px" } }, t);
+
+    // ---- where: "all TVs" + exceptions for groups / single TVs
+    const targetsBox = h("div", { class: "tgts" });
+    const CONTENT = [["event", "Event-Inhalt"], ["normal", "Normales Programm"], ["poster", "Nur eigene Folien …"], ["presentation", "Andere Präsentation …"]];
+    const POWER = [["", "Nicht ändern"], ["on", "Einschalten"], ["off", "Ausschalten"]];
+    const targetOpts = () => [
+      ...this.data.groups.map((g) => ["group:" + g.id, "Gruppe: " + g.name]),
+      ...this.data.displays.map((d) => ["display:" + d.id, "Fernseher: " + d.name + ((this.data.groups.find((g) => g.id === d.group_id) || {}).name ? ` (${this.data.groups.find((g) => g.id === d.group_id).name})` : "")]),
+    ];
+    const drawTargets = () => {
+      targetsBox.innerHTML = "";
+      const rowExtra = (row) => {
+        if (row.content === "poster") { row.entries = row.entries || []; return h("div", { class: "tgt-extra" }, this.entriesEditor(row.entries)); }
+        if (row.content === "presentation") return h("div", { class: "tgt-extra" }, sel(row, "presentation_id", [["", "Präsentation wählen …"], ...this.data.presentations.map((p) => [p.id, p.name])]));
+        return null;
+      };
+      const line = (label, row, del) => h("div", { class: "tgt" },
+        h("div", { class: "tgt-row" }, label,
+          sel(row, "content", CONTENT, { onChange: drawTargets }),
+          sel(row, "power", POWER),
+          del ? iconBtn(I.del, "Ausnahme entfernen", del, "danger") : h("span", { class: "tgt-sp" })),
+        rowExtra(row));
+      targetsBox.append(h("div", { class: "tgt-row tgt-head" }, h("span", null, "Für"), h("span", null, "Inhalt"), h("span", null, "Fernseher"), h("span")));
+      targetsBox.append(line(h("b", { class: "tgt-all" }, "Alle Fernseher"), e.target_default, null));
+      e.targets.forEach((row, idx) => {
+        const st = { v: `${row.kind}:${row.id}` };
+        const usedElsewhere = new Set(e.targets.filter((r) => r !== row).map((r) => `${r.kind}:${r.id}`));
+        targetsBox.append(line(sel(st, "v", targetOpts().filter(([k]) => !usedElsewhere.has(k)), { onChange: (v) => { const [k, id] = v.split(":"); row.kind = k; row.id = id; drawTargets(); } }), row,
+          () => { e.targets.splice(idx, 1); drawTargets(); }));
+      });
+      targetsBox.append(btn("+ Ausnahme für Gruppe / Fernseher", () => {
+        const used = new Set(e.targets.map((r) => `${r.kind}:${r.id}`));
+        const free = targetOpts().find(([k]) => !used.has(k));
+        if (!free) { this.toast("Für jede Gruppe und jeden Fernseher gibt es schon eine Zeile"); return; }
+        const [k, id] = free[0].split(":");
+        e.targets.push({ kind: k, id, content: e.target_default.content === "event" ? "normal" : "event", power: "" });
+        drawTargets();
+      }, "small"));
+    };
+    drawTargets();
 
     // weekday toggle buttons (none pressed = daily)
     const wdBox = h("div", { class: "toggles" });
@@ -1987,43 +2041,7 @@ class SignagePanel extends HTMLElement {
     const renderMode = () => {
       modeBox.innerHTML = "";
       if (e.mode === "poster") {
-        const thumbs = h("div", { class: "row", style: { alignItems: "flex-start" } });
-        const statics = this.data.layouts.filter((l) => l.purpose === "static");
-        const addLay = { id: "" };
-        const fill = () => {
-          thumbs.innerHTML = "";
-          e.entries.forEach((en, idx) => {
-            const move = (d) => { const j = idx + d; if (j < 0 || j >= e.entries.length) return; [e.entries[idx], e.entries[j]] = [e.entries[j], e.entries[idx]]; fill(); };
-            let pic, label;
-            if (en.kind === "layout") {
-              const lay = this.data.layouts.find((l) => l.id === en.id);
-              pic = h("canvas", { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } });
-              if (lay) this.thumb(pic, lay, { restaurant: this.data.settings.restaurant_name }, 240);
-              label = lay ? "Layout: " + lay.name : "Layout (gelöscht)";
-            } else {
-              const m = this.mediaById(en.id);
-              pic = this.thumbImg(m, { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } });
-              label = m ? m.name : "Bild (gelöscht)";
-            }
-            thumbs.appendChild(withMenu(h("div", { style: { width: "124px" } }, pic,
-              h("div", { class: "muted", style: { fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: label }, label),
-              h("div", { class: "row", style: { gap: "0" } },
-                iconBtn(I.left, "Nach vorne", () => move(-1)),
-                iconBtn(I.right, "Nach hinten", () => move(1)),
-                iconBtn(I.del, "Entfernen", () => { e.entries.splice(idx, 1); fill(); }, "danger"))), () => [
-              ["Nach vorne", () => move(-1), "", idx === 0],
-              ["Nach hinten", () => move(1), "", idx === e.entries.length - 1],
-              "-",
-              ["Entfernen", () => { e.entries.splice(idx, 1); fill(); }, "danger"],
-            ]));
-          });
-          thumbs.appendChild(h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
-            btn("+ Bild / Plakat", async () => { const m = await this.pickMedia("poster"); if (m) { e.entries.push({ kind: "media", id: m.id }); fill(); } }, "small"),
-            statics.length
-              ? sel(addLay, "id", [["", "+ Statisches Layout …"], ...statics.map((l) => [l.id, l.name])], { onChange: (v) => { if (v) { e.entries.push({ kind: "layout", id: v }); addLay.id = ""; fill(); } } })
-              : h("span", { class: "muted", style: { fontSize: "12px", maxWidth: "200px" } }, "Für Layouts hier: unter Layouts ein Layout mit Zweck „Statisch“ anlegen.")));
-        };
-        fill();
+        const thumbs = this.entriesEditor(e.entries);
         modeBox.append(field("Folien (werden abwechselnd eingeblendet)", thumbs),
           h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1fr", marginTop: "8px" } },
             field("Alle n Folien einblenden", num(e, "every_n", { min: 0 }), "0 = einmal pro Durchlauf am Ende"),
@@ -2123,28 +2141,17 @@ class SignagePanel extends HTMLElement {
         field("Datum von", text(e, "date_from", { type: "date" })), field("Datum bis", text(e, "date_to", { type: "date" })),
         field("Zeit von", text(e, "time_from", { type: "time" })), field("Zeit bis", text(e, "time_to", { type: "time" }))),
       h("small", { class: "muted" }, "Leere Felder = unbegrenzt / ganztägig. Zeitfenster über Mitternacht (z. B. 18:00–02:00) werden unterstützt."),
-      h("div", { class: "field", style: { marginTop: "10px" } }, h("span", { class: "lbl" }, "Wochentage"), wdBox),
-      h("div", { style: { height: "14px" } }),
-      sec("Player"),
-      h("table", { class: "pwrtab" },
-        h("tr", null, h("th", null, "Gruppe"), h("th", null, "Event zeigen"), h("th", null, "Fernseher während des Events")),
-        this.data.groups.map((g) => {
-          const pw = { v: e.power_groups[g.id] || "" };
-          return h("tr", null,
-            h("td", null, g.name),
-            h("td", null, h("input", { type: "checkbox", checked: e.groups.includes(g.id), onchange: (ev) => {
-              e.groups = ev.target.checked ? [...e.groups, g.id] : e.groups.filter((x) => x !== g.id);
-            } })),
-            h("td", null, sel(pw, "v", [["", "Nicht ändern (Zeitplan)"], ["on", "Einschalten"], ["off", "Ausschalten"]], {
-              onChange: (v) => { if (v) e.power_groups[g.id] = v; else delete e.power_groups[g.id]; } })));
-        })),
-      h("p", { class: "muted", style: { fontSize: "12px", margin: "6px 0 12px" } },
-        "Keine Gruppe angehakt = Event auf allen Fernsehern. „Einschalten“ gilt auch außerhalb der Öffnungszeiten, „Ausschalten“ auch während der Öffnungszeiten (z. B. geschlossene Gesellschaft: Gastraum ein, Bar aus)."));
+      h("div", { class: "field", style: { marginTop: "10px" } }, h("span", { class: "lbl" }, "Wochentage"), wdBox));
+    const playerSec = h("div", { class: "evplayer" },
+      sec("Fernseher & Gruppen"),
+      targetsBox,
+      h("p", { class: "muted", style: { fontSize: "12px", margin: "6px 0 0" } },
+        "Die genaueste Zeile gilt: Fernseher vor Gruppe vor „Alle Fernseher“. „Einschalten“ gilt auch außerhalb der Öffnungszeiten, „Ausschalten“ auch während der Öffnungszeiten."));
     const right = h("div", null,
       sec("Einstellungen"),
       field("Art", sel(e, "mode", MODES, { onChange: renderMode })),
       h("div", { style: { marginTop: "8px" } }, modeBox));
-    const content = h("div", { class: "evdlg" }, left, right);
+    const content = h("div", null, h("div", { class: "evdlg" }, left, right), playerSec);
     modal(this.root, e.id ? "Event bearbeiten" : "Neues Event", content, [
       ...(e.id ? [["Löschen", async (c) => { if (await this.remove("events", e.id, e.title)) c(); }, "danger"]] : []),
       ["Abbrechen", (c) => c()],
@@ -2152,7 +2159,12 @@ class SignagePanel extends HTMLElement {
         if (!e.title) { this.toast("Titel fehlt", true); return; }
         delete e.media_id;
         if (e.mode === "poster") e.media_ids = e.entries.filter((x) => x.kind === "media").map((x) => x.id);
-        e.power_on = Object.values(e.power_groups).includes("on");  // older versions / quick checks
+        // compatibility fields for older versions (groups showing the content, power per group)
+        const tg = (g) => e.targets.find((r) => r.kind === "group" && r.id === g.id) || e.target_default;
+        e.groups = e.target_default.content === "event" ? [] : this.data.groups.filter((g) => tg(g).content === "event").map((g) => g.id);
+        e.power_groups = {};
+        for (const g of this.data.groups) if (tg(g).power) e.power_groups[g.id] = tg(g).power;
+        e.power_on = evPower(e).on;
         await this.save("events", e); c(); this.render();
       }, "primary"],
     ], { wide: true });
@@ -2166,6 +2178,48 @@ class SignagePanel extends HTMLElement {
    * opts.prices: object {item_id: price} → extra column with an input for checked rows
    * opts.label / opts.countText: texts
    */
+  /** Editable thumbnail list of images / static layouts ([{kind: media|layout, id}]). */
+  entriesEditor(list) {
+    const thumbs = h("div", { class: "row", style: { alignItems: "flex-start" } });
+    const statics = this.data.layouts.filter((l) => l.purpose === "static");
+    const addLay = { id: "" };
+    const fill = () => {
+      thumbs.innerHTML = "";
+      list.forEach((en, idx) => {
+        const move = (d) => { const j = idx + d; if (j < 0 || j >= list.length) return; [list[idx], list[j]] = [list[j], list[idx]]; fill(); };
+        let pic, label;
+        if (en.kind === "layout") {
+          const lay = this.data.layouts.find((l) => l.id === en.id);
+          pic = h("canvas", { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } });
+          if (lay) this.thumb(pic, lay, { restaurant: this.data.settings.restaurant_name }, 240);
+          label = lay ? "Layout: " + lay.name : "Layout (gelöscht)";
+        } else {
+          const m = this.mediaById(en.id);
+          pic = this.thumbImg(m, { class: "thumb", style: { width: "120px", height: "70px", objectFit: "contain", background: "#000" } });
+          label = m ? m.name : "Bild (gelöscht)";
+        }
+        thumbs.appendChild(withMenu(h("div", { style: { width: "124px" } }, pic,
+          h("div", { class: "muted", style: { fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: label }, label),
+          h("div", { class: "row", style: { gap: "0" } },
+            iconBtn(I.left, "Nach vorne", () => move(-1)),
+            iconBtn(I.right, "Nach hinten", () => move(1)),
+            iconBtn(I.del, "Entfernen", () => { list.splice(idx, 1); fill(); }, "danger"))), () => [
+          ["Nach vorne", () => move(-1), "", idx === 0],
+          ["Nach hinten", () => move(1), "", idx === list.length - 1],
+          "-",
+          ["Entfernen", () => { list.splice(idx, 1); fill(); }, "danger"],
+        ]));
+      });
+      thumbs.appendChild(h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+        btn("+ Bild / Plakat", async () => { const m = await this.pickMedia("poster"); if (m) { list.push({ kind: "media", id: m.id }); fill(); } }, "small"),
+        statics.length
+          ? sel(addLay, "id", [["", "+ Statisches Layout …"], ...statics.map((l) => [l.id, l.name])], { onChange: (v) => { if (v) { list.push({ kind: "layout", id: v }); addLay.id = ""; fill(); } } })
+          : h("span", { class: "muted", style: { fontSize: "12px", maxWidth: "200px" } }, "Für Layouts hier: unter Layouts ein Layout mit Zweck „Statisch“ anlegen.")));
+    };
+    fill();
+    return thumbs;
+  }
+
   /** Share of a layout among the layouts competing with it (same purpose, format and tag group). */
   layoutShare(lay) {
     const purpose = lay.purpose || "item";
@@ -2673,7 +2727,8 @@ function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padS
 function fmtDate(s) { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d}.${m}.${y}`; }
 /** Does an event switch TVs on / off (any group)? */
 function evPower(e) {
-  const pg = e.power_groups && Object.keys(e.power_groups).length ? Object.values(e.power_groups) : (e.power_on ? ["on"] : []);
+  const pg = e.target_default ? [e.target_default.power, ...(e.targets || []).map((r) => r.power)].filter(Boolean)
+    : e.power_groups && Object.keys(e.power_groups).length ? Object.values(e.power_groups) : (e.power_on ? ["on"] : []);
   return { on: pg.includes("on"), off: pg.includes("off") };
 }
 /** Total length of an event in days (open-ended events count as endless). */

@@ -31,7 +31,7 @@ class CurrentPresentation(SignageEntity, SensorEntity):
         if obj is None:
             return None
         return engine.build_playlist(self.sig.data, obj, dt_util.now(), URL_MEDIA,
-                                     power_on=self.sig.group_power(obj.get("group_id")))
+                                     power_on=self.sig.display_power(obj))
 
     @property
     def native_value(self):

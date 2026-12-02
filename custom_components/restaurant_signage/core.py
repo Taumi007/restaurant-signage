@@ -58,12 +58,14 @@ class Signage:
 
         await self.hass.async_add_executor_job(_mkdirs)
         now = dt_util.now()
+        self.data["runtime"].setdefault("power_displays", {})
         for group in self.data["groups"]:
             desired = engine.group_desired_power(self.data, group, now)
-            self._desired[group["id"]] = desired
             power = self.data["runtime"]["power"]
             if group["id"] not in power:
                 power[group["id"]] = bool(desired) if desired is not None else True
+        for display in self.data["displays"]:
+            self._desired[display["id"]] = engine.display_desired_power(self.data, display, now)
         self._unsub_tick = async_track_time_interval(self.hass, self._async_tick, timedelta(seconds=30))
         self.hass.async_create_background_task(self.async_ensure_thumbs(), "restaurant_signage_thumbs")
 
@@ -110,10 +112,21 @@ class Signage:
         return f"{base}{URL_PLAYER}/{display['token']}"
 
     def group_power(self, group_id: str | None) -> bool:
-        """Current (logical) power state of a group."""
+        """Current (logical) power state of a group: on if any of its TVs is on."""
         if not group_id:
             return True
+        displays = [d for d in self.data["displays"] if d.get("group_id") == group_id]
+        if displays:
+            return any(self.display_power(d) for d in displays)
         return bool(self.data["runtime"]["power"].get(group_id, True))
+
+    def display_power(self, display: dict[str, Any]) -> bool:
+        """Current (logical) power state of one TV (falls back to its group's state)."""
+        per = self.data["runtime"].get("power_displays") or {}
+        if display.get("id") in per:
+            return bool(per[display["id"]])
+        gid = display.get("group_id")
+        return bool(self.data["runtime"]["power"].get(gid, True)) if gid else True
 
     def is_online(self, display_id: str) -> bool:
         """Player polled recently."""
@@ -125,7 +138,7 @@ class Signage:
         """Resolve playlist for a display right now (or, for the preview, at another time)."""
         if at is None:
             result = engine.build_playlist(
-                self.data, display, dt_util.now(), URL_MEDIA, power_on=self.group_power(display.get("group_id"))
+                self.data, display, dt_util.now(), URL_MEDIA, power_on=self.display_power(display)
             )
         else:
             # preview ("time machine"): never blank because of the power state, but report it
@@ -133,7 +146,7 @@ class Signage:
             group = next((g for g in self.data["groups"] if g.get("id") == display.get("group_id")), None)
             result["preview"] = {
                 "at": at.isoformat(), "open": engine.is_open(self.data["settings"], at),
-                "power": engine.group_desired_power(self.data, group, at) if group else None,
+                "power": engine.display_desired_power(self.data, display, at),
                 "opening": engine.opening_text(self.data["settings"], at.date()),
             }
         result["fonts"] = [
@@ -154,7 +167,7 @@ class Signage:
     def signature(self, display: dict[str, Any]) -> str:
         """Signature to detect playlist changes."""
         gid = display.get("group_id")
-        extra = f"{self.reload_counter}|{self.reload_groups.get(gid, 0)}|{self.group_power(gid)}"
+        extra = f"{self.reload_counter}|{self.reload_groups.get(gid, 0)}|{self.display_power(display)}"
         return engine.playlist_signature(self.data, display, dt_util.now(), extra)
 
     def _purge_messages(self) -> None:
@@ -253,9 +266,18 @@ class Signage:
         """Switch all TVs of a group."""
         self.data["runtime"]["power"][group_id] = on
         _LOGGER.debug("Group %s power %s (%s)", group_id, on, source)
+        per = self.data["runtime"].setdefault("power_displays", {})
         for display in self.data["displays"]:
             if display.get("group_id") == group_id:
+                per[display["id"]] = on
                 await self.async_set_display_power(display, on)
+        self.store.save(bump=False)
+
+    async def async_switch_display(self, display: dict[str, Any], on: bool, source: str = "manual") -> None:
+        """Switch one TV and remember its state."""
+        _LOGGER.debug("Display %s power %s (%s)", display.get("name"), on, source)
+        self.data["runtime"].setdefault("power_displays", {})[display["id"]] = on
+        await self.async_set_display_power(display, on)
         self.store.save(bump=False)
 
     async def async_set_all_power(self, on: bool) -> None:
@@ -300,13 +322,13 @@ class Signage:
     async def async_apply_schedule(self, group_id: str | None = None) -> None:
         """Force the scheduled power state for all groups (or one) now."""
         now = dt_util.now()
-        for group in self.data["groups"]:
-            if group_id and group["id"] != group_id:
+        for display in list(self.data["displays"]):
+            if group_id and display.get("group_id") != group_id:
                 continue
-            desired = engine.group_desired_power(self.data, group, now)
-            self._desired[group["id"]] = desired
+            desired = engine.display_desired_power(self.data, display, now)
+            self._desired[display["id"]] = desired
             if desired is not None:
-                await self.async_set_group_power(group["id"], desired, "schedule")
+                await self.async_switch_display(display, desired, "schedule")
 
     async def _async_tick(self, _now=None) -> None:
         """Periodic scheduler: switch TVs on schedule transitions only.
@@ -314,14 +336,15 @@ class Signage:
         Manual changes therefore persist until the next scheduled transition.
         """
         now = dt_util.now()
-        for group in list(self.data["groups"]):
-            desired = engine.group_desired_power(self.data, group, now)
-            previous = self._desired.get(group["id"], "unset")
-            self._desired[group["id"]] = desired
+        # per TV: group schedule + calendar events (an event may switch single TVs)
+        for display in list(self.data["displays"]):
+            desired = engine.display_desired_power(self.data, display, now)
+            previous = self._desired.get(display["id"], "unset")
+            self._desired[display["id"]] = desired
             if previous == "unset":
                 continue
             if desired is not None and desired != previous:
-                await self.async_set_group_power(group["id"], desired, "schedule")
+                await self.async_switch_display(display, desired, "schedule")
         self._purge_messages()
         # planned prices become current at 00:00: mirror them into price / price2 once per day
         if self._price_day != now.date():
@@ -339,9 +362,7 @@ class Signage:
         settings_all = self.data["settings"]
         displays = []
         for display in self.data["displays"]:
-            pl = engine.build_playlist(
-                self.data, display, now, URL_MEDIA, power_on=self.group_power(display.get("group_id"))
-            )
+            pl = engine.build_playlist(self.data, display, now, URL_MEDIA, power_on=self.display_power(display))
             displays.append({
                 "id": display["id"],
                 "url": self.display_url(display),
@@ -351,18 +372,25 @@ class Signage:
                 "slides": len(pl["slides"]),
                 "blank": pl["blank"],
                 "events": pl["events"],
+                "power": self.display_power(display),
+                "desired": engine.display_desired_power(self.data, display, now),
                 "player": self.player_info.get(display["id"]),
             })
         groups = []
         for group in self.data["groups"]:
+            members = [d for d in self.data["displays"] if d.get("group_id") == group["id"]]
+            seen: dict[str, dict[str, Any]] = {}
+            for member in members:
+                for ev in engine.display_events(self.data, now, member):
+                    seen.setdefault(ev.get("id", ""), ev)
+            group_events = list(seen.values()) if members else engine.active_events(self.data, now, group["id"])
             groups.append({
                 "id": group["id"],
                 "power": self.group_power(group["id"]),
                 "desired": engine.group_desired_power(self.data, group, now),
-                "tags": sorted(engine.active_themes(engine.active_events(self.data, now, group["id"]))
+                "tags": sorted(engine.active_themes(group_events)
                                | ({engine.SPECIAL_TAG} if engine.upcoming_special_days(settings_all, now.date()) else set())),
-                "events": [{"id": e.get("id"), "title": e.get("title"), "mode": e.get("mode")}
-                           for e in engine.active_events(self.data, now, group["id"])],
+                "events": [{"id": e.get("id"), "title": e.get("title"), "mode": e.get("mode")} for e in group_events],
             })
         settings = self.data["settings"]
         return {
