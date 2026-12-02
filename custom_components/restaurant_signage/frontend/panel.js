@@ -1,7 +1,7 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
-  contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon,
+  contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon, FONT_WEIGHTS, weightLabel,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
@@ -1200,26 +1200,35 @@ class SignagePanel extends HTMLElement {
   }
 
   fontsCard() {
-    const st = { family: "", weight: "normal", style: "normal" };
-    const input = h("input", { type: "file", accept: ".ttf,.otf,.woff,.woff2" });
+    const st = { family: "", weight: "400", style: "normal" };
+    const weightSel = sel(st, "weight", FONT_WEIGHTS);
+    const styleSel = sel(st, "style", [["normal", "Normal"], ["italic", "Kursiv"]]);
+    // guess weight / style from the file name (e.g. "CormorantGaramond-SemiBoldItalic.ttf")
+    const input = h("input", { type: "file", accept: ".ttf,.otf,.woff,.woff2", onchange: () => {
+      const n = ((input.files[0] || {}).name || "").toLowerCase().replace(/[\s_-]/g, "");
+      const guess = [["extralight", "200"], ["ultralight", "200"], ["thin", "100"], ["light", "300"], ["medium", "500"], ["semibold", "600"], ["demibold", "600"],
+        ["extrabold", "800"], ["ultrabold", "800"], ["black", "900"], ["heavy", "900"], ["bold", "700"]].find(([k]) => n.includes(k));
+      st.weight = guess ? guess[1] : "400"; weightSel.value = st.weight;
+      st.style = /italic|oblique/.test(n) ? "italic" : "normal"; styleSel.value = st.style;
+    } });
     return h("div", { class: "card" },
       h("h2", null, "Schriftarten (selbst gehostet)"),
       h("p", { class: "muted" }, "TTF/OTF/WOFF/WOFF2 hochladen. Für fett/kursiv einfach die jeweilige Datei mit gleichem Familiennamen und passender Stärke hochladen."),
       h("div", { class: "row" },
         field("Familienname", text(st, "family", { placeholder: "z. B. Playfair Display" })),
-        field("Stärke", sel(st, "weight", [["normal", "Normal (400)"], ["100", "100"], ["300", "300"], ["500", "500"], ["600", "600"], ["bold", "Bold (700)"], ["800", "800"], ["900", "900"]])),
-        field("Stil", sel(st, "style", [["normal", "Normal"], ["italic", "Kursiv"]])),
+        field("Stärke", weightSel),
+        field("Stil", styleSel),
         field("Datei", input),
         btn("Hochladen", async () => {
           if (!input.files[0]) { this.toast("Datei wählen", true); return; }
-          const fam = st.family || input.files[0].name.replace(/\.[^.]+$/, "").replace(/[-_](regular|bold|italic|light|medium)$/i, "");
+          const fam = st.family || input.files[0].name.replace(/\.[^.]+$/, "").replace(/[-_ ]((extra|ultra|semi|demi)?(thin|light|regular|medium|bold|black|heavy)|italic|oblique)+$/i, "");
           await this.upload([input.files[0]], "font", { family: fam, weight: st.weight, style: st.style });
           await loadFonts(this.fontList());
           this.render();
         }, "primary")),
       h("table", { style: { marginTop: "12px" } },
         h("tr", null, ["Familie", "Stärke", "Stil", "Vorschau", ""].map((t) => h("th", null, t))),
-        this.data.fonts.map((f) => h("tr", null, h("td", null, f.family), h("td", null, f.weight), h("td", null, f.style),
+        this.data.fonts.map((f) => h("tr", null, h("td", null, f.family), h("td", null, weightLabel(f.weight)), h("td", null, f.style === "italic" ? "Kursiv" : "Normal"),
           h("td", { style: { fontFamily: `"${f.family}"`, fontWeight: f.weight, fontStyle: f.style, fontSize: "20px" } }, "Pizza Margherita 12,90 €"),
           h("td", null, iconBtn(I.del, "Löschen", () => this.remove("fonts", f.id, f.family), "danger"))))));
   }

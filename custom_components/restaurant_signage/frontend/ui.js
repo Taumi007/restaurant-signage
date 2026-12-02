@@ -58,6 +58,16 @@ export function num(obj, key, opts = {}) {
   });
 }
 
+// font weights with number and name (CSS weight → label)
+export const FONT_WEIGHTS = [["100", "100 · Dünn (Thin)"], ["200", "200 · Extraleicht (ExtraLight)"], ["300", "300 · Leicht (Light)"],
+  ["400", "400 · Normal (Regular)"], ["500", "500 · Mittel (Medium)"], ["600", "600 · Halbfett (SemiBold)"], ["700", "700 · Fett (Bold)"],
+  ["800", "800 · Extrafett (ExtraBold)"], ["900", "900 · Schwarz (Black)"]];
+export function weightLabel(w) {
+  const v = String(w || "400").toLowerCase();
+  const n = v === "normal" ? "400" : v === "bold" ? "700" : v;
+  return (FONT_WEIGHTS.find(([k]) => k === n) || [n, n])[1];
+}
+
 export function sel(obj, key, options, opts = {}) {
   const el = h("select", {
     onchange: (e) => { obj[key] = e.target.value; opts.onChange && opts.onChange(obj[key]); },

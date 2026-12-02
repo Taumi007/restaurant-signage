@@ -1,5 +1,5 @@
 // Layer based layout editor.
-import { h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
+import { FONT_WEIGHTS, h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
@@ -15,8 +15,7 @@ const SHOW_IF = [
   ["on_sale", "Nur bei Aktionspreis"], ["not_on_sale", "Nur ohne Aktionspreis"],
 ];
 const GENERIC_FONTS = ["sans-serif", "serif", "monospace", "system-ui", "cursive"];
-const WEIGHTS = [["100", "Dünn"], ["300", "Leicht"], ["400", "Normal"], ["500", "Mittel"], ["600", "Halbfett"],
-  ["700", "Fett"], ["800", "Extrafett"], ["900", "Schwarz"]];
+const WEIGHTS = FONT_WEIGHTS;
 
 // icons (24x24 paths)
 const FRAME = "M3 3h18v1.5H3zM3 19.5h18V21H3zM3 3h1.5v18H3zM19.5 3H21v18h-1.5z";
@@ -745,7 +744,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
 
   function textTab(l) {
-    if (!l.font_weight) l.font_weight = "400";
+    if (!l.font_weight || l.font_weight === "normal") l.font_weight = "400";
+    if (l.font_weight === "bold") l.font_weight = "700";
     if (!l.font_style) l.font_style = "normal";
     const ta = text(l, "text", { multiline: true, rows: 3, onChange: onCh });
     const ins = h("select", {
