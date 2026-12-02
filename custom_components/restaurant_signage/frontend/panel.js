@@ -2411,7 +2411,9 @@ class SignagePanel extends HTMLElement {
           btn("+ Gruppe", () => this.editGroup({ name: "", power_mode: "opening_hours", schedule: [], presentation_id: "" }), "primary")),
         h("table", { style: { marginTop: "8px" } }, h("tr", null, ["Name", "Standard-Präsentation", "Schaltung", "Fernseher", ""].map((t) => h("th", null, t))),
           this.data.groups.map((g) => h("tr", null, h("td", null, h("b", null, g.name)),
-            h("td", null, (this.data.presentations.find((p) => p.id === g.presentation_id) || { name: "– global –" }).name),
+            h("td", null, (this.data.presentations.find((p) => p.id === g.presentation_id) || { name: "– global –" }).name,
+              (g.pres_schedule || []).filter((x) => x.presentation_id).map((x) => h("div", { class: "muted", style: { fontSize: "12px" } },
+                `${(x.days || []).length ? x.days.map((i) => WEEKDAYS[i]).join(", ") : "täglich"} ${x.from}–${x.to || "24:00"}: ${(this.data.presentations.find((p) => p.id === x.presentation_id) || { name: "?" }).name}`))),
             h("td", null, (POWER_MODES.find(([k]) => k === g.power_mode) || [0, g.power_mode])[1]),
             h("td", null, this.data.displays.filter((d) => d.group_id === g.id).map((d) => h("span", { class: "pill" }, d.name))),
             h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editGroup(clone(g))), iconBtn(I.del, "Löschen", () => this.remove("groups", g.id, g.name), "danger")))))),
@@ -2437,6 +2439,37 @@ class SignagePanel extends HTMLElement {
           "Die Player-URL im UniFi Connect beim Display Cast Pro als „Web“-Quelle eintragen. Jeder Fernseher hat seine eigene, geheime URL (keine Anmeldung nötig). Mit ?debug=1 wird eine Info-Einblendung angezeigt.")));
   }
 
+  /** Time plan for the presentation of a group / TV: [{days, from, to, presentation_id}]. */
+  presScheduleEditor(obj, fallback) {
+    obj.pres_schedule = obj.pres_schedule || [];
+    const box = h("div", { class: "psched" });
+    const draw = () => {
+      box.innerHTML = "";
+      if (obj.pres_schedule.length) box.appendChild(h("div", { class: "psched-row psched-head" },
+        h("span", null, "Wochentage (keine = täglich)"), h("span", null, "von"), h("span", null, "bis"), h("span", null, "Präsentation"), h("span")));
+      obj.pres_schedule.forEach((en, idx) => {
+        en.days = (en.days || []).map(Number);
+        const wd = h("div", { class: "toggles" });
+        const drawWd = () => {
+          wd.innerHTML = "";
+          WEEKDAYS.forEach((d, i) => wd.appendChild(h("button", { class: "tgl" + (en.days.includes(i) ? " on" : ""), onclick: (ev) => { ev.preventDefault();
+            en.days = en.days.includes(i) ? en.days.filter((x) => x !== i) : [...en.days, i].sort(); drawWd();
+          } }, d)));
+        };
+        drawWd();
+        box.appendChild(h("div", { class: "psched-row" }, wd,
+          text(en, "from", { type: "time" }), text(en, "to", { type: "time" }),
+          sel(en, "presentation_id", [["", "Präsentation wählen …"], ...this.data.presentations.map((p) => [p.id, p.name])]),
+          iconBtn(I.del, "Zeitfenster entfernen", () => { obj.pres_schedule.splice(idx, 1); draw(); }, "danger")));
+      });
+      box.appendChild(btn("+ Zeitfenster", () => { obj.pres_schedule.push({ days: [], from: "17:00", to: "", presentation_id: "" }); draw(); }, "small"));
+      box.appendChild(h("small", { class: "muted", style: { display: "block", marginTop: "4px" } },
+        `Außerhalb der Zeitfenster: ${fallback}. „bis“ leer = bis Mitternacht, über Mitternacht (z. B. 17:00–02:00) geht. Die erste passende Zeile gilt; Kalender-Events und manuelle Auswahl haben Vorrang.`));
+    };
+    draw();
+    return box;
+  }
+
   editGroup(g) {
     g.schedule = g.schedule || [];
     const schedBox = h("div");
@@ -2457,6 +2490,7 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "grid2" },
         field("Name", text(g, "name", { placeholder: "z. B. Gastraum, Bar, Terrasse" })),
         field("Standard-Präsentation", sel(g, "presentation_id", this.presentationOptions("– globaler Standard –")))),
+      h("div", { style: { margin: "6px 0 14px" } }, field("Präsentation nach Uhrzeit (Normalbetrieb)", this.presScheduleEditor(g, "Standard-Präsentation"))),
       field("Ein-/Ausschalten", sel(g, "power_mode", POWER_MODES, { onChange: renderSched })),
       h("small", { class: "muted" }, "Geschaltet wird nur beim Wechsel laut Zeitplan – manuelles Ein/Aus bleibt bis zum nächsten Wechsel bestehen."),
       schedBox), [
@@ -2484,6 +2518,7 @@ class SignagePanel extends HTMLElement {
       custom,
       h("small", { class: "muted" }, "Hochformat: Wenn der Display Cast trotzdem quer ausgibt, Drehung 90°/270° wählen – der Player dreht dann den Inhalt."),
       field("Standard-Präsentation (überschreibt Gruppe)", sel(d, "presentation_id", this.presentationOptions("– von Gruppe –"))),
+      field("Präsentation nach Uhrzeit (nur für diesen Fernseher, überschreibt Gruppe)", this.presScheduleEditor(d, "Standard-Präsentation dieses Fernsehers bzw. der Gruppe")),
       h("h3", { style: { marginTop: "16px" } }, "Steuerung über Home Assistant (optional)"),
       h("div", { class: "grid2" },
         field("Power-Entität", text(d, "power_entity", { list: powerList, placeholder: "switch.tv_1 / media_player.tv_1" }), "Wird mit homeassistant.turn_on/off geschaltet (Button: nur „press“ beim Einschalten)."),

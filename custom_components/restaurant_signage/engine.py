@@ -576,9 +576,33 @@ def layout_candidates(
     return result
 
 
+def _in_window(days: list[Any] | None, start: int, end: int, now: datetime) -> bool:
+    """Weekday/time window (empty days = daily); end <= start means across midnight."""
+    days = [int(d) for d in days or range(7)]
+    minutes = now.hour * 60 + now.minute
+    if start < end:
+        return now.weekday() in days and start <= minutes < end
+    return (now.weekday() in days and minutes >= start) or ((now.weekday() - 1) % 7 in days and minutes < end)
+
+
+def scheduled_presentation(obj: dict[str, Any] | None, now: datetime | None) -> tuple[str, str] | None:
+    """Presentation from the time plan of a group / TV ({days, from, to, presentation_id}) -> (id, 'HH:MM–HH:MM')."""
+    if not obj or now is None:
+        return None
+    for entry in obj.get("pres_schedule") or []:
+        start, end = parse_hm(entry.get("from")), parse_hm(entry.get("to"))
+        if not entry.get("presentation_id") or start is None:
+            continue
+        if end is None:
+            end = 1440  # open end = until midnight
+        if _in_window(entry.get("days"), start, end, now):
+            return entry["presentation_id"], f"{entry.get('from')}–{entry.get('to') or '24:00'}"
+    return None
+
+
 def resolve_presentation(
     data: dict[str, Any], display: dict[str, Any], group: dict[str, Any] | None, events: list[dict[str, Any]],
-    manual: bool = True,
+    manual: bool = True, now: datetime | None = None,
 ) -> tuple[str, str]:
     """Return (presentation_id or special value, source description)."""
     d_sel = (display.get("select_override") if manual else None) or AUTO
@@ -591,8 +615,14 @@ def resolve_presentation(
     if overrides:
         overrides.sort(key=lambda e: int(e.get("priority", 0) or 0), reverse=True)
         return overrides[0]["presentation_id"], f"Kalender: {overrides[0].get('title', '')}"
+    planned = scheduled_presentation(display, now)
+    if planned:
+        return planned[0], f"Zeitplan des Fernsehers ({planned[1]})"
     if display.get("presentation_id"):
         return display["presentation_id"], "Display-Standard"
+    planned = scheduled_presentation(group, now)
+    if planned:
+        return planned[0], f"Zeitplan der Gruppe ({planned[1]})"
     if group and group.get("presentation_id"):
         return group["presentation_id"], "Gruppen-Standard"
     return data["settings"].get("default_presentation_id", ""), "Globaler Standard"
@@ -639,7 +669,7 @@ def build_playlist(
     oh_fields = opening_hours_fields(settings)
     if sd_fields["special_days"]:
         themes.add(SPECIAL_TAG)  # automatic tag while special days are coming up
-    pres_id, source = resolve_presentation(data, display, group, events, manual)
+    pres_id, source = resolve_presentation(data, display, group, events, manual, now)
     width, height = int(display.get("width") or 3840), int(display.get("height") or 2160)
 
     result: dict[str, Any] = {
@@ -898,6 +928,6 @@ def playlist_signature(data: dict[str, Any], display: dict[str, Any], now: datet
     """Cheap signature that changes whenever the resolved playlist would change."""
     group = _by_id(data.get("groups", []), display.get("group_id"))
     events = display_events(data, now, display)
-    pres_id, _ = resolve_presentation(data, display, group, events)
+    pres_id, _ = resolve_presentation(data, display, group, events, now=now)
     raw = json.dumps([data.get("version"), pres_id, sorted(f"{e.get('id', '')}:{e.get('mode')}" for e in events), extra])
     return hashlib.sha1(raw.encode()).hexdigest()[:12]
