@@ -1,5 +1,5 @@
 // Signage player – runs on the UniFi Display Cast (or any browser).
-import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers, overlaysFor } from "./render.js";
+import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers, overlaysFor, setOpening, layoutAllowedNow } from "./render.js";
 import { runEffects, resolveEffectLayers } from "./effects.js";
 
 const API = window.SIGNAGE_API;
@@ -9,6 +9,9 @@ const PREVIEW = params.get("preview") === "1" || !!AT;
 const DEBUG = params.get("debug") === "1";
 let startAt = parseInt(params.get("start") || "", 10);  // start with this slide (preview gallery)
 const CACHE_KEY = "signage_playlist_" + window.SIGNAGE_TOKEN;
+// clock for the opening-hours fields: in the time-machine preview it runs from the chosen time
+const T0 = Date.now(), AT_MS = AT ? Date.parse(AT) : NaN;
+const clock = () => (isNaN(AT_MS) ? Date.now() : AT_MS + (Date.now() - T0));
 
 let playlist = null;
 let signature = null;
@@ -134,6 +137,11 @@ async function fetchJSON(url) {
 }
 
 async function loadPlaylist() {
+  const pl = await fetchPlaylist();
+  if (pl) setOpening(pl.opening, clock);
+  return pl;
+}
+async function fetchPlaylist() {
   try {
     const pl = await fetchJSON(API + "/playlist" + (AT ? `?at=${encodeURIComponent(AT)}&manual=${params.get("manual") === "0" ? "0" : "1"}` : ""));
     if (!AT) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(pl)); } catch (e) { /* quota */ } }
@@ -231,7 +239,7 @@ function hideCamera() {
 
 function pickLayout(slide, forced) {
   if (forced && playlist.layouts[forced]) { lastLayout = forced; return playlist.layouts[forced]; }
-  const ids = slide.layouts || [];
+  const ids = (slide.layouts || []).filter((id) => layoutAllowedNow(playlist.layouts[id]));
   if (!ids.length) return null;
   const unique = [...new Set(ids)];
   let pool = ids;
@@ -324,7 +332,14 @@ function kenburns(canvas, seconds) {
   requestAnimationFrame(() => (canvas.style.transform = "scale(1.06)"));
 }
 
-async function next() {
+// a slide whose layouts are all limited to "only while open/closed" is skipped at the moment
+function slideAllowed(slide) {
+  if (!slide || slide.kind !== "item") return true;
+  const ids = slide.layouts || [];
+  return !ids.length || ids.some((id) => layoutAllowedNow(playlist.layouts[id]));
+}
+
+async function next(tries = 0) {
   clearTimeout(timer);
   if (needsReload) return start();
   if (!playlist || !playlist.slides.length) {
@@ -339,6 +354,16 @@ async function next() {
     if (pl) { playlist = pl; signature = pl.signature; history = []; }
     i = 0;
     if (!playlist.slides.length) return start();
+  }
+  if (!slideAllowed(playlist.slides[i])) {
+    if (tries > playlist.slides.length) {
+      // nothing fits right now (e.g. only "while open" slides) -> black, check again in a minute
+      index = -1; stopEffects(); back.getContext("2d").clearRect(0, 0, back.width, back.height); transitionTo("fade", 800);
+      timer = setTimeout(() => next(), 60000);
+      return;
+    }
+    index = i;
+    return next(tries + 1);
   }
   return show(i, null, true);
 }

@@ -39,6 +39,60 @@ export async function loadFonts(fonts) {
 
 const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 
+// --- live opening state ({open_status}, {open_next} …) -----------------------
+// The schedule comes from the backend (playlist.opening / status.opening): merged phases with epoch ms.
+let schedule = null;
+let clock = () => Date.now();
+/** Set the opening schedule and optionally the clock (preview at another time). */
+export function setOpening(sched, nowFn) {
+  schedule = sched || null;
+  if (nowFn) clock = nowFn;
+}
+const OPEN_KEYS = ["open_status", "open_next", "open_status_line", "next_open_day", "next_open_time", "close_time"];
+
+function localDate(ms, tz) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+  } catch (e) {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+}
+/** true/false while a schedule is known, null otherwise. */
+export function isOpenNow() {
+  if (!schedule || !schedule.intervals) return null;
+  const now = clock();
+  return schedule.intervals.some((iv) => iv.s <= now && now < iv.e);
+}
+export function openingFields() {
+  const out = Object.fromEntries(OPEN_KEYS.map((k) => [k, ""]));
+  if (!schedule || !schedule.intervals) return out;
+  const now = clock();
+  const cur = schedule.intervals.find((iv) => iv.s <= now && now < iv.e);
+  if (cur) {
+    out.open_status = "Jetzt geöffnet";
+    out.close_time = cur.close;
+    out.open_next = `Geöffnet bis ${cur.close}`;
+    out.open_status_line = `Jetzt geöffnet bis ${cur.close}`;
+    return out;
+  }
+  out.open_status = "Zurzeit geschlossen";
+  const nxt = schedule.intervals.find((iv) => iv.s > now);
+  if (!nxt) { out.open_status_line = out.open_status; return out; }
+  const today = localDate(now, schedule.tz);
+  const days = Math.round((Date.parse(nxt.date) - Date.parse(today)) / 86400000);
+  const wd = WEEKDAYS[new Date(Date.parse(nxt.date)).getUTCDay()];
+  const [, m, d] = nxt.date.split("-");
+  const day = days <= 0 ? "heute" : days === 1 ? "morgen" : days < 7 ? wd : `${d}.${m}.`;
+  const phrase = days <= 0 ? "heute geöffnet ab" : days === 1 ? "morgen geöffnet ab" : days < 7 ? `am ${wd} geöffnet ab` : `am ${d}.${m}. geöffnet ab`;
+  out.next_open_day = day;
+  out.next_open_time = nxt.open;
+  const txt = `${phrase} ${nxt.open}`;
+  out.open_next = txt[0].toUpperCase() + txt.slice(1);
+  out.open_status_line = `Zurzeit geschlossen · ${txt}`;
+  return out;
+}
+
 export function fillTemplate(text, data) {
   if (!text) return "";
   const now = new Date();
@@ -47,6 +101,7 @@ export function fillTemplate(text, data) {
     time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
     date: `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`,
     weekday: WEEKDAYS[now.getDay()],
+    ...(/\{(open_|next_open|close_time)/.test(text) ? openingFields() : {}),
   };
   return String(text).replace(/\{(\w+)\}/g, (_, k) => {
     const v = data && data[k] !== undefined && data[k] !== null ? data[k] : builtin[k];
@@ -299,6 +354,15 @@ export function fitOverlay(ov, W, H) {
  * snowfall) or "none" (no overlays at all, even if a calendar event asks for them).
  * Empty = default: list layouts "static", all others "all".
  */
+/** Layout condition "only while open / closed" (layout.open_state: "" | "open" | "closed"). */
+export function layoutAllowedNow(layout) {
+  const want = layout && layout.open_state;
+  if (!want) return true;
+  const open = isOpenNow();
+  if (open === null) return true;
+  return want === "open" ? open : !open;
+}
+
 export function overlayMode(layout) {
   return (layout && layout.overlays) || (layout && layout.purpose === "list" ? "static" : "all");
 }
@@ -449,6 +513,9 @@ export const FIELDS = [
   ["opening_hours", "Öffnungszeiten"], ["opening_hours_compact", "Öffnungszeiten (kompakt)"],
   ["price_regular", "Normalpreis (bei Aktion)"], ["price2_regular", "Normalpreis 2 (bei Aktion)"],
   ["category_description", "Kategorie-Beschreibung"], ["page", "Seite x / y (Listen)"],
+  ["open_status", "Geöffnet/geschlossen (jetzt)"], ["open_next", "Nächste Öffnung bzw. „Geöffnet bis …“"],
+  ["open_status_line", "Status + nächste Öffnung in einer Zeile"], ["next_open_day", "Nächster Öffnungstag (heute/morgen/…)"],
+  ["next_open_time", "Nächste Öffnung (Uhrzeit)"], ["close_time", "Schließt um (wenn geöffnet)"],
 ];
 
 // --- minimal ZIP writer (store only) for bulk PNG export -------------------

@@ -77,6 +77,12 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
   Sondertage können mehrere Zeiträume haben (z. B. mit Mittagspause).
 * `{opening_hours}` / `{opening_hours_compact}`: reguläre Öffnungszeiten, aufeinanderfolgende gleiche Tage zusammengefasst
   („Mittwoch bis Sonntag: 11:30 bis 14:00 und 17:00 bis 22:00“); optional durch eigenen Text ersetzbar.
+* Live-Status (wird bei jeder Folie neu berechnet, inkl. Sondertage – z. B. für einen Fernseher, der durchgehend läuft):
+  `{open_status}` („Jetzt geöffnet“ / „Zurzeit geschlossen“), `{open_next}` („Geöffnet bis 22:00“, „Heute geöffnet ab 17:00“,
+  „Morgen geöffnet ab 11:30“, „Am Mittwoch geöffnet ab 11:30“), `{open_status_line}` (beides in einer Zeile),
+  einzeln: `{next_open_day}` („heute“, „morgen“, „Mittwoch“), `{next_open_time}`, `{close_time}`.
+* Layout-Einstellung **Anzeigen**: immer, nur während oder nur außerhalb der Öffnungszeiten. Folien, für die gerade kein
+  Layout passt, werden übersprungen.
 
 ### Preise mit Stichtag (Preisverlauf)
 

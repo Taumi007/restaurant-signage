@@ -3,7 +3,7 @@ import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
   contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon, FONT_WEIGHTS, weightLabel,
 } from "./ui.js";
-import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode } from "./render.js";
+import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
 
@@ -198,6 +198,7 @@ class SignagePanel extends HTMLElement {
     try {
       const res = await this.api("POST", "/action", body);
       this.status = res.status;
+      setOpening(res.status && res.status.opening);
       this.render();
       return res;
     } catch (e) { this.toast(e.message, true); }
@@ -234,6 +235,7 @@ class SignagePanel extends HTMLElement {
     this.data = res.data;
     setPalette(this.data.settings.palette);
     this.status = res.status;
+    setOpening(res.status && res.status.opening);
     this.version = res.version;
     this.checkLive(res.live);
     if (rerender && !this.editor) this.render();
@@ -263,6 +265,7 @@ class SignagePanel extends HTMLElement {
       try {
         const st = await this.api("GET", "/status");
         this.checkLive(st.live);
+        setOpening(st.opening);
         if (!busy) { this.status = st; this.render(); }
       } catch (e) { /* ignore */ }
     }, 10000);

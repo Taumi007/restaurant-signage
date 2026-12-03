@@ -395,6 +395,7 @@ class Signage:
         settings = self.data["settings"]
         return {
             "now": now.isoformat(),
+            "opening": engine.opening_schedule(settings, now),
             "open": engine.is_open(settings, now),
             "open_with_runtime": engine.is_open(
                 settings, now, int(settings.get("pre_run_min", 0)), int(settings.get("post_run_min", 0))

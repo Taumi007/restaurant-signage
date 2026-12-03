@@ -126,6 +126,34 @@ def next_opening_change(settings: dict[str, Any], now: datetime, days: int = 14)
     return None
 
 
+def opening_schedule(settings: dict[str, Any], now: datetime, days: int = 14) -> dict[str, Any]:
+    """Merged opening phases of the coming days for the live fields {open_status}, {open_next} … in the player.
+
+    Times as epoch ms plus local date/"HH:MM", so the player can evaluate "now" itself (state changes while a
+    slide is shown) and name the day ("heute", "morgen", "Mittwoch") in HA's time zone.
+    """
+    intervals = []
+    for offset in range(-1, days + 1):
+        day = now.date() + timedelta(days=offset)
+        for start, end in day_intervals(settings, day):
+            intervals.append((_at(day, start, now.tzinfo), _at(day, end, now.tzinfo)))
+    intervals.sort()
+    merged: list[list[datetime]] = []
+    for a, b in intervals:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return {
+        "tz": getattr(now.tzinfo, "key", None),
+        "intervals": [
+            {"s": int(a.timestamp() * 1000), "e": int(b.timestamp() * 1000), "date": a.date().isoformat(),
+             "open": f"{a.hour:02d}:{a.minute:02d}", "close": f"{b.hour:02d}:{b.minute:02d}"}
+            for a, b in merged if b > now
+        ],
+    }
+
+
 SPECIAL_TAG = "sondertage"
 WEEKDAY_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -698,6 +726,7 @@ def build_playlist(
         "layouts": {},
         "blank": False,
         "camera": None,
+        "opening": opening_schedule(settings, now),
     }
 
     if pres_id == BLANK or (power_on is False and settings.get("blank_when_off", True)):
