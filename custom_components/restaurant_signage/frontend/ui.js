@@ -503,6 +503,12 @@ tr.inactive td{opacity:.45}
 .mfolder.over,.mcontent.over{border-color:var(--acc);background:rgba(3,169,244,.10)}
 .mcontent{border:2px dashed transparent}
 .mfolder .ico{width:20px;height:20px;fill:currentColor;flex-shrink:0}
+.lgroup{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:500;margin:18px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.lgroup:first-child{margin-top:0}
+.lgroup-row td{border-bottom:0;padding:0}
+.lgroup-row .lgroup{margin:18px 0 4px}
+.lgroup svg{width:20px;height:20px;fill:var(--acc)}
+.lgroup .cnt{font-size:12px;color:var(--muted);font-weight:400}
 .mfolder .cnt{font-size:12px;color:var(--muted)}
 .mlist .mrow{display:flex;align-items:center;gap:10px;padding:4px 6px;border-bottom:1px solid var(--line)}
 .mlist .mrow:hover{background:rgba(127,127,127,.08)}

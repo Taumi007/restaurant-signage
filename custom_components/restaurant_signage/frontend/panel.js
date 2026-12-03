@@ -1356,6 +1356,14 @@ class SignagePanel extends HTMLElement {
       this.lazyDraw(cv, () => this.thumb(cv, lay, lay.purpose === "list" && listCat() ? this.listFields(listCat(), true) : sample ? this.itemFields(sample, true) : {}, width));
       return cv;
     };
+    const PURPOSES = [
+      ["item", "Produkt-Layouts", "M8.1 13.34l2.83-2.83L3.91 3.5a4 4 0 000 5.66l4.19 4.18m6.78-1.81c1.53.71 3.68.21 5.27-1.38 1.91-1.91 2.28-4.65.81-6.12-1.46-1.46-4.2-1.1-6.12.81-1.59 1.59-2.09 3.74-1.38 5.27L3.7 19.87l1.41 1.41L12 14.41l6.88 6.88 1.41-1.41L13.41 13l1.47-1.47z"],
+      ["highlight", "Aktions-Layouts", I.star],
+      ["list", "Kategorie-Listen", "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"],
+      ["static", "Statisch / Plakat", I.image],
+      ["overlay", "Overlays", "M12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27M12 18.54l-7.38-5.73L3 14.07l9 7 9-7-1.63-1.27L12 18.54z"],
+    ];
+    const ALL_ICON = "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z", TAG_ICON = "M5.5 7A1.5 1.5 0 117 5.5 1.5 1.5 0 015.5 7m15.91 4.58l-9-9A2 2 0 0011 2H4a2 2 0 00-2 2v7a2 2 0 00.59 1.42l9 9A2 2 0 0013 22a2 2 0 001.41-.59l7-7A2 2 0 0022 13a2 2 0 00-.59-1.42z";
     const fill = () => {
       content.innerHTML = "";
       const list = shown = sorted.filter((l) => (!f.format || fmtKey(l) === f.format)
@@ -1363,6 +1371,28 @@ class SignagePanel extends HTMLElement {
         && (!f.active || (f.active === "yes" ? l.enabled !== false : l.enabled === false))
         && (!f.tag || (f.tag === "__none" ? !(l.tags || []).length : this.tagMatch(l, [f.tag]))));
       if (!list.length) { content.appendChild(h("p", { class: "muted" }, "Keine Layouts für diesen Filter.")); return; }
+      // "Alle": grouped by purpose, otherwise one flat list
+      const groups = f.purpose || f.tag ? [[null, list]]
+        : PURPOSES.map(([k, label, ico]) => [[label, ico], list.filter((l) => (l.purpose || "item") === k)]).filter(([, g]) => g.length);
+      const groupHead = (head, n) => h("h3", { class: "lgroup" }, iconSvg(head[1]), head[0], h("span", { class: "cnt" }, n));
+      if (this.layoutView === "list" && groups[0][0]) {
+        // one table (aligned columns) with a heading row per group
+        let table = null;
+        for (const [head, part] of groups) {
+          const t = renderPart(part).querySelector("table");
+          if (!table) { table = t; content.appendChild(table); t.firstChild.after(h("tr", { class: "lgroup-row" }, h("td", { colspan: 9 }, groupHead(head, part.length)))); continue; }
+          table.appendChild(h("tr", { class: "lgroup-row" }, h("td", { colspan: 9 }, groupHead(head, part.length))));
+          table.append(...[...t.children].slice(1));
+        }
+        return;
+      }
+      for (const [head, part] of groups) {
+        if (head) content.appendChild(groupHead(head, part.length));
+        content.appendChild(renderPart(part));
+      }
+    };
+    const renderPart = (list) => {
+      const content = h("div", { class: "lpart" });
       if (this.layoutView === "grid") {
         const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" } });
         for (const lay of list) {
@@ -1393,13 +1423,47 @@ class SignagePanel extends HTMLElement {
             })()),
             h("td", null, actions(lay))), () => layMenu(lay)))));
       }
+      [...content.querySelectorAll(":scope > .grid > .card, :scope > table > tr:not(:first-child)")].forEach((el, i) => {
+        el.draggable = true;
+        el.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-signage-layout", list[i].id); e.dataTransfer.effectAllowed = "move"; });
+      });
+      return content;
     };
     fill();
     const viewBtns = h("span", { class: "seg" }, VIEWS.map(([k, l, path]) =>
       h("button", { class: "vbtn" + (this.layoutView === k ? " on" : ""), title: l, onclick: () => { this.layoutView = k; this.render(); } }, iconSvg(path))));
-    return h("div", { class: "card" },
+    // ---------------------------------------------------------- navigator (like the media folders)
+    const nav = h("div", { class: "card mnav" });
+    const navItem = (on, ico, label, n, onclick, purpose) => {
+      const el = h("div", { class: "mfolder" + (on ? " on" : ""), onclick }, iconSvg(ico), h("span", { class: "grow" }, label), h("span", { class: "cnt" }, n));
+      if (purpose) {
+        el.title = "Layout hierher ziehen = Zweck ändern";
+        el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("over"); });
+        el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("over"); });
+        el.addEventListener("drop", async (e) => {
+          e.preventDefault(); el.classList.remove("over");
+          const lay = this.data.layouts.find((l) => l.id === e.dataTransfer.getData("text/x-signage-layout"));
+          if (lay && (lay.purpose || "item") !== purpose) { await this.save("layouts", { id: lay.id, purpose }); this.toast(`„${lay.name}“ → ${label}`); this.render(); }
+        });
+      }
+      return el;
+    };
+    const pick = (purpose, tag) => { f.purpose = purpose; f.tag = tag; this.render(); };
+    nav.append(h("div", { class: "mnav-h" }, "Zweck"),
+      navItem(!f.purpose && !f.tag, ALL_ICON, "Alle (gruppiert)", this.data.layouts.length, () => pick("", "")),
+      ...PURPOSES.map(([k, label, ico]) => navItem(f.purpose === k, ico, label,
+        this.data.layouts.filter((l) => (l.purpose || "item") === k).length, () => pick(k, ""), k)));
+    const tags = this.allTags().filter((t) => this.data.layouts.some((l) => this.tagMatch(l, [t])));
+    if (tags.length) {
+      nav.append(h("div", { class: "mnav-h", style: { marginTop: "14px" } }, "Tags"),
+        navItem(f.tag === "__none", TAG_ICON, "Ohne Tag", this.data.layouts.filter((l) => !(l.tags || []).length).length, () => pick("", "__none")),
+        ...tags.map((t) => navItem(f.tag === t, TAG_ICON, t, this.data.layouts.filter((l) => this.tagMatch(l, [t])).length, () => pick("", t))));
+    }
+    const title = f.tag ? (f.tag === "__none" ? "Layouts ohne Tag" : `Tag: ${f.tag}`)
+      : f.purpose ? PURPOSES.find(([k]) => k === f.purpose)[1] : "Layouts";
+    return h("div", { class: "mlayout" }, nav, h("div", { class: "card", style: { margin: 0 } },
       h("div", { class: "row", style: { marginBottom: "12px" } },
-        h("h2", { class: "grow", style: { margin: 0 } }, "Layouts"),
+        h("h2", { class: "grow", style: { margin: 0 } }, title),
         this.dotsMenu(() => [
           ["Angezeigte Layouts exportieren …", () => this.exportLayouts(shown)],
           ["Alle Layouts exportieren …", () => this.exportLayouts(sorted)],
@@ -1411,13 +1475,11 @@ class SignagePanel extends HTMLElement {
         btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", enabled: true, tags: [], layers: [] }), "primary")),
       h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
         sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
-        sel(f, "purpose", [["", "Alle Zwecke"], ["item", "Produkt-Layout"], ["highlight", "Aktions-Layout"], ["list", "Kategorie-Liste"], ["static", "Statisch (Plakat / Folie)"], ["overlay", "Overlay (Deko für Tags)"]], { onChange: fill }),
-        sel(f, "tag", [["", "Alle Tags"], ["__none", "Ohne Tag (Standard)"], ...this.allTags().map((t) => [t, "Tag: " + t])], { onChange: fill }),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive (Zufallsauswahl)"], ["no", "Nur inaktive"]], { onChange: fill }),
         h("span", { class: "grow" }),
         h("span", { class: "muted", style: { fontSize: "12px" } }, "Aktive Produkt-Layouts wechseln sich zufällig ab. Rechtsklick = Menü."),
         viewBtns),
-      content);
+      content));
   }
 
   // ------------------------------------------------------------------ layout export / import
