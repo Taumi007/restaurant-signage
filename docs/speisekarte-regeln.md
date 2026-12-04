@@ -15,8 +15,11 @@ nicht zuständig.
 
 ## Preise
 
-- **Geänderte Preise bestehender Produkte nicht übernehmen**, bis sie ausdrücklich freigegeben sind.
-  Auch Preisangaben, die in Beschreibungen stehen, nicht anpassen.
+- Stand Dezember 2026: Alle Preise der Karte (Speisen und Getränke) sind in HA übernommen.
+- **Künftige Preisänderungen** kommen nicht als direkte Änderung, sondern als **geplante Preisänderung
+  mit Gültigkeitsdatum** (Eintrag in `price_history` mit `valid_from` in der Zukunft und Bezeichnung,
+  z. B. „Preisanpassung 2027“). Erst eintragen, wenn die neuen Preise vorliegen und freigegeben sind.
+- Preisangaben in Beschreibungen (z. B. Zweigelt-Flasche) bei Preisänderungen mit anpassen.
 - **Neue Produkte** (nicht in HA vorhanden) mit dem Preis aus der Karte anlegen und **aktiv** setzen.
 - **Kleine Portion** („Kleine Portion minus € 1,00“): `price2` = Preis − 1,00, `price2_label` =
   „kleine Portion“. Gilt für alle Pizzen sowie Spaghetti, Linguini, Penne, Pasta al Forno,
@@ -73,4 +76,4 @@ nicht zuständig.
 
 - Zweigelt Umathum: Flasche 0,75 l steht derzeit in der Beschreibung (nicht entschieden, ob eigenes Produkt).
 - Mengenangabe Longdrinks in der Karte unklar.
-- Preisänderungen der neuen Karte (Getränke) noch nicht freigegeben.
+- „Cola, Fanta, Spezi …“ 0,5 l (Preis 2 € 4,70) steht so nicht in der Karte; dort gibt es „Durstlöscher gespritzt“ 0,3 l € 4,50 / 0,5 l € 5,10.
