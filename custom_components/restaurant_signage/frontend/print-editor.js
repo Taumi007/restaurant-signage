@@ -169,7 +169,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .guide{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #ff4fa3;display:none;z-index:3;pointer-events:none}
 .guide.h{left:0;right:0;top:auto;bottom:auto;height:0;width:auto;border-left:0;border-top:1px dashed #ff4fa3}
 .head{position:relative;flex:none;background:var(--hbg)}
-.desk.dark .head{background:color-mix(in srgb,var(--hbg) 55%,#000)}
+.desk.dark .head.light{background:color-mix(in srgb,var(--hbg) 55%,#000)}
 .el img.l-dark{display:none}.desk.dark .el img.l-dark{display:block}.desk.dark .el img.l-light{display:none}
 
 @media print{
@@ -649,7 +649,7 @@ function startEditor(host, getHass) {
         const main = rest.filter((b) => !b.bottom), foot = rest.filter((b) => b.bottom);
         return `<div class="col" data-k="${pi}-${ci}"><div class="body">${renderBody(main)}</div>${foot.length ? `<div class="foot">${foot.map(blk).join("")}</div>` : ""}</div>`;
       }).join("");
-      const head = pi === 0 && header ? `<div class="head" data-id="${header.id}" style="height:${header.h}mm;--hbg:${header.bg}"><div class="free" style="left:0;right:0" data-id="${header.id}">${freeEls(header)}</div></div>` : "";
+      const head = pi === 0 && header ? `<div class="head${isLight(header.bg) ? " light" : ""}" data-id="${header.id}" style="height:${header.h}mm;--hbg:${header.bg}"><div class="free" style="left:0;right:0" data-id="${header.id}">${freeEls(header)}</div></div>` : "";
       const folds = d.folds ? Array.from({ length: d.cols - 1 }, (_, i) => `<div class="fold" style="left:${(i + 1) * panelW}mm"></div>`).join("") : "";
       return `<div class="pwrap"><div class="pnum">${pi + 1}</div><div class="page" style="${vars}">${head}<div class="cols${d.rules ? " rules" : ""}" style="grid-template-columns:repeat(${d.cols},minmax(0,1fr))">${colHtml}</div>${frees}${folds}</div></div>`;
     }).join("");
@@ -793,15 +793,36 @@ function startEditor(host, getHass) {
     const opts = FONTS.some(([f]) => f === v) ? FONTS : [[v, v.split("|")[0] + " (nicht installiert)"], ...FONTS];
     return `<select data-k="${k}">${opts.map(([f, n]) => `<option value="${esc(f)}"${f === v ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
   };
+  // Farbe exakt eingeben: Hex (#005028) oder RGB (0, 80, 40) – unabhängig vom Farbwähler des Systems
+  function parseColor(str) {
+    const t = String(str || "").trim();
+    let m = t.match(/^#?([0-9a-f]{6})$/i);
+    if (m) return "#" + m[1].toLowerCase();
+    m = t.match(/^#?([0-9a-f]{3})$/i);
+    if (m) return "#" + m[1].toLowerCase().split("").map((c) => c + c).join("");
+    m = t.match(/^(?:rgb\()?\s*(\d{1,3})\s*[,; ]\s*(\d{1,3})\s*[,; ]\s*(\d{1,3})\s*\)?$/i);
+    if (m && m.slice(1).every((x) => +x <= 255)) return "#" + m.slice(1).map((x) => (+x).toString(16).padStart(2, "0")).join("");
+    return null;
+  }
+  // nur helle Hintergründe werden in der dunklen Vorschau abgedunkelt (dunkle Farben bleiben farbecht)
+  const isLight = (hex) => { const c = parseColor(hex); if (!c) return false; const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45; };
+  const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
+  function hexRow(k, hex) {
+    const pal = (DATA.settings.palette || []).filter((p) => parseColor(p.color));
+    return `<div class="colrow" style="margin-top:6px"><input type="text" data-hex="${k}" value="${hex}" placeholder="#005028 oder 0, 80, 40" title="Hex oder RGB (sRGB) eingeben, Enter übernimmt" style="font-variant-numeric:tabular-nums"></div>
+      <div class="hint" style="margin:3px 0 0" data-rgb="${k}">RGB ${rgbOf(hex)}</div>
+      ${pal.length ? `<div class="btns" style="margin:6px 0 0">${pal.map((p) => `<button class="btn sm" data-sw="${k}" data-v="${parseColor(p.color)}" title="${esc(p.name || "")} ${parseColor(p.color)}"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${parseColor(p.color)}"></span>${esc(p.name || p.color)}</button>`).join("")}</div>` : ""}`;
+  }
   function colorPick(k, v) {
-    const custom = !ROLES[v];
+    const custom = !ROLES[v], hex = custom ? v : ROLES[v][1];
     return `<div class="colrow"><select data-k="${k}" data-color>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === v ? " selected" : ""}>${n}</option>`).join("")}<option value="custom"${custom ? " selected" : ""}>Eigene Farbe …</option></select>
-      <input type="color" data-k="${k}" value="${custom ? v : ROLES[v][1]}" title="Eigene Farbe wählen"></div>`;
+      <input type="color" data-k="${k}" value="${hex}" title="Eigene Farbe wählen"></div>${custom ? hexRow(k, hex) : ""}`;
   }
   function inspector() {
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.tab));
     const el = document.getElementById("insp");
-    const sc = el.parentElement.scrollTop;
+    const sc = el.parentElement.scrollTop, openD = el.querySelector("details.sty[open]");
+    if (openD) S.openSty = openD.dataset.sty;
     el.innerHTML = S.tab === "doc" ? docPanel() : S.tab === "sty" ? styPanel() : selPanel();
     bindInputs(el);
     el.parentElement.scrollTop = sc;
@@ -828,7 +849,7 @@ function startEditor(host, getHass) {
     let h = `<h3><svg class="i"><use href="#${ty.i}"/></svg>${esc(ty.n)}</h3>`;
     if (b.t === "free" || b.t === "header") {
       if (b.t === "free") h += `<label class="f"><span>Name</span><input type="text" data-k="b.name" value="${esc(b.name || "")}"></label><p class="hint">Füllt die ganze Spalte bzw. Seite (randlos). Position der Elemente in mm ab der linken oberen Ecke.</p>`;
-      if (b.t === "header") h += `<div class="colrow" style="gap:10px;margin-bottom:10px"><label class="f" style="flex:1;margin:0"><span>Höhe (mm)</span>${num("b.h", b.h, 1)}</label><label class="f" style="margin:0"><span>Hintergrund</span><input type="color" data-k="b.bg" value="${b.bg}"></label></div>`;
+      if (b.t === "header") h += `<div class="colrow" style="gap:10px;margin-bottom:10px"><label class="f" style="flex:1;margin:0"><span>Höhe (mm)</span>${num("b.h", b.h, 1)}</label><label class="f" style="margin:0"><span>Hintergrund</span><input type="color" data-k="b.bg" value="${b.bg}"></label></div>${hexRow("b.bg", b.bg)}<div style="height:10px"></div>`;
       h += `<h4>Elemente</h4>` + b.els.map((e) => `<div class="row sub" data-pick="${e.id}" style="margin-left:0"><svg class="i s"><use href="#${e.k === "img" ? "i-img" : "i-text"}"/></svg><span class="t">${esc(elLabel(e))}</span></div>`).join("");
       h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-act="addText"><svg class="i s"><use href="#i-text"/></svg>Text hinzufügen</button><button class="btn sm" data-act="addImg"><svg class="i s"><use href="#i-img"/></svg>Bild hinzufügen</button></div>`;
       return h + delBtn();
@@ -895,7 +916,7 @@ function startEditor(host, getHass) {
       h += `<label class="f"><span>Text DE</span><textarea rows="3" data-k="e.text.de">${esc(e.text.de || "")}</textarea></label>`;
       h += `<label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="3" data-k="e.text.en">${esc(e.text.en || "")}</textarea></label>`;
       h += `<div class="f2"><label class="f"><span>Größe (pt)</span>${num("e.fs", e.fs, 0.1)}</label><label class="f"><span>Schrift</span>${fontSel("e.font", e.font || R)}</label></div>`;
-      h += `<div class="f2"><label class="f"><span>Farbe</span>${colorPick("e.color", e.color)}</label><label class="f"><span>Laufweite (em)</span>${num("e.ls", e.ls || 0, 0.01)}</label></div>`;
+      h += `<div class="f"><span>Farbe</span>${colorPick("e.color", e.color)}</div><label class="f"><span>Laufweite (em)</span>${num("e.ls", e.ls || 0, 0.01)}</label>`;
       h += `<div class="f"><span>Ausrichtung</span><div class="seg" style="width:max-content">${[["left", "i-al"], ["center", "i-ac"], ["right", "i-ar"]].map(([v, i]) => `<button data-act="align" data-v="${v}" class="${e.align === v ? "on" : ""}"><svg class="i s"><use href="#${i}"/></svg></button>`).join("")}</div></div>`;
       h += `<label class="chk"><input type="checkbox" data-k="e.upper"${e.upper ? " checked" : ""}>Großbuchstaben</label>`;
     }
@@ -928,7 +949,7 @@ function startEditor(host, getHass) {
       const s = d.styles[k];
       return `<details class="sty" data-sty="${k}"${S.openSty === k ? " open" : ""}><summary><span class="sw" style="background:${swatch(s.color)}"></span>${n}<span class="v">${fmtN(s.size)} pt</span></summary><div class="in">
         <div class="f"><span>Größe (pt)</span><div class="sizerow"><input type="range" min="3" max="30" step="0.1" data-k="s.${k}.size" value="${s.size}">${num(`s.${k}.size`, s.size, 0.1, 'min="1" max="200"')}</div></div>
-        <div class="f2"><label class="f"><span>Schrift</span>${fontSel(`s.${k}.font`, s.font)}</label><label class="f"><span>Farbe</span>${colorPick(`s.${k}.color`, s.color)}</label></div>
+        <label class="f"><span>Schrift</span>${fontSel(`s.${k}.font`, s.font)}</label><div class="f"><span>Farbe</span>${colorPick(`s.${k}.color`, s.color)}</div>
         <div class="f2"><label class="f"><span>Abstand vor</span>${num(`s.${k}.before`, s.before, 0.1)}</label><label class="f"><span>Abstand nach</span>${num(`s.${k}.after`, s.after, 0.1)}</label></div>
         <label class="chk"><input type="checkbox" data-k="s.${k}.upper"${s.upper ? " checked" : ""}>Großbuchstaben</label>
         ${k === "name" ? `<p class="hint">Abstand nach = Abstand zwischen den Gerichten.</p>` : k === "item" ? `<p class="hint">Abstand nach = Zeilenabstand in Preislisten.</p>` : ""}
@@ -948,6 +969,7 @@ function startEditor(host, getHass) {
   function bindInputs(root) {
     const d = doc(), b = d.blocks.find((x) => x.id === S.sel), e = b && b.els && b.els.find((x) => x.id === S.el);
     root.querySelectorAll("details.sty").forEach((x) => x.addEventListener("toggle", () => {
+      if (!x.isConnected) return; // verspätetes Ereignis eines bereits ersetzten Abschnitts
       if (x.open) { S.openSty = x.dataset.sty; root.querySelectorAll("details.sty").forEach((o) => o !== x && (o.open = false)); }
     }));
     root.querySelectorAll("[data-ex]").forEach((inp) => inp.addEventListener("change", () => {
@@ -961,7 +983,7 @@ function startEditor(host, getHass) {
       inp.addEventListener(evn, () => {
         const k = inp.dataset.k;
         let v = inp.type === "checkbox" ? inp.checked : inp.value;
-        if (inp.hasAttribute("data-color") && v === "custom") return;
+        if (inp.hasAttribute("data-color") && v === "custom") v = inp.parentElement.querySelector("input[type=color]").value;
         if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? 0 : +v;
         const [scope, ...rest] = k.split("."), path = rest.join(".");
         if (k === "src") { if (v === "ids") { b.ids = blockItems(b).filter((i) => !i.gap).map((i) => i.id); delete b.exclude; delete b.range; } else delete b.ids; }
@@ -989,10 +1011,24 @@ function startEditor(host, getHass) {
           if (inp.type === "color") { const s = inp.parentElement.querySelector("select"); if (s) s.value = "custom"; }
           else { const c = inp.parentElement.querySelector("input[type=color]"); if (c) c.value = swatch(v); }
         }
+        if (inp.type === "color") {
+          const t = root.querySelector(`[data-hex="${k}"]`), r = root.querySelector(`[data-rgb="${k}"]`);
+          if (t && document.activeElement !== t) t.value = v;
+          if (r) r.textContent = "RGB " + rgbOf(v);
+        }
         save(); renderPages(); renderOutline();
-        if (evn === "change" && inp.tagName === "SELECT" && scope !== "s" && scope !== "e") inspector();
+        if (evn === "change" && inp.tagName === "SELECT" && (scope === "b" || scope === "d" || ((scope === "s" || scope === "e") && inp.hasAttribute("data-color")))) inspector();
       });
     });
+    const colorInput = (k) => root.querySelector(`input[type=color][data-k="${k}"]`);
+    const applyColor = (k, hex) => { const c = colorInput(k); if (c) { c.value = hex; c.dispatchEvent(new Event("input")); } };
+    root.querySelectorAll("[data-hex]").forEach((t) => {
+      const go = () => { const hex = parseColor(t.value); t.style.borderColor = hex || !t.value ? "" : "var(--ui-err)"; if (hex) applyColor(t.dataset.hex, hex); };
+      t.addEventListener("change", go);
+      t.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go(); });
+      t.addEventListener("input", () => { if (/^#[0-9a-f]{6}$/i.test(t.value.trim())) go(); });
+    });
+    root.querySelectorAll("[data-sw]").forEach((bt) => { bt.onclick = () => applyColor(bt.dataset.sw, bt.dataset.v); });
     const ps = root.querySelector("[data-act-sel=preset]");
     if (ps) ps.onchange = () => {
       const p = PRESETS[ps.value];
