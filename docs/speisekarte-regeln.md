@@ -1,0 +1,76 @@
+# Regeln: Speisekarte (Word-Datei) → Restaurant Signage
+
+Gilt für das Übernehmen der Speisekarte (`Antonio_Speisekarte_…docx`) in die Produktdaten der
+Signage-Integration auf dem Produktivsystem (Antonio HA). Das Testsystem (Taumihause) ist dafür
+nicht zuständig.
+
+## Ablauf
+
+1. Text aus der .docx auslesen. Achtung: Die Karte ist mehrspaltig, im extrahierten Text stehen
+   Name, Beschreibung und Preis teils getrennt oder in falscher Reihenfolge – immer im Kontext prüfen.
+2. Mit den Daten in HA abgleichen (WebSocket `restaurant_signage/data`, Schreiben mit
+   `restaurant_signage/upsert`, Felder werden zusammengeführt).
+3. **Zuerst nur die Unterschiede zeigen** (neu, entfallen, Preis geändert, Text geändert) –
+   ändern erst nach Freigabe, Abschnitt für Abschnitt.
+
+## Preise
+
+- **Geänderte Preise bestehender Produkte nicht übernehmen**, bis sie ausdrücklich freigegeben sind.
+  Auch Preisangaben, die in Beschreibungen stehen, nicht anpassen.
+- **Neue Produkte** (nicht in HA vorhanden) mit dem Preis aus der Karte anlegen und **aktiv** setzen.
+- **Kleine Portion** („Kleine Portion minus € 1,00“): `price2` = Preis − 1,00, `price2_label` =
+  „kleine Portion“. Gilt für alle Pizzen sowie Spaghetti, Linguini, Penne, Pasta al Forno,
+  Tagliatelle, Tortellini, Gnocchi, Risotto. **Nicht** für die Familienpizzen und Produkte ohne Preis.
+  Bei jeder Preisänderung `price2` mit neu berechnen.
+- „ab“-Preise (z. B. Grappa „ab 4,00“): nicht gesondert abbilden, Preis als normalen Preis,
+  Beschreibung „Verschiedene Sorten (Preis ab)“. (Inhalt der Karte noch ungeklärt.)
+
+## Produkte & Größen
+
+- Zwei Größen eines Produkts → `price`/`price_label` und `price2`/`price2_label`
+  (z. B. Bier 0,3 l / 0,5 l, offene Weine 1/8 l / 1/4 l).
+- Eine eigene Zeile in der Karte mit eigener Größe/Variante → **eigenes Produkt**:
+  - „Bier Pfiff“ (0,2 l) ist ein eigenes Produkt mit nur einer Größe.
+  - „Holundersirup mit Wasser“ und „Holundersirup mit Soda“ sind zwei Produkte.
+  - „Knoblauchbrot (3 Stk)“ ist ein eigenes Produkt; die Empfehlungstexte
+    („Zu den Vorspeisen/Suppen/Salaten empfehlen wir …“) werden nicht übernommen.
+- Schnäpse, Liköre, Whisky, Cognac: `price_label` „2 cl“. Longdrinks ohne Einheit
+  (Mengenangabe der Karte unklar).
+- Familienpizzen bleiben als eigene Produkte erhalten.
+- **Menünummern** der Karte ignorieren (die neue Kassa verwendet sie nicht mehr).
+
+## Texte
+
+- **Beschreibung** (`description`): kurz, für Listen. Gewicht („ca. 300 g“) und Saucenwahl bleiben
+  in der Beschreibung.
+- **Flaschenweine**: Name mit Klassifikation (D.O.C., IGT …).
+  - `origin` (Herkunft / Produzent) = Produzentenzeile der Karte, z. B. „Cantina Zeni, Gardaland, Veneto“
+    (Region mit „–“ abgesetzt, z. B. „Marchesi Antinori, Firenze – Toscana“).
+  - `long_description` (Langtext) = vollständiger Beschreibungstext der Karte, Satzanfang groß,
+    mit Punkt am Ende; offensichtliche Tippfehler korrigieren.
+  - `description` = kurzer Auszug daraus, **ohne** Produzent.
+- Weinart (rot/weiß/rosé) und offen/Flasche bleiben wie bisher (Kategorie bzw. Beschreibung),
+  keine eigenen Tags.
+- Allgemeine Hinweise der Karte (Abholung, Allergen-Hinweis, „Preise inkl. Steuern“, Website)
+  werden nicht übernommen.
+
+## Tags
+
+- Speisen: `vegetarisch`, `vegan`, `scharf`, `Fisch & Meeresfrüchte`, `Rind`, `Geflügel`
+  (mehrere möglich, z. B. Grillteller „Rind, Geflügel“). `scharf` aus der Karte übernehmen.
+- Getränke: `alkoholfrei` für alle alkoholfreien Getränke inkl. Kaffee/Tee, alkoholfreies Bier,
+  Säfte, Sirupe, Softdrinks.
+- vegetarisch/vegan nur setzen, wenn eindeutig; Zweifelsfälle mit der Küche klären
+  (offen: Minestrone, Kartoffelsalat, Tortellini, Bratkartoffeln; vegan: Arrabbiata, Aglio Olio,
+  Linguini Pomodoro, Spaghetti Napoli, Bruschetta, Insalata Verde, Pommes, Gemüse, Reis, Gemüsereis).
+
+## Allergene
+
+- Österreichische Kennzeichnung A–R. „keine“ / „-“ → `allergens_none = true`, `allergens` leer.
+  Nicht angegeben → beides leer.
+
+## Offene Punkte
+
+- Zweigelt Umathum: Flasche 0,75 l steht derzeit in der Beschreibung (nicht entschieden, ob eigenes Produkt).
+- Mengenangabe Longdrinks in der Karte unklar.
+- Preisänderungen der neuen Karte (Getränke) noch nicht freigegeben.

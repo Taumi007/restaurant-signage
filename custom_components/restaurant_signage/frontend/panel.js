@@ -531,9 +531,11 @@ class SignagePanel extends HTMLElement {
     const ci = (a, b) => a.localeCompare(b, "de", { sensitivity: "base" });
 
     // ---------------------------------------------------------------- columns (remembered on this PC)
-    const priceCell = (i, key, labelKey) => this.inline(
-      h("div", { class: key === "price2" && !i.price2 ? "muted" : "" }, i[key] || i[key] === 0 ? [this.formatPrice(i[key]), i[labelKey] ? ` (${i[labelKey]})` : ""] : "–"),
-      { kind: "price", value: i[key], onSave: (v) => this.saveField("items", i.id, { [key]: v }) });
+    const priceCell = (i, key, labelKey) => h("div", null,
+      this.inline(
+        h("div", { class: key === "price2" && !i.price2 ? "muted" : "" }, i[key] || i[key] === 0 ? this.formatPrice(i[key]) : "–"),
+        { kind: "price", value: i[key], onSave: (v) => this.saveField("items", i.id, { [key]: v }) }),
+      i[labelKey] ? h("div", { class: "muted", style: { fontSize: "11px", lineHeight: "1.2" } }, i[labelKey]) : null);
     const COLS = [
       { k: "photo", l: "Foto", sort: (i) => (hasPhoto(i) ? 0 : 1),
         cell: (i) => { const m = this.mediaById(i.image_id); return m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" }); } },
@@ -568,8 +570,13 @@ class SignagePanel extends HTMLElement {
       { k: "active", l: "Aktiv", sort: (i) => (i.active === false ? 1 : 0),
         cell: (i) => h("input", { type: "checkbox", checked: i.active !== false, onchange: (e) => this.save("items", { id: i.id, active: e.target.checked }) }) },
     ];
-    const DEFAULT_COLS = ["photo", "name", "category", "price", "allergens", "tags", "badge", "active"];
+    const DEFAULT_COLS = ["photo", "name", "category", "price", "price2", "allergens", "tags", "badge", "active"];
     let cols = ls("signage_item_cols", DEFAULT_COLS).filter((k) => COLS.some((c) => c.k === k));
+    // 1.27.0b3: "2. Preis" is shown by default – add it once to column sets saved before
+    if (ls("signage_item_cols_v", 0) < 2) {
+      if (!cols.includes("price2")) cols.splice(cols.includes("price") ? cols.indexOf("price") + 1 : cols.length, 0, "price2");
+      try { localStorage.setItem("signage_item_cols", JSON.stringify(cols)); localStorage.setItem("signage_item_cols_v", "2"); } catch (e) { /* ignore */ }
+    }
     if (!cols.includes("name")) cols.unshift("name");
     let sortBy = ls("signage_item_sort", { k: "", dir: 1 });
 
