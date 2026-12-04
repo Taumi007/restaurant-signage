@@ -11,6 +11,7 @@ const SIZE_PRESETS = [
 const SHOW_IF = [
   ["", "Immer"], ["highlighted", "Nur bei Aktion/Hervorhebung"], ["not_highlighted", "Nur ohne Hervorhebung"],
   ["has_image", "Nur wenn Foto vorhanden"], ["no_image", "Nur wenn kein Foto"], ["has_description", "Nur mit Beschreibung"],
+  ["has_origin", "Nur mit Herkunft"], ["has_long_description", "Nur mit Langtext"], ["no_long_description", "Nur ohne Langtext"],
   ["has_price2", "Nur mit 2. Preis"], ["has_badge", "Nur mit Badge"], ["has_allergens", "Nur mit Allergenen"],
   ["on_sale", "Nur bei Aktionspreis"], ["not_on_sale", "Nur ohne Aktionspreis"],
 ];
@@ -891,6 +892,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         ov ? null : field("Overlays (Deko von Kalender-Tags, z. B. Schneefall)", sel(lay, "overlays", [["", lay.purpose === "list" ? "Standard (bei Listen: ohne animierte Effekte)" : "Standard (anzeigen)"], ["all", "Anzeigen – inkl. animierter Effekte"], ["static", "Nur ohne animierte Effekte (kein Schneefall o. Ä.)"], ["none", "Nie anzeigen – auch wenn ein Event eines verlangt"]], { onChange: () => { markDirty(); scheduleRender(); } })),
         ov ? null : field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
         ov ? null : field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
+        ov || lay.purpose === "list" || lay.purpose === "static" ? null : field("Nur für Produkte mit", sel(lay.applies_to, "requires", [["", "– keine Bedingung –"], ["long_description", "Langtext"], ["origin", "Herkunft / Produzent"]], { onChange: () => markDirty() })),
       ].filter(Boolean));
     };
     draw(); shareInfo();

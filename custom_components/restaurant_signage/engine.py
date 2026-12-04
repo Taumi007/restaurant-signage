@@ -522,6 +522,8 @@ def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day:
         "id": item.get("id"),
         "name": item.get("name", ""),
         "description": item.get("description", ""),
+        "origin": item.get("origin", "") or "",
+        "long_description": item.get("long_description", "") or "",
         "type": TYPE_LABELS.get(item.get("type", ""), item.get("type", "")),
         "category": cat.get("name", "") if cat else "",
         "price": format_price(price, settings),
@@ -596,6 +598,11 @@ def layout_candidates(
     if not item.get("image_id"):
         # no photo: only layouts that work without one (otherwise the product is skipped)
         layouts = [lay for lay in layouts if not layout_needs_photo(lay)]
+    # layouts made for products with a certain text (e.g. wine recommendation with long text)
+    layouts = [
+        lay for lay in layouts
+        if not (lay.get("applies_to") or {}).get("requires") or str(item.get((lay.get("applies_to") or {}).get("requires")) or "").strip()
+    ]
     if not layouts:
         return []
     themes = themes or set()

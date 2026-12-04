@@ -167,6 +167,7 @@ class SignagePanel extends HTMLElement {
     return {
       ...this.specialDayPreview(),
       id: item.id, name: item.name || "", description: item.description || "",
+      origin: item.origin || "", long_description: item.long_description || "",
       type: { food: "Speisen", drink: "Getränke" }[item.type] || item.type || "",
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
       price_regular: "", price2_regular: "", on_sale: false,
@@ -543,6 +544,9 @@ class SignagePanel extends HTMLElement {
             ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`)),
           cols.includes("description") ? null : h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))] },
       { k: "description", l: "Beschreibung", sort: (i) => i.description || "", cell: (i) => h("div", { class: "muted", style: { fontSize: "13px", maxWidth: "320px" } }, i.description || "") },
+      { k: "origin", l: "Herkunft", sort: (i) => i.origin || null, cell: (i) => h("div", { class: "muted", style: { fontSize: "13px", maxWidth: "240px" } }, i.origin || "") },
+      { k: "long_description", l: "Langtext", sort: (i) => i.long_description || null,
+        cell: (i) => h("div", { class: "muted", title: i.long_description || "", style: { fontSize: "13px", maxWidth: "320px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, i.long_description || "") },
       { k: "category", l: "Kategorie", sort: (i) => [this.catSort(i.category), i.sort || 0],
         cell: (i) => this.inline(h("div", null, this.catName(i.category) || "–"), { kind: "select", value: i.category || "",
           options: [["", "– ohne –"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])],
@@ -575,7 +579,7 @@ class SignagePanel extends HTMLElement {
       if (f.type && this.itemType(i) !== f.type) return false;
       if (f.category && (f.category === "__none" ? this.data.categories.some((c) => c.id === i.category) : i.category !== f.category)) return false;
       if (f.active && (f.active === "yes" ? i.active === false : i.active !== false)) return false;
-      if (q && !`${i.name} ${i.description} ${i.tags || ""} ${i.badge || ""}`.toLowerCase().includes(q)) return false;
+      if (q && !`${i.name} ${i.description} ${i.origin || ""} ${i.long_description || ""} ${i.tags || ""} ${i.badge || ""}`.toLowerCase().includes(q)) return false;
       if (skip !== "tags" && f.tags.length && !tagsOf(i).some((t) => f.tags.includes(t))) return false;
       if (skip !== "badges" && f.badges.length && !f.badges.includes(badgeOf(i) || "__none")) return false;
       if (skip !== "allergens" && f.allergens.length && !allergenKeys(i).some((a) => f.allergens.includes(a))) return false;
@@ -1100,7 +1104,9 @@ class SignagePanel extends HTMLElement {
     const content = h("div", { class: "grid2" },
       h("div", null,
         field("Name", text(it, "name")),
-        field("Beschreibung", text(it, "description", { multiline: true, rows: 3 })),
+        field("Beschreibung (kurz)", text(it, "description", { multiline: true, rows: 3 })),
+        field("Herkunft / Produzent", text(it, "origin", { placeholder: "z. B. Cantina Zeni, Gardaland, Veneto" })),
+        field("Langtext (Werbetext)", text(it, "long_description", { multiline: true, rows: 4, placeholder: "Ausführliche Beschreibung, z. B. für Weinempfehlungen" })),
         h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
           field("Typ", sel(it, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
           field("Kategorie", sel(it, "category", catOpts)),
@@ -1144,7 +1150,7 @@ class SignagePanel extends HTMLElement {
   }
 
   exportCsv() {
-    const cols = ["id", "name", "description", "type", "category", "price", "price_label", "price2", "price2_label", "allergens", "tags", "badge", "active", "sort"];
+    const cols = ["id", "name", "description", "origin", "long_description", "type", "category", "price", "price_label", "price2", "price2_label", "allergens", "tags", "badge", "active", "sort"];
     const esc = (v) => { const s = v === null || v === undefined ? "" : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = [cols.join(";")];
     for (const i of this.data.items) lines.push(cols.map((c) => esc(c === "category" ? this.catName(i.category) : c === "allergens" && !i.allergens && i.allergens_none ? "-" : i[c])).join(";"));

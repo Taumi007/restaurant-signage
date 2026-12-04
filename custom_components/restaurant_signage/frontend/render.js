@@ -118,6 +118,9 @@ export function layerVisible(layer, data) {
     case "has_image": return !!d.image;
     case "no_image": return !d.image;
     case "has_description": return !!d.description;
+    case "has_origin": return !!d.origin;
+    case "has_long_description": return !!d.long_description;
+    case "no_long_description": return !d.long_description;
     case "has_price2": return !!d.price2;
     case "has_badge": return !!d.badge;
     case "has_allergens": return !!d.allergens;
@@ -505,7 +508,7 @@ export async function renderMedia(ctx, W, H, url, fit = "contain", background = 
 }
 
 export const FIELDS = [
-  ["name", "Name"], ["description", "Beschreibung"], ["price", "Preis"], ["price_label", "Preis-Einheit"],
+  ["name", "Name"], ["description", "Beschreibung"], ["origin", "Herkunft / Produzent"], ["long_description", "Langtext"], ["price", "Preis"], ["price_label", "Preis-Einheit"],
   ["price2", "Preis 2"], ["price2_label", "Preis-2-Einheit"], ["category", "Kategorie"], ["type", "Typ"],
   ["allergens", "Allergene"], ["tags", "Tags"], ["badge", "Badge"], ["highlight_label", "Aktions-Text"],
   ["restaurant", "Restaurantname"], ["time", "Uhrzeit"], ["date", "Datum"], ["weekday", "Wochentag"],
