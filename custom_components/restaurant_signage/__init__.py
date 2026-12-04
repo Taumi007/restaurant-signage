@@ -11,12 +11,12 @@ from homeassistant.components import panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 
 from . import live, websocket
-from .api import async_import_file, register_views
+from .api import async_import_file, export_json, register_views, write_export
 from .const import DOMAIN, PANEL_URL, PRINT_PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC_V
 from .core import Signage
 
@@ -158,6 +158,30 @@ def _register_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(f"Import fehlgeschlagen: {err}") from err
         _LOGGER.info("Signage-Export importiert aus %s", path)
 
+    async def export_backup(call: ServiceCall) -> ServiceResponse:
+        from homeassistant.util import dt as dt_util
+
+        from . import tools
+
+        sig = _sig(hass)
+        target = call.data.get("path") or f"/share/signage-export-{dt_util.now().strftime('%Y%m%d-%H%M')}.zip"
+        if not target.lower().endswith(".zip"):
+            target += ".zip"
+        try:
+            path = await hass.async_add_executor_job(tools.resolve_path, hass.config.config_dir, target)
+            result = await hass.async_add_executor_job(
+                write_export, sig, export_json(sig), path, call.data["media"], call.data["originals"]
+            )
+        except (ValueError, OSError) as err:
+            raise ServiceValidationError(f"Export fehlgeschlagen: {err}") from err
+        _LOGGER.info("Signage-Export geschrieben: %s (%.1f MB, %s Dateien)", path, result["bytes"] / 1e6, result["files"])
+        return result
+
+    hass.services.async_register(DOMAIN, "export_backup", export_backup, vol.Schema({
+        vol.Optional("path"): cv.string,
+        vol.Optional("media", default=True): cv.boolean,
+        vol.Optional("originals", default=True): cv.boolean,
+    }), supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "reload_players", reload_players, vol.Schema({
         vol.Optional("group"): cv.string,
     }))

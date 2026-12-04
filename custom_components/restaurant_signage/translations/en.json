@@ -118,6 +118,24 @@
           "description": "File below /share, /media or www, e.g. /share/signage-export.zip"
         }
       }
+    },
+    "export_backup": {
+      "name": "Full export to file",
+      "description": "Writes the full export (ZIP incl. images and fonts) directly to disk, e.g. to /share (reachable via SMB). No size limit.",
+      "fields": {
+        "path": {
+          "name": "Path",
+          "description": "Target below /share, /media or www. Empty = /share/signage-export-<date>.zip"
+        },
+        "media": {
+          "name": "Images and fonts",
+          "description": "Include media and fonts (off = configuration only)"
+        },
+        "originals": {
+          "name": "Original photos",
+          "description": "Include unedited originals (large; only needed to re-edit crops later)"
+        }
+      }
     }
   }
 }

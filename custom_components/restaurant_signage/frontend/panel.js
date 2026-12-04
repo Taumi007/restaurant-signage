@@ -3140,10 +3140,16 @@ class SignagePanel extends HTMLElement {
 
     // ---------------------------------------------------------- Export / Import
     const importInput = h("input", { type: "file", accept: ".zip,.json" });
+    const exOpts = { originals: false };
     const exim = h("div", null,
       sec("Export"),
       h("div", { class: "row" },
-        btn("Komplett-Export (ZIP inkl. Bilder & Schriften)", () => this.exportFile("/export", "signage-export.zip")),
+        btn("Komplett-Export als Datei nach /share", () => this.exportToShare(exOpts), "primary"),
+        check(exOpts, "originals", "Originalfotos einschließen (groß)")),
+      h("p", { class: "muted" }, "Wird direkt auf dem Home-Assistant-Rechner gespeichert (z. B. per SMB im Ordner „share“ abholen) – ohne Größenlimit. Am anderen System die Datei nach /share legen und den Dienst ",
+        h("span", { class: "pill mono" }, "restaurant_signage.import_backup"), " mit dem Pfad aufrufen."),
+      h("div", { class: "row" },
+        btn("Komplett-Export herunterladen", () => this.exportFile(`/export${exOpts.originals ? "" : "?originals=0"}`, "signage-export.zip")),
         btn("Nur Konfiguration (ZIP)", () => this.exportFile("/export?media=0", "signage-config.zip")),
         btn("JSON", () => this.exportFile("/export?format=json", "signage-config.json"))),
       sec("Import"),
@@ -3183,6 +3189,16 @@ class SignagePanel extends HTMLElement {
     return h("div", { class: "card" },
       h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Einstellungen"), saveBtn),
       tabBar, body);
+  }
+
+  async exportToShare(opts) {
+    this.toast("Export läuft … (bei vielen Fotos bis zu einigen Minuten)");
+    try {
+      const r = await this._hass.callWS({ type: "call_service", domain: "restaurant_signage", service: "export_backup",
+        service_data: { originals: !!opts.originals }, return_response: true });
+      const res = (r && r.response) || {};
+      this.toast(`Export gespeichert: ${res.path || "/share"} (${fmtBytes(res.bytes || 0)}, ${res.files ?? 0} Dateien)`);
+    } catch (e) { this.toast("Export fehlgeschlagen: " + (e.message || e), true); }
   }
 
   async exportFile(path, name) {

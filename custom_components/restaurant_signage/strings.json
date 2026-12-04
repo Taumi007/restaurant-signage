@@ -118,6 +118,24 @@
           "description": "Datei unter /share, /media oder www, z. B. /share/signage-export.zip"
         }
       }
+    },
+    "export_backup": {
+      "name": "Komplett-Export als Datei",
+      "description": "Schreibt den Komplett-Export (ZIP inkl. Bilder und Schriften) direkt auf die Festplatte, z. B. nach /share (per SMB abholbar). Ohne Größenlimit, auch bei vielen Fotos.",
+      "fields": {
+        "path": {
+          "name": "Pfad",
+          "description": "Ziel unter /share, /media oder www. Leer = /share/signage-export-<Datum>.zip"
+        },
+        "media": {
+          "name": "Bilder und Schriften",
+          "description": "Medien und Schriften mitsichern (aus = nur Konfiguration)"
+        },
+        "originals": {
+          "name": "Originalfotos",
+          "description": "Unbearbeitete Originale mitsichern (groß; nur nötig, um Zuschnitte später neu zu bearbeiten)"
+        }
+      }
     }
   }
 }

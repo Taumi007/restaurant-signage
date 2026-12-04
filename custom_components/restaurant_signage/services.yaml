@@ -84,3 +84,17 @@ import_backup:
       example: "/share/signage-export.zip"
       selector:
         text:
+export_backup:
+  fields:
+    path:
+      example: "/share/signage-export.zip"
+      selector:
+        text:
+    media:
+      default: true
+      selector:
+        boolean:
+    originals:
+      default: true
+      selector:
+        boolean:

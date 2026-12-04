@@ -275,20 +275,39 @@ class StatusView(HomeAssistantView):
         return self.json({**_sig(hass).status(), "live": await live.async_info(hass)})
 
 
-def _build_export(sig: Signage, include_media: bool) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        data = dict(sig.data)
-        zf.writestr("data.json", json.dumps(data, ensure_ascii=False, indent=1))
-        if include_media:
-            for sub, directory in (("media", sig.media_dir), ("originals", sig.original_dir), ("fonts", sig.font_dir)):
-                if not os.path.isdir(directory):
-                    continue
-                for name in os.listdir(directory):
-                    path = os.path.join(directory, name)
-                    if os.path.isfile(path):
-                        zf.write(path, f"{sub}/{name}", compress_type=zipfile.ZIP_STORED)
-    return buf.getvalue()
+def write_export(sig: Signage, data_json: str, path: str, include_media: bool = True, include_originals: bool = True) -> dict[str, Any]:
+    """Write the export ZIP straight to disk, file by file (constant memory, also for GB of photos).
+
+    data_json is serialized in the event loop beforehand (sig.data must not be read from a worker thread).
+    """
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".part"
+    files = 0
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+            zf.writestr("data.json", data_json)
+            if include_media:
+                dirs = [("media", sig.media_dir), ("fonts", sig.font_dir)]
+                if include_originals:
+                    dirs.insert(1, ("originals", sig.original_dir))
+                for sub, directory in dirs:
+                    if not os.path.isdir(directory):
+                        continue
+                    for name in sorted(os.listdir(directory)):
+                        src = os.path.join(directory, name)
+                        if os.path.isfile(src) and not name.startswith("."):
+                            zf.write(src, f"{sub}/{name}", compress_type=zipfile.ZIP_STORED)
+                            files += 1
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return {"path": path, "bytes": os.path.getsize(path), "files": files}
+
+
+def export_json(sig: Signage) -> str:
+    """Snapshot of the dataset for an export (call in the event loop)."""
+    return json.dumps(sig.data, ensure_ascii=False, indent=1)
 
 
 class ExportView(HomeAssistantView):
@@ -308,11 +327,16 @@ class ExportView(HomeAssistantView):
                 headers={"Content-Disposition": 'attachment; filename="signage-config.json"'},
             )
         include_media = request.query.get("media", "1") != "0"
-        body = await hass.async_add_executor_job(_build_export, sig, include_media)
-        return web.Response(
-            body=body, content_type="application/zip",
-            headers={"Content-Disposition": 'attachment; filename="signage-export.zip"'},
-        )
+        include_originals = request.query.get("originals", "1") != "0"
+        # written to a temporary file and streamed – never the whole ZIP in memory
+        tmp_dir = os.path.join(hass.config.config_dir, ".storage", f"{DOMAIN}_export")
+        await hass.async_add_executor_job(shutil.rmtree, tmp_dir, True)
+        path = os.path.join(tmp_dir, "signage-export.zip")
+        await hass.async_add_executor_job(write_export, sig, export_json(sig), path, include_media, include_originals)
+        name = "signage-export.zip" if include_media else "signage-config.zip"
+        return web.FileResponse(path, headers={
+            "Content-Disposition": f'attachment; filename="{name}"', "Content-Type": "application/zip",
+        })
 
 
 def _extract_zip(sig: Signage, zf: zipfile.ZipFile) -> dict[str, Any]:

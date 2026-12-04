@@ -210,10 +210,22 @@ Ab Version 1.1 gibt es admin-only WebSocket-Befehle (`restaurant_signage/…`), 
 
 Andere Pfade als `www/`, `media/` und `share/` werden abgelehnt.
 
-### Großer Export (413 „Content too large“)
+### Großer Export / Umzug auf ein anderes System
 
-Der Browser-Upload ist von HA begrenzt. Dann das Export-ZIP per Samba nach `/share/` (oder `/media/`) legen und
-in *Entwicklerwerkzeuge → Aktionen* aufrufen:
+**Exportieren:** *Einstellungen → Komplett-Export als Datei nach /share* (oder Aktion `restaurant_signage.export_backup`)
+schreibt das ZIP direkt auf die Festplatte – ohne Größenlimit, auch bei vielen Fotos. Die Datei
+(`/share/signage-export-<Datum>.zip`) per Samba abholen. Originalfotos sind optional (sehr groß, nur nötig, um
+Zuschnitte später neu zu bearbeiten).
+
+```yaml
+action: restaurant_signage.export_backup
+data:
+  originals: false   # optional, Standard: true
+  path: /share/signage-export.zip   # optional
+```
+
+**Importieren:** Der Browser-Upload ist von HA begrenzt (413 „Content too large“). Das Export-ZIP per Samba nach
+`/share/` (oder `/media/`) legen und in *Entwicklerwerkzeuge → Aktionen* aufrufen:
 
 ```yaml
 action: restaurant_signage.import_backup
