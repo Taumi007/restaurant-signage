@@ -62,6 +62,20 @@ nicht zuständig.
 - Allgemeine Hinweise der Karte (Abholung, Allergen-Hinweis, „Preise inkl. Steuern“, Website)
   werden nicht übernommen.
 
+## Englisch (zweite Sprache)
+
+Quelle: englische Karte (`Antonio_Speisekarte_EN_…`). Felder mit Endung `_en`; leer = deutscher Text.
+
+- **Immer übersetzen:** Name (`name_en`, auch wenn gleich – dann gilt es als geprüft), Beschreibung,
+  Langtext, Kategoriename. Italienische Gerichtsnamen bleiben gleich, deutsche werden übersetzt
+  (z. B. „Marinierte Miesmuscheln“ → „Marinated mussels“, „Marille“ → „Apricot“).
+- **Nur wenn abweichend:** Herkunft (z. B. „Friaul“ → „Friuli“), Einheiten („kleine Portion“ →
+  „small portion“; Liter- und cl-Angaben bleiben), Kategorie-Untertitel („ca. 300 g“ → „approx. 300 g“,
+  „Antipaste“ bleibt).
+- **Nicht übersetzt:** Preise, Allergen-Codes, Tags, Badges.
+- Tippfehler der englischen Karte korrigieren („Potatosalad“, „Mixed Salat“, doppelte Herkunftszeile
+  beim Bardolino).
+
 ## Tags
 
 - Speisen: `vegetarisch`, `vegan`, `scharf`, `Fisch & Meeresfrüchte`, `Rind`, `Geflügel`

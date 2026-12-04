@@ -507,6 +507,18 @@ export async function renderMedia(ctx, W, H, url, fit = "contain", background = 
   drawImageFit(ctx, img, 0, 0, W, H, fit);
 }
 
+// second language (English) with German fallback – same rules as engine.english_item_fields / category_fields
+const en = (o, k) => String((o && (o[k + "_en"] || o[k])) || "");
+export function englishItemFields(item) {
+  const out = {};
+  for (const k of ["name", "description", "origin", "long_description", "price_label", "price2_label"]) out[k + "_en"] = en(item, k);
+  return out;
+}
+export function categoryFields(cat) {
+  return { category_en: en(cat, "name"), category_subtitle: String((cat && cat.subtitle) || ""),
+    category_subtitle_en: en(cat, "subtitle"), category_description_en: en(cat, "description") };
+}
+
 export const FIELDS = [
   ["name", "Name"], ["description", "Beschreibung"], ["origin", "Herkunft / Produzent"], ["long_description", "Langtext"], ["price", "Preis"], ["price_label", "Preis-Einheit"],
   ["price2", "Preis 2"], ["price2_label", "Preis-2-Einheit"], ["category", "Kategorie"], ["type", "Typ"],
@@ -516,6 +528,10 @@ export const FIELDS = [
   ["opening_hours", "Öffnungszeiten"], ["opening_hours_compact", "Öffnungszeiten (kompakt)"],
   ["price_regular", "Normalpreis (bei Aktion)"], ["price2_regular", "Normalpreis 2 (bei Aktion)"],
   ["category_description", "Kategorie-Beschreibung"], ["page", "Seite x / y (Listen)"],
+  ["category_subtitle", "Kategorie-Untertitel"],
+  ["name_en", "Name (EN)"], ["description_en", "Beschreibung (EN)"], ["origin_en", "Herkunft (EN)"], ["long_description_en", "Langtext (EN)"],
+  ["price_label_en", "Preis-Einheit (EN)"], ["price2_label_en", "Preis-2-Einheit (EN)"], ["category_en", "Kategorie (EN)"],
+  ["category_subtitle_en", "Kategorie-Untertitel (EN)"], ["category_description_en", "Kategorie-Beschreibung (EN)"],
   ["open_status", "Geöffnet/geschlossen (jetzt)"], ["open_next", "Nächste Öffnung bzw. „Geöffnet bis …“"],
   ["open_status_line", "Status + nächste Öffnung in einer Zeile"], ["next_open_day", "Nächster Öffnungstag (heute/morgen/…)"],
   ["next_open_time", "Nächste Öffnung (Uhrzeit)"], ["close_time", "Schließt um (wenn geöffnet)"],

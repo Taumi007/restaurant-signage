@@ -253,6 +253,7 @@ export function iconBtn(path, title, onClick, cls = "") {
 }
 
 export const I = {
+  globe: "M12 2a10 10 0 100 20 10 10 0 000-20zm6.93 6h-2.95a15.65 15.65 0 00-1.38-3.56A8.03 8.03 0 0118.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a8.2 8.2 0 010-4h3.38a16.5 16.5 0 000 4H4.26zm.81 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 015.07 16zM8.02 8H5.07a7.99 7.99 0 014.33-3.56A15.65 15.65 0 008.02 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.7 14.7 0 010-4h4.68a14.7 14.7 0 010 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 01-4.33 3.56zM16.36 14a16.5 16.5 0 000-4h3.38a8.2 8.2 0 010 4h-3.38z",
   refresh: "M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z",
   up: "M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z",
   down: "M11 4h2v12l5.5-5.5 1.42 1.42L12 19.84l-7.92-7.92L5.5 10.5 11 16V4z",
@@ -415,6 +416,11 @@ textarea{resize:vertical}
 .itemtab th.sortable:hover,.itemtab th.sortable.on{color:var(--acc)}
 .itemtab .sarr svg{width:14px;height:14px;fill:currentColor;vertical-align:-2px;margin-left:2px}
 .itemtab th.colpick{text-align:right;width:1%}
+.enbox{border:1px solid var(--divider-color,#444);border-radius:8px;padding:6px 10px;margin:8px 0}
+.enbox>summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:500;list-style:none}
+.enbox>summary::-webkit-details-marker{display:none}
+.enbox>summary svg{width:18px;height:18px;opacity:.8}
+.enbox[open]>summary{margin-bottom:6px}
 .colpop{position:absolute;z-index:50;min-width:200px;padding:8px;box-shadow:0 6px 24px rgba(0,0,0,.35);margin:0}
 .allg{cursor:pointer;min-height:1.2em;font-variant-numeric:tabular-nums}
 .allgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;margin-bottom:8px}

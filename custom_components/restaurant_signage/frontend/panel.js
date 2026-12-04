@@ -3,7 +3,7 @@ import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
   contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon, FONT_WEIGHTS, weightLabel,
 } from "./ui.js";
-import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening } from "./render.js";
+import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening, englishItemFields, categoryFields } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
 
@@ -31,7 +31,7 @@ class SignagePanel extends HTMLElement {
     this.status = null;
     this.editor = null;
     this.calMonth = new Date();
-    this.itemFilter = { q: "", type: "", category: "", active: "", tags: [], badges: [], allergens: [], photos: [] };
+    this.itemFilter = { q: "", type: "", category: "", active: "", tags: [], badges: [], allergens: [], photos: [], english: [] };
     this.mediaFilter = "";
     this.presId = null;
   }
@@ -168,6 +168,7 @@ class SignagePanel extends HTMLElement {
       ...this.specialDayPreview(),
       id: item.id, name: item.name || "", description: item.description || "",
       origin: item.origin || "", long_description: item.long_description || "",
+      ...englishItemFields(item), ...categoryFields(this.data.categories.find((c) => c.id === item.category)),
       type: { food: "Speisen", drink: "Getränke" }[item.type] || item.type || "",
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
       price_regular: "", price2_regular: "", on_sale: false,
@@ -517,12 +518,14 @@ class SignagePanel extends HTMLElement {
 
   tab_items() {
     const f = this.itemFilter;
-    for (const k of ["tags", "badges", "allergens", "photos"]) if (!Array.isArray(f[k])) f[k] = [];
+    for (const k of ["tags", "badges", "allergens", "photos", "english"]) if (!Array.isArray(f[k])) f[k] = [];
     const ls = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
     const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
     const hasPhoto = (i) => !!(i.image_id && this.mediaById(i.image_id));
     const tagsOf = (i) => String(i.tags || "").split(/[,;]/).map((t) => t.trim()).filter(Boolean);
     const badgeOf = (i) => String(i.badge || "").trim();
+    // English: complete when name and every filled German text (description, long text) has a translation
+    const enState = (i) => (i.name_en && (!i.description || i.description_en) && (!i.long_description || i.long_description_en) ? "yes" : "no");
     const allergenKeys = (i) => {
       const a = parseAllergens(i.allergens);
       if (a.codes.length || a.extra.length) return [...a.codes, ...a.extra];
@@ -546,6 +549,9 @@ class SignagePanel extends HTMLElement {
             ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`)),
           cols.includes("description") ? null : h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))] },
       { k: "description", l: "Beschreibung", sort: (i) => i.description || "", cell: (i) => h("div", { class: "muted", style: { fontSize: "13px", maxWidth: "320px" } }, i.description || "") },
+      { k: "name_en", l: "Name (EN)", sort: (i) => i.name_en || null,
+        cell: (i) => this.inline(h("div", { class: i.name_en ? "" : "muted" }, i.name_en || "–"), { value: i.name_en || "", onSave: (v) => this.saveField("items", i.id, { name_en: v }) }) },
+      { k: "description_en", l: "Beschreibung (EN)", sort: (i) => i.description_en || null, cell: (i) => h("div", { class: "muted", style: { fontSize: "13px", maxWidth: "320px" } }, i.description_en || "") },
       { k: "origin", l: "Herkunft", sort: (i) => i.origin || null, cell: (i) => h("div", { class: "muted", style: { fontSize: "13px", maxWidth: "240px" } }, i.origin || "") },
       { k: "long_description", l: "Langtext", sort: (i) => i.long_description || null,
         cell: (i) => h("div", { class: "muted", title: i.long_description || "", style: { fontSize: "13px", maxWidth: "320px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, i.long_description || "") },
@@ -586,11 +592,12 @@ class SignagePanel extends HTMLElement {
       if (f.type && this.itemType(i) !== f.type) return false;
       if (f.category && (f.category === "__none" ? this.data.categories.some((c) => c.id === i.category) : i.category !== f.category)) return false;
       if (f.active && (f.active === "yes" ? i.active === false : i.active !== false)) return false;
-      if (q && !`${i.name} ${i.description} ${i.origin || ""} ${i.long_description || ""} ${i.tags || ""} ${i.badge || ""}`.toLowerCase().includes(q)) return false;
+      if (q && !`${i.name} ${i.description} ${i.origin || ""} ${i.long_description || ""} ${i.name_en || ""} ${i.description_en || ""} ${i.tags || ""} ${i.badge || ""}`.toLowerCase().includes(q)) return false;
       if (skip !== "tags" && f.tags.length && !tagsOf(i).some((t) => f.tags.includes(t))) return false;
       if (skip !== "badges" && f.badges.length && !f.badges.includes(badgeOf(i) || "__none")) return false;
       if (skip !== "allergens" && f.allergens.length && !allergenKeys(i).some((a) => f.allergens.includes(a))) return false;
       if (skip !== "photos" && f.photos.length && !f.photos.includes(hasPhoto(i) ? "yes" : "no")) return false;
+      if (skip !== "english" && f.english.length && !f.english.includes(enState(i))) return false;
       return true;
     };
     const defaultOrder = (a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || ci(a.name, b.name);
@@ -688,7 +695,7 @@ class SignagePanel extends HTMLElement {
       const sel = f[key];
       const box = h("div", { class: "fgroup" }, options.map(([v, l, hint]) => {
         const n = this.data.items.filter((i) => matches(i, key) && ({ tags: () => tagsOf(i).includes(v), badges: () => (badgeOf(i) || "__none") === v,
-          allergens: () => allergenKeys(i).includes(v), photos: () => (hasPhoto(i) ? "yes" : "no") === v })[key]()).length;
+          allergens: () => allergenKeys(i).includes(v), photos: () => (hasPhoto(i) ? "yes" : "no") === v, english: () => enState(i) === v })[key]()).length;
         return h("label", { class: "fchk" + (n ? "" : " zero"), title: hint || "" },
           h("input", { type: "checkbox", checked: sel.includes(v), onchange: (e) => {
             f[key] = e.target.checked ? [...sel, v] : sel.filter((x) => x !== v); this.render(); } }),
@@ -700,15 +707,16 @@ class SignagePanel extends HTMLElement {
     const allTags = [...new Set(this.data.items.flatMap(tagsOf))].sort(ci);
     const allBadges = [...new Set(this.data.items.map(badgeOf).filter(Boolean))].sort(ci);
     const extraAllergens = [...new Set(this.data.items.flatMap((i) => parseAllergens(i.allergens).extra))].sort(ci);
-    const anyFilter = ["tags", "badges", "allergens", "photos"].some((k) => f[k].length);
+    const anyFilter = ["tags", "badges", "allergens", "photos", "english"].some((k) => f[k].length);
     nav.append(h("div", { class: "mnav-h fhead", style: { marginTop: "16px" } }, h("span", { class: "grow" }, "Filter"),
-      anyFilter ? h("button", { class: "linkbtn", onclick: () => { for (const k of ["tags", "badges", "allergens", "photos"]) f[k] = []; this.render(); } }, "alle zurücksetzen") : null));
+      anyFilter ? h("button", { class: "linkbtn", onclick: () => { for (const k of ["tags", "badges", "allergens", "photos", "english"]) f[k] = []; this.render(); } }, "alle zurücksetzen") : null));
     nav.append(...[
       group("tags", "Tags", allTags.map((t) => [t, t])),
       group("badges", "Badges", [...allBadges.map((b) => [b, b]), ["__none", "keine"]]),
       group("allergens", "Allergene", [...Object.entries(ALLERGENS).map(([c, n]) => [c, `${c} – ${n}`]), ...extraAllergens.map((x) => [x, x]),
         ["__none", "keine (geprüft)", "Produkt enthält nachweislich keine Allergene"], ["__unset", "nicht gesetzt", "Allergene wurden noch nicht eingetragen"]]),
       group("photos", "Foto", [["yes", "Mit Foto"], ["no", "Ohne Foto"]]),
+      group("english", "Englisch", [["yes", "übersetzt", "Name und alle Texte haben eine englische Fassung"], ["no", "Übersetzung fehlt", "Name, Beschreibung oder Langtext ohne englische Fassung"]]),
     ].flat().filter(Boolean));
 
     // ---------------------------------------------------------------- page
@@ -1025,7 +1033,9 @@ class SignagePanel extends HTMLElement {
     const rows = cats.map((c, idx) => {
       const tr = withMenu(h("tr", { class: "dragrow", draggable: true, ondblclick: () => this.editCategory(clone(c)) },
         h("td", { class: "handle", title: "Ziehen zum Sortieren", style: { width: "1%" } }, iconSvg(I.drag)),
-        h("td", null, this.inline(h("b", null, c.name), { value: c.name, onSave: (v) => this.saveField("categories", c.id, { name: v }) })),
+        h("td", null, this.inline(h("b", null, c.name), { value: c.name, onSave: (v) => this.saveField("categories", c.id, { name: v }) }),
+          c.subtitle ? h("div", { class: "muted", style: { fontSize: "12px" } }, c.subtitle) : null),
+        h("td", null, this.inline(h("span", { class: c.name_en ? "" : "muted" }, c.name_en || "–"), { value: c.name_en || "", onSave: (v) => this.saveField("categories", c.id, { name_en: v }) })),
         h("td", null, this.inline(h("span", null, c.type === "drink" ? "Getränke" : "Speisen"), { kind: "select", value: c.type || "food",
           options: [["food", "Speisen"], ["drink", "Getränke"]], onSave: (v) => this.saveField("categories", c.id, { type: v }) })),
         h("td", null, this.data.items.filter((i) => i.category === c.id).length),
@@ -1070,7 +1080,7 @@ class SignagePanel extends HTMLElement {
         h("span", { class: "muted grow", style: { fontSize: "13px" } }, "Reihenfolge per Ziehen (⠿) oder mit den Pfeilen ändern – sie gilt für Speisekarte, Sortierung nach Kategorie und CSV."),
         btn("+ Kategorie", () => this.editCategory({ type: "food", sort: (cats.length + 1) * 10 }), "primary")),
       h("table", null,
-        h("tr", null, ["", "Name", "Typ", "Produkte", ""].map((t) => h("th", null, t))),
+        h("tr", null, ["", "Name", "Englisch", "Typ", "Produkte", ""].map((t) => h("th", null, t))),
         rows));
   }
 
@@ -1078,10 +1088,23 @@ class SignagePanel extends HTMLElement {
     modal(this.root, c.id ? "Kategorie bearbeiten" : "Neue Kategorie", h("div", { class: "grid2" },
       field("Name", text(c, "name")), field("Typ", sel(c, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
       field("Sortierung", num(c, "sort")),
-      field("Beschreibung / Untertitel (für Listen-Layouts: {category_description})", text(c, "description", { placeholder: "z. B. Aus dem Keller des Hauses" }))), [
+      field("Untertitel ({category_subtitle})", text(c, "subtitle", { placeholder: "z. B. Antipaste, ca. 300 g, 2 cl" })),
+      field("Beschreibung (für Listen-Layouts: {category_description})", text(c, "description", { placeholder: "z. B. Aus dem Keller des Hauses" })),
+      h("div", { style: { gridColumn: "1 / -1" } }, this.englishBox(c, [
+        ["name", "Name (EN)", {}], ["subtitle", "Untertitel (EN) – nur wenn abweichend", {}], ["description", "Beschreibung (EN)", {}]]))), [
       ["Abbrechen", (close) => close()],
       ["Speichern", async (close) => { await this.save("categories", c); close(); this.render(); }, "primary"],
     ]);
+  }
+
+  // collapsible "Englisch" section; the German text is shown as hint/placeholder
+  englishBox(obj, defs) {
+    const filled = defs.filter(([k]) => obj[k + "_en"]).length;
+    const box = h("details", { class: "enbox", open: filled > 0 },
+      h("summary", null, iconSvg(I.globe), h("span", { class: "grow" }, "Englisch"),
+        h("span", { class: "muted", style: { fontSize: "12px" } }, filled ? `${filled} von ${defs.length} Feldern übersetzt` : "noch nicht übersetzt")),
+      ...defs.map(([k, label, opts]) => field(label, text(obj, k + "_en", { ...opts, placeholder: obj[k] ? `DE: ${obj[k]}` : "" }))));
+    return box;
   }
 
   editItem(item) {
@@ -1114,6 +1137,14 @@ class SignagePanel extends HTMLElement {
         field("Beschreibung (kurz)", text(it, "description", { multiline: true, rows: 3 })),
         field("Herkunft / Produzent", text(it, "origin", { placeholder: "z. B. Cantina Zeni, Gardaland, Veneto" })),
         field("Langtext (Werbetext)", text(it, "long_description", { multiline: true, rows: 4, placeholder: "Ausführliche Beschreibung, z. B. für Weinempfehlungen" })),
+        this.englishBox(it, [
+          ["name", "Name (EN)", {}],
+          ["description", "Beschreibung (EN)", { multiline: true, rows: 3 }],
+          ["origin", "Herkunft (EN) – nur wenn abweichend", {}],
+          ["long_description", "Langtext (EN)", { multiline: true, rows: 4 }],
+          ["price_label", "Einheit (EN) – nur wenn abweichend", {}],
+          ["price2_label", "Einheit 2 (EN) – nur wenn abweichend", {}],
+        ]),
         h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
           field("Typ", sel(it, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
           field("Kategorie", sel(it, "category", catOpts)),
@@ -1157,7 +1188,7 @@ class SignagePanel extends HTMLElement {
   }
 
   exportCsv() {
-    const cols = ["id", "name", "description", "origin", "long_description", "type", "category", "price", "price_label", "price2", "price2_label", "allergens", "tags", "badge", "active", "sort"];
+    const cols = ["id", "name", "description", "origin", "long_description", "name_en", "description_en", "origin_en", "long_description_en", "price_label_en", "price2_label_en", "type", "category", "price", "price_label", "price2", "price2_label", "allergens", "tags", "badge", "active", "sort"];
     const esc = (v) => { const s = v === null || v === undefined ? "" : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = [cols.join(";")];
     for (const i of this.data.items) lines.push(cols.map((c) => esc(c === "category" ? this.catName(i.category) : c === "allergens" && !i.allergens && i.allergens_none ? "-" : i[c])).join(";"));
@@ -2105,6 +2136,7 @@ class SignagePanel extends HTMLElement {
     const items = this.data.items.filter((i) => i.category === cat.id && i.active !== false)
       .sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name).localeCompare(String(b.name)));
     return { restaurant: this.data.settings.restaurant_name, name: cat.name, category: cat.name, category_description: cat.description || "",
+      ...categoryFields(cat), name_en: categoryFields(cat).category_en, description_en: categoryFields(cat).category_description_en,
       description: cat.description || "", items: items.map((i) => this.itemFields(i, thumbs)), page: "", page_no: 1, page_count: 1 };
   }
 

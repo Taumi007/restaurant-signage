@@ -1,6 +1,6 @@
 // Layer based layout editor.
 import { FONT_WEIGHTS, h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
-import { renderLayout, renderToCanvas, FIELDS, loadFonts } from "./render.js";
+import { renderLayout, renderToCanvas, FIELDS, loadFonts, categoryFields } from "./render.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
 const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste" };
@@ -193,6 +193,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       const items = app.data.items.filter((i) => i.category === catId && i.active !== false)
         .sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name).localeCompare(String(b.name)));
       Object.assign(d, { name: cat.name || "", category: cat.name || "", category_description: cat.description || "",
+        ...categoryFields(cat), name_en: categoryFields(cat).category_en, description_en: categoryFields(cat).category_description_en,
         description: cat.description || "", items: items.map((i) => app.itemFields(i)), page: "Seite 1 / 2", page_no: 1, page_count: 2 });
     }
     if (sampleHighlight) {

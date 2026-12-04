@@ -509,6 +509,29 @@ def promo_price(ev: dict[str, Any], item_id: str, regular: Any) -> Any:
     return None
 
 
+def _en(obj: dict[str, Any] | None, key: str) -> str:
+    """English text of a field; falls back to the German one when no translation is entered."""
+    if not obj:
+        return ""
+    return str(obj.get(f"{key}_en") or obj.get(key) or "")
+
+
+def english_item_fields(item: dict[str, Any]) -> dict[str, str]:
+    """Second language (English) of a product, each with German fallback."""
+    return {f"{k}_en": _en(item, k) for k in ("name", "description", "origin", "long_description", "price_label", "price2_label")}
+
+
+def category_fields(cat: dict[str, Any] | None) -> dict[str, str]:
+    """Category texts in both languages (subtitle e.g. "Antipaste", "ca. 300 g", "2 cl")."""
+    cat = cat or {}
+    return {
+        "category_en": _en(cat, "name"),
+        "category_subtitle": str(cat.get("subtitle") or ""),
+        "category_subtitle_en": _en(cat, "subtitle"),
+        "category_description_en": _en(cat, "description"),
+    }
+
+
 def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day: date | None = None) -> dict[str, Any]:
     """Data fields of an item as used by layout templates (prices valid on ``day``)."""
     settings = data["settings"]
@@ -524,6 +547,8 @@ def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day:
         "description": item.get("description", ""),
         "origin": item.get("origin", "") or "",
         "long_description": item.get("long_description", "") or "",
+        **english_item_fields(item),
+        **category_fields(cat),
         "type": TYPE_LABELS.get(item.get("type", ""), item.get("type", "")),
         "category": cat.get("name", "") if cat else "",
         "price": format_price(price, settings),
@@ -877,6 +902,7 @@ def build_playlist(
                     "data": {
                         "restaurant": settings.get("restaurant_name", ""), "name": cat.get("name", ""),
                         "category": cat.get("name", ""), "category_description": cat.get("description", ""),
+                        **category_fields(cat), "name_en": _en(cat, "name"), "description_en": _en(cat, "description"),
                         "description": cat.get("description", ""), "price": "", "image": "",
                         "highlighted": any(r.get("highlighted") for r in rows), "highlight_label": "",
                         "items": rows, "page_no": no, "page_count": len(pages),
