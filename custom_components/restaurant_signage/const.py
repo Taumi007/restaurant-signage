@@ -1,7 +1,7 @@
 """Constants for Restaurant Signage."""
 
 DOMAIN = "restaurant_signage"
-VERSION = "1.27.0b4"
+VERSION = "1.28.0b1"
 
 STORAGE_KEY = f"{DOMAIN}.data"
 STORAGE_VERSION = 1
@@ -16,6 +16,7 @@ URL_ORIGINAL = "/restaurant_signage_original"
 URL_API = "/api/restaurant_signage"
 URL_PLAYER = "/signage"
 PANEL_URL = "restaurant-signage"
+PRINT_PANEL_URL = "restaurant-signage-print"
 
 COLLECTIONS = (
     "displays",
@@ -27,7 +28,10 @@ COLLECTIONS = (
     "events",
     "media",
     "fonts",
+    "print_docs",
 )
+# changes to these collections do not bump the data version (players and the print editor ignore them)
+QUIET_COLLECTIONS = ("print_docs",)
 
 AUTO = "auto"
 BLANK = "blank"

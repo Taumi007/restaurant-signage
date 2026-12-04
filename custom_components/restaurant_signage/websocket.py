@@ -15,7 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from . import tools
-from .const import COLLECTIONS, DOMAIN
+from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS
 
 PYPDF_REQUIREMENT = "pypdf==5.4.0"
 
@@ -29,7 +29,7 @@ def async_register(hass: HomeAssistant) -> None:
     """Register all commands (once per HA run)."""
     for handler in (
         ws_help, ws_data, ws_upsert, ws_delete, ws_settings, ws_files, ws_import, ws_assign,
-        ws_preview, ws_pdf, ws_action,
+        ws_preview, ws_pdf, ws_action, ws_subscribe,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -55,10 +55,32 @@ def ws_help(hass, connection, msg) -> None:
             "assign": "{assign: {item_id: media_id}} → Fotos Produkten zuordnen",
             "preview": "{paths?|media_ids?|item_ids?, cols?, tile?} → Kontaktbogen auf camera.restaurant_signage_vorschau",
             "pdf": "{path, pages?: '1-3', images?: bool, min_size?, import_images?: bool, kind?} → Text (+ eingebettete Bilder)",
+            "subscribe": "{} → Ereignis {version} bei jeder Datenänderung (Druck-Editor: Live-Aktualisierung)",
             "action": "{action: reload|apply_schedule|message|group_power|all_power, ...}",
         },
         "collections": list(COLLECTIONS),
     })
+
+
+# ---------------------------------------------------------------------------- subscribe
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
+@websocket_api.require_admin
+@callback
+def ws_subscribe(hass, connection, msg) -> None:
+    """Push {version} whenever the data changes (debounced by the client)."""
+    sig = _sig(hass)
+    last = {"v": sig.data.get("version")}
+
+    @callback
+    def _changed() -> None:
+        ver = sig.data.get("version")
+        if ver == last["v"]:
+            return  # runtime-only saves / print documents: nothing for the client to reload
+        last["v"] = ver
+        connection.send_message(websocket_api.event_message(msg["id"], {"version": ver}))
+
+    connection.subscriptions[msg["id"]] = sig.add_listener(_changed)
+    connection.send_result(msg["id"], {"version": last["v"]})
 
 
 # ---------------------------------------------------------------------------- data
@@ -103,7 +125,7 @@ def ws_upsert(hass, connection, msg) -> None:
     """Create or update objects."""
     sig = _sig(hass)
     result = [sig.store.upsert(msg["collection"], obj, save=False) for obj in msg["items"]]
-    sig.store.save()
+    sig.store.save(bump=msg["collection"] not in QUIET_COLLECTIONS)
     connection.send_result(msg["id"], [{"id": o["id"], "name": o.get("name") or o.get("title")} for o in result])
 
 

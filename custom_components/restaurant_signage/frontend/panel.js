@@ -728,7 +728,10 @@ class SignagePanel extends HTMLElement {
     const tabBar = h("div", { class: "subtabs" },
       [["items", "Speisen & Getränke"], ["cats", "Kategorien"], ["prices", "Preise ändern"]].map(([k, l]) =>
         h("button", { class: tab === k ? "on" : "", onclick: () => { this.itemsTab = k; this.render(); } }, l)));
-    const head = h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Speisekarte"), ioMenu);
+    const head = h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Speisekarte"),
+      icoBtn(I.print, "Druckkarten-Editor", () => window.open("/restaurant-signage-print", "signage-print"), "",
+        "Speisekarten, Flyer und Aushänge zum Drucken gestalten – öffnet in einem eigenen Tab und aktualisiert sich live bei Produktänderungen"),
+      ioMenu);
     if (tab === "cats") return this.categoriesCard(head, tabBar);
     if (tab === "prices") return this.pricesCard(head, tabBar);
     const title = f.category ? (f.category === "__none" ? "Ohne Kategorie" : this.catName(f.category)) : f.type === "drink" ? "Getränke" : f.type === "food" ? "Speisen" : "Alle Produkte";

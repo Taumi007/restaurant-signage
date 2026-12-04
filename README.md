@@ -96,6 +96,23 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * Das Produkt bleibt dasselbe – Präsentationen, Fotos und Events müssen nicht angepasst werden.
 * Direkte Preisänderungen (Produkt-Dialog, Inline-Bearbeitung, CSV, Dienst `set_item`) landen als Eintrag „ab heute“ im Verlauf.
 
+### Druckkarten-Editor (Speisekarte, Flyer, Aushang)
+
+*Speisekarte → „Druckkarten-Editor“* öffnet einen eigenen Browser-Tab – ideal neben der Signage.
+
+* Vorlagen: A4 hoch, A4 quer 2-spaltig, Flyer 3-spaltig (Wickelfalz), Schaukasten 5-spaltig, A3, Tischaufsteller
+  A5/A6, DL oder eigenes Format (Breite, Höhe, Spalten, Ränder frei einstellbar).
+* Blöcke: Gerichte mit Beschreibung, Preislisten (Größen werden automatisch gruppiert), Weine mit Herkunft und
+  Langtext, Empfehlung mit Produktpreis, Hinweise, Zwischenüberschriften, freie Flächen (Logo, Texte) und ein
+  Kopfbereich über alle Spalten. Seiten- und Spaltenumbrüche per Ziehen in der Gliederung.
+* Textstile je Dokument (Größe, Schrift, Farbe, Abstände). Schriften aus *Einstellungen → Schriften*, Bilder aus den Medien.
+* **Live:** Ändert sich ein Produkt, eine Kategorie oder ein Preis, aktualisiert sich der offene Editor sofort.
+  Preise werden zum gewählten Datum berechnet („Preise gültig am“) – so lässt sich die Karte mit den Preisen
+  einer geplanten Preisänderung drucken, bevor sie gilt.
+* Dunkle Vorschau zum Arbeiten; gedruckt wird immer schwarz auf weiß. „Drucken / PDF“ öffnet den Druckdialog
+  (für eine PDF „Als PDF speichern“, Ränder „Keine“).
+* Die Dokumente werden in Home Assistant gespeichert (Sammlung `print_docs`, auch im Export enthalten).
+
 ### Welche Präsentation läuft?
 
 Priorität (höchste zuerst): manuelle Auswahl am Fernseher → manuelle Auswahl an der Gruppe → Kalender-Event

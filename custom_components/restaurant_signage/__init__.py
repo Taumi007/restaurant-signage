@@ -17,7 +17,7 @@ import homeassistant.helpers.config_validation as cv
 
 from . import live, websocket
 from .api import async_import_file, register_views
-from .const import DOMAIN, PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC_V
+from .const import DOMAIN, PANEL_URL, PRINT_PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC_V
 from .core import Signage
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,6 +60,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> b
         require_admin=True,
         config={},
     )
+    # print editor: own page without sidebar entry, opened in a separate browser tab from the panel.
+    # Runs in an iframe -> own document (styles, window.print() only print the menu pages).
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PRINT_PANEL_URL,
+        webcomponent_name="restaurant-signage-print",
+        module_url=f"{live.URL_STATIC_LIVE}/print-editor.js",
+        embed_iframe=True,
+        require_admin=True,
+        config={},
+    )
 
     _register_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -73,6 +84,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> 
         from homeassistant.components import frontend
 
         frontend.async_remove_panel(hass, PANEL_URL)
+        frontend.async_remove_panel(hass, PRINT_PANEL_URL)
         await entry.runtime_data.async_unload()
         for service in hass.services.async_services_for_domain(DOMAIN):
             hass.services.async_remove(DOMAIN, service)

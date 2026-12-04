@@ -13,7 +13,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import prices
-from .const import COLLECTIONS, STORAGE_KEY, STORAGE_VERSION
+from .const import COLLECTIONS, QUIET_COLLECTIONS, STORAGE_KEY, STORAGE_VERSION
 
 
 def new_id() -> str:
@@ -350,7 +350,7 @@ class SignageStore:
                 obj.setdefault("select_override", "auto")
             coll.append(obj)
         if save:
-            self.save()
+            self.save(bump=name not in QUIET_COLLECTIONS)
         return obj
 
     def _upsert_item(self, payload: dict[str, Any], existing: dict[str, Any] | None, save: bool) -> dict[str, Any]:
@@ -392,5 +392,5 @@ class SignageStore:
         self.data[name] = [o for o in coll if o.get("id") != obj_id]
         changed = len(self.data[name]) != before
         if changed:
-            self.save()
+            self.save(bump=name not in QUIET_COLLECTIONS)
         return changed

@@ -20,7 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from . import media as media_util
 from . import live
-from .const import COLLECTIONS, DOMAIN, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, VERSION
+from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, VERSION
 from .core import Signage
 from .storage import new_id
 
@@ -74,7 +74,7 @@ class CollectionView(HomeAssistantView):
         body = await request.json()
         if isinstance(body, list):
             result = [sig.store.upsert(coll, obj, save=False) for obj in body]
-            sig.store.save()
+            sig.store.save(bump=coll not in QUIET_COLLECTIONS)
             return self.json(result)
         return self.json(sig.store.upsert(coll, body))
 
@@ -88,7 +88,7 @@ class CollectionView(HomeAssistantView):
         if not isinstance(body, list):
             return self.json_message("list expected", HTTPStatus.BAD_REQUEST)
         sig.data[coll] = body
-        sig.store.save()
+        sig.store.save(bump=coll not in QUIET_COLLECTIONS)
         return self.json(body)
 
 
