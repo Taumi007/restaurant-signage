@@ -154,6 +154,12 @@ def opening_schedule(settings: dict[str, Any], now: datetime, days: int = 14) ->
     }
 
 
+def _allergens(value: Any) -> str:
+    """Allergen text for layouts; "keine"/"-" counts as empty so conditional layers stay hidden."""
+    txt = str(value or "").strip()
+    return "" if txt.lower() in ("keine", "-", "–") else txt
+
+
 SPECIAL_TAG = "sondertage"
 WEEKDAY_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -523,7 +529,7 @@ def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day:
         "price_label": item.get("price_label", ""),
         "price2": format_price(price2, settings),
         "price2_label": item.get("price2_label", ""),
-        "allergens": item.get("allergens", ""),
+        "allergens": _allergens(item.get("allergens", "")),
         "tags": item.get("tags", ""),
         "badge": item.get("badge", ""),
         "image": image,

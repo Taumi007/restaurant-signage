@@ -31,7 +31,7 @@ class SignagePanel extends HTMLElement {
     this.status = null;
     this.editor = null;
     this.calMonth = new Date();
-    this.itemFilter = { q: "", type: "", category: "", active: "", photo: "" };
+    this.itemFilter = { q: "", type: "", category: "", active: "", tags: [], badges: [], allergens: [], photos: [] };
     this.mediaFilter = "";
     this.presId = null;
   }
@@ -171,7 +171,7 @@ class SignagePanel extends HTMLElement {
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
       price_regular: "", price2_regular: "", on_sale: false,
       price_label: item.price_label || "", price2: this.formatPrice(item.price2), price2_label: item.price2_label || "",
-      allergens: item.allergens || "", tags: item.tags || "", badge: item.badge || "",
+      allergens: parseAllergens(item.allergens).text, tags: item.tags || "", badge: item.badge || "",
       image: img ? (thumbs ? this.thumbUrl(img) : this.mediaUrl(img)) : "", restaurant: this.data.settings.restaurant_name || "",
       highlighted: false, highlight_label: "",
     };
@@ -516,57 +516,191 @@ class SignagePanel extends HTMLElement {
 
   tab_items() {
     const f = this.itemFilter;
-    const listBox = h("div");
+    for (const k of ["tags", "badges", "allergens", "photos"]) if (!Array.isArray(f[k])) f[k] = [];
+    const ls = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+    const hasPhoto = (i) => !!(i.image_id && this.mediaById(i.image_id));
+    const tagsOf = (i) => String(i.tags || "").split(/[,;]/).map((t) => t.trim()).filter(Boolean);
+    const badgeOf = (i) => String(i.badge || "").trim();
+    const allergenKeys = (i) => {
+      const a = parseAllergens(i.allergens);
+      if (a.codes.length || a.extra.length) return [...a.codes, ...a.extra];
+      return [i.allergens_none ? "__none" : "__unset"];
+    };
+    const ci = (a, b) => a.localeCompare(b, "de", { sensitivity: "base" });
+
+    // ---------------------------------------------------------------- columns (remembered on this PC)
+    const priceCell = (i, key, labelKey) => this.inline(
+      h("div", { class: key === "price2" && !i.price2 ? "muted" : "" }, i[key] || i[key] === 0 ? [this.formatPrice(i[key]), i[labelKey] ? ` (${i[labelKey]})` : ""] : "–"),
+      { kind: "price", value: i[key], onSave: (v) => this.saveField("items", i.id, { [key]: v }) });
+    const COLS = [
+      { k: "photo", l: "Foto", sort: (i) => (hasPhoto(i) ? 0 : 1),
+        cell: (i) => { const m = this.mediaById(i.image_id); return m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" }); } },
+      { k: "name", l: "Name", fixed: true, sort: (i) => i.name || "",
+        cell: (i) => [
+          this.inline(h("b", null, i.name), { value: i.name, onSave: (v) => this.saveField("items", i.id, { name: v }) }),
+          plannedPrices(i).map((e) => h("span", { class: "sched", title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
+            ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`)),
+          cols.includes("description") ? null : h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))] },
+      { k: "description", l: "Beschreibung", sort: (i) => i.description || "", cell: (i) => h("div", { class: "muted", style: { fontSize: "13px", maxWidth: "320px" } }, i.description || "") },
+      { k: "category", l: "Kategorie", sort: (i) => [this.catSort(i.category), i.sort || 0],
+        cell: (i) => this.inline(h("div", null, this.catName(i.category) || "–"), { kind: "select", value: i.category || "",
+          options: [["", "– ohne –"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])],
+          onSave: (v) => this.saveField("items", i.id, { category: v }) }) },
+      { k: "type", l: "Typ", sort: (i) => this.itemType(i), cell: (i) => (this.itemType(i) === "drink" ? "Getränk" : "Speise") },
+      { k: "price", l: "Preis", nowrap: true, sort: (i) => num_(i.price), cell: (i) => priceCell(i, "price", "price_label") },
+      { k: "price2", l: "2. Preis", nowrap: true, sort: (i) => num_(i.price2), cell: (i) => priceCell(i, "price2", "price2_label") },
+      { k: "allergens", l: "Allergene", sort: (i) => { const a = parseAllergens(i.allergens); return a.codes.length || a.extra.length ? a.text : i.allergens_none ? "-" : null; },
+        cell: (i) => {
+          const a = parseAllergens(i.allergens);
+          const txt = a.codes.length || a.extra.length ? a.text : i.allergens_none ? "–" : "";
+          const el = h("div", { class: "allg", title: a.codes.map((c) => `${c} – ${ALLERGENS[c]}`).join("\n") || (i.allergens_none ? "Enthält keine Allergene" : "Nicht gesetzt") }, txt);
+          el.addEventListener("dblclick", (e) => { e.stopPropagation(); this.allergenPopover(el, i); });
+          return el;
+        } },
+      { k: "tags", l: "Tags", sort: (i) => tagsOf(i).join(", ") || null, cell: (i) => tagsOf(i).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "4px", fontSize: "11px" } }, t)) },
+      { k: "badge", l: "Badge", sort: (i) => badgeOf(i) || null, cell: (i) => (badgeOf(i) ? h("span", { class: "badge-pill" }, badgeOf(i)) : "") },
+      { k: "sort", l: "Sortierung", sort: (i) => num_(i.sort), cell: (i) => (i.sort ?? "") },
+      { k: "active", l: "Aktiv", sort: (i) => (i.active === false ? 1 : 0),
+        cell: (i) => h("input", { type: "checkbox", checked: i.active !== false, onchange: (e) => this.save("items", { id: i.id, active: e.target.checked }) }) },
+    ];
+    const DEFAULT_COLS = ["photo", "name", "category", "price", "allergens", "tags", "badge", "active"];
+    let cols = ls("signage_item_cols", DEFAULT_COLS).filter((k) => COLS.some((c) => c.k === k));
+    if (!cols.includes("name")) cols.unshift("name");
+    let sortBy = ls("signage_item_sort", { k: "", dir: 1 });
+
+    // ---------------------------------------------------------------- filtering
+    const matches = (i, skip) => {
+      const q = f.q.toLowerCase();
+      if (f.type && this.itemType(i) !== f.type) return false;
+      if (f.category && (f.category === "__none" ? this.data.categories.some((c) => c.id === i.category) : i.category !== f.category)) return false;
+      if (f.active && (f.active === "yes" ? i.active === false : i.active !== false)) return false;
+      if (q && !`${i.name} ${i.description} ${i.tags || ""} ${i.badge || ""}`.toLowerCase().includes(q)) return false;
+      if (skip !== "tags" && f.tags.length && !tagsOf(i).some((t) => f.tags.includes(t))) return false;
+      if (skip !== "badges" && f.badges.length && !f.badges.includes(badgeOf(i) || "__none")) return false;
+      if (skip !== "allergens" && f.allergens.length && !allergenKeys(i).some((a) => f.allergens.includes(a))) return false;
+      if (skip !== "photos" && f.photos.length && !f.photos.includes(hasPhoto(i) ? "yes" : "no")) return false;
+      return true;
+    };
+    const defaultOrder = (a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || ci(a.name, b.name);
+    const cmp = (x, y) => {
+      if (x === null || x === undefined || x === "") return (y === null || y === undefined || y === "") ? 0 : 1; // empty always last
+      if (y === null || y === undefined || y === "") return -1;
+      if (Array.isArray(x)) { for (let n = 0; n < x.length; n++) { const r = cmp(x[n], y[n]); if (r) return r; } return 0; }
+      return typeof x === "number" ? x - y : ci(String(x), String(y));
+    };
+
+    // ---------------------------------------------------------------- table
+    const listBox = h("div", { class: "tblwrap" });
+    const countInfo = h("span", { class: "muted", style: { fontSize: "13px" } });
     const renderList = () => {
       listBox.innerHTML = "";
-      const q = f.q.toLowerCase();
-      const items = this.data.items
-        .filter((i) => (!f.type || this.itemType(i) === f.type) && (!f.category || i.category === f.category))
-        .filter((i) => !f.active || (f.active === "yes" ? i.active !== false : i.active === false))
-        .filter((i) => !f.photo || (f.photo === "yes") === !!(i.image_id && this.mediaById(i.image_id)))
-        .filter((i) => !q || `${i.name} ${i.description}`.toLowerCase().includes(q))
-        .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name));
-      listBox.appendChild(h("table", null,
-        h("tr", null, ["", "Name", "Kategorie", "Preis", "Aktiv", ""].map((t) => h("th", null, t))),
-        items.map((i) => {
+      let items = this.data.items.filter((i) => matches(i)).sort(defaultOrder);
+      const sc = sortBy.k && COLS.find((c) => c.k === sortBy.k);
+      if (sc) items = items.sort((a, b) => { const va = sc.sort(a), vb = sc.sort(b); const empty = (v) => v === null || v === undefined || v === ""; if (empty(va) || empty(vb)) return cmp(va, vb); return cmp(va, vb) * sortBy.dir; });
+      countInfo.textContent = `${items.length} von ${this.data.items.length} Produkten`;
+      const shown = COLS.filter((c) => cols.includes(c.k));
+      const th = (c) => h("th", { class: "sortable" + (sortBy.k === c.k ? " on" : ""), title: "Klicken zum Sortieren",
+        onclick: () => {
+          sortBy = sortBy.k !== c.k ? { k: c.k, dir: 1 } : sortBy.dir === 1 ? { k: c.k, dir: -1 } : { k: "", dir: 1 };
+          lsSet("signage_item_sort", sortBy); renderList();
+        } }, c.l, sortBy.k === c.k ? h("span", { class: "sarr" }, iconSvg(sortBy.dir === 1 ? I.up : I.down)) : null);
+      listBox.appendChild(h("table", { class: "itemtab" },
+        h("tr", null, shown.map(th), h("th", { class: "colpick" }, iconBtn(COLS_ICON, "Spalten ein-/ausblenden", (e) => colPicker(e.currentTarget)))),
+        items.map((i) => withMenu(h("tr", { class: i.active === false ? "inactive" : "", ondblclick: () => this.editItem(i) },
+          shown.map((c) => h("td", { style: c.nowrap ? { whiteSpace: "nowrap" } : null }, c.cell(i))),
+          h("td", { style: { whiteSpace: "nowrap" } },
+            iconBtn(I.edit, "Bearbeiten", () => this.editItem(i)),
+            iconBtn(I.copy, "Duplizieren", () => this.editItem({ ...clone(i), id: undefined, name: i.name + " (Kopie)" })),
+            iconBtn(I.download, "Plakat als PNG", () => this.exportItemPng(i)),
+            iconBtn(I.del, "Löschen", () => this.remove("items", i.id, i.name), "danger"))), () => {
           const m = this.mediaById(i.image_id);
-          return withMenu(h("tr", { class: i.active === false ? "inactive" : "", ondblclick: () => this.editItem(i) },
-            h("td", null, m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" })),
-            h("td", null,
-              this.inline(h("b", null, i.name), { value: i.name, onSave: (v) => this.saveField("items", i.id, { name: v }) }),
-              plannedPrices(i).map((e) => h("span", { class: "sched", title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
-                ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`)),
-              h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))),
-            h("td", null,
-              this.inline(h("div", null, this.catName(i.category) || "–"), { kind: "select", value: i.category || "",
-                options: [["", "– ohne –"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])],
-                onSave: (v) => this.saveField("items", i.id, { category: v }) }),
-              h("div", { class: "muted", style: { fontSize: "12px" } }, i.type === "drink" ? "Getränk" : "Speise")),
-            h("td", { style: { whiteSpace: "nowrap" } },
-              this.inline(h("div", null, this.formatPrice(i.price) || "–", i.price_label ? ` (${i.price_label})` : ""),
-                { kind: "price", value: i.price, onSave: (v) => this.saveField("items", i.id, { price: v }) }),
-              this.inline(h("div", { class: "muted" }, i.price2 ? [this.formatPrice(i.price2), i.price2_label ? ` (${i.price2_label})` : ""] : "+ 2. Preis"),
-                { kind: "price", value: i.price2, title: "Doppelklick: 2. Preis bearbeiten", onSave: (v) => this.saveField("items", i.id, { price2: v }) })),
-            h("td", null, h("input", { type: "checkbox", checked: i.active !== false, onchange: (e) => this.save("items", { id: i.id, active: e.target.checked }) })),
-            h("td", { style: { whiteSpace: "nowrap" } },
-              iconBtn(I.edit, "Bearbeiten", () => this.editItem(i)),
-              iconBtn(I.copy, "Duplizieren", () => this.editItem({ ...clone(i), id: undefined, name: i.name + " (Kopie)" })),
-              iconBtn(I.download, "Plakat als PNG", () => this.exportItemPng(i)),
-              iconBtn(I.del, "Löschen", () => this.remove("items", i.id, i.name), "danger"))), () => [
+          return [
             ["Bearbeiten", () => this.editItem(i)],
             ["Duplizieren", () => this.editItem({ ...clone(i), id: undefined, name: i.name + " (Kopie)" })],
             [i.active === false ? "Aktivieren" : "Deaktivieren (ausverkauft)", async () => { await this.save("items", { id: i.id, active: i.active === false }); this.render(); }],
+            ["Allergene setzen …", (e) => this.allergenPopover(null, i)],
             "-",
             ["Plakat als PNG", () => this.exportItemPng(i)],
             m ? ["Foto bearbeiten / zuschneiden", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }] : null,
-            ["Kategorie filtern: " + (this.catName(i.category) || "–"), () => { f.category = i.category || ""; this.render(); }],
             "-",
             ["Löschen", () => this.remove("items", i.id, i.name), "danger"],
-          ]);
-        })));
-      if (!items.length) listBox.appendChild(h("p", { class: "muted" }, "Keine Einträge."));
+          ];
+        }))));
+      if (!items.length) listBox.appendChild(h("p", { class: "muted" }, "Keine Produkte für diese Auswahl."));
     };
-    const cats = [["", "Alle Kategorien"], ...this.data.categories.map((c) => [c.id, c.name])];
+    const COLS_ICON = "M3 5v14h18V5H3m2 2h4v10H5V7m6 0h2v10h-2V7m4 0h4v10h-4V7z";
+    const colPicker = (anchor) => {
+      const old = this.root.querySelector(".colpop"); if (old) { old.remove(); return; }
+      const pop = h("div", { class: "colpop card" }, h("div", { class: "mnav-h" }, "Spalten"),
+        COLS.filter((c) => !c.fixed).map((c) => h("label", { class: "fchk" },
+          h("input", { type: "checkbox", checked: cols.includes(c.k), onchange: (e) => {
+            cols = e.target.checked ? COLS.map((x) => x.k).filter((k) => k === c.k || cols.includes(k)) : cols.filter((k) => k !== c.k);
+            lsSet("signage_item_cols", cols); renderList();
+          } }), h("span", { class: "grow" }, c.l))),
+        h("button", { class: "linkbtn", onclick: () => { cols = [...DEFAULT_COLS]; lsSet("signage_item_cols", cols); pop.remove(); renderList(); } }, "Standard wiederherstellen"));
+      const r = anchor.getBoundingClientRect(), hr = this.root.host.getBoundingClientRect();
+      pop.style.top = `${r.bottom - hr.top + 4}px`; pop.style.right = `${hr.right - r.right}px`;
+      this.root.appendChild(pop);
+      const close = (e) => { if (!e.composedPath().includes(pop) && !e.composedPath().includes(anchor)) { pop.remove(); window.removeEventListener("pointerdown", close, true); } };
+      setTimeout(() => window.addEventListener("pointerdown", close, true));
+    };
+
+    // ---------------------------------------------------------------- navigator
+    const nav = h("div", { class: "card mnav" });
+    const open = this.itemNavOpen = this.itemNavOpen || ls("signage_item_nav_open", {});
+    const count = (pred) => this.data.items.filter(pred).length;
+    const pick = (type, category) => { f.type = type; f.category = category; this.render(); };
+    const TYPE_ICON = { food: "M8.1 13.34l2.83-2.83L3.91 3.5a4 4 0 000 5.66l4.19 4.18m6.78-1.81c1.53.71 3.68.21 5.27-1.38 1.91-1.91 2.28-4.65.81-6.12-1.46-1.46-4.2-1.1-6.12.81-1.59 1.59-2.09 3.74-1.38 5.27L3.7 19.87l1.41 1.41L12 14.41l6.88 6.88 1.41-1.41L13.41 13l1.47-1.47z",
+      drink: "M7.5 7l-2-2h13l-2 2M11 13v6H6v2h12v-2h-5v-6l8-8V3H3v2l8 8z" };
+    nav.append(h("div", { class: "mnav-h" }, "Typ"),
+      h("div", { class: "mfolder" + (!f.type && !f.category ? " on" : ""), onclick: () => pick("", "") },
+        iconSvg("M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"), h("span", { class: "grow" }, "Alle Produkte"), h("span", { class: "cnt" }, this.data.items.length)));
+    const sortedCats = [...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+    for (const [type, label] of [["food", "Speisen"], ["drink", "Getränke"]]) {
+      const cats = sortedCats.filter((c) => (c.type || "food") === type);
+      const isOpen = !!open[type];
+      const chev = h("span", { class: "chev" + (isOpen ? " open" : ""), title: isOpen ? "Einklappen" : "Ausklappen",
+        onclick: (e) => { e.stopPropagation(); open[type] = !isOpen; lsSet("signage_item_nav_open", open); this.render(); } }, iconSvg(I.chev));
+      nav.append(h("div", { class: "mfolder" + (f.type === type && !f.category ? " on" : ""), onclick: () => pick(type, "") },
+        chev, iconSvg(TYPE_ICON[type]), h("span", { class: "grow" }, label), h("span", { class: "cnt" }, count((i) => this.itemType(i) === type))));
+      if (isOpen) for (const c of cats) nav.append(h("div", { class: "mfolder sub" + (f.category === c.id ? " on" : ""), onclick: () => pick("", c.id) },
+        h("span", { class: "grow" }, c.name), h("span", { class: "cnt" }, count((i) => i.category === c.id))));
+    }
+    const noCat = count((i) => !this.data.categories.some((c) => c.id === i.category));
+    if (noCat) nav.append(h("div", { class: "mfolder" + (f.category === "__none" ? " on" : ""), onclick: () => pick("", "__none") },
+      iconSvg(I.warn), h("span", { class: "grow" }, "Ohne Kategorie"), h("span", { class: "cnt" }, noCat)));
+
+    // combinable filters: OR within a group, AND between groups (counts respect the other groups)
+    const group = (key, title, options) => {
+      if (!options.length) return null;
+      const sel = f[key];
+      const box = h("div", { class: "fgroup" }, options.map(([v, l, hint]) => {
+        const n = this.data.items.filter((i) => matches(i, key) && ({ tags: () => tagsOf(i).includes(v), badges: () => (badgeOf(i) || "__none") === v,
+          allergens: () => allergenKeys(i).includes(v), photos: () => (hasPhoto(i) ? "yes" : "no") === v })[key]()).length;
+        return h("label", { class: "fchk" + (n ? "" : " zero"), title: hint || "" },
+          h("input", { type: "checkbox", checked: sel.includes(v), onchange: (e) => {
+            f[key] = e.target.checked ? [...sel, v] : sel.filter((x) => x !== v); this.render(); } }),
+          h("span", { class: "grow" }, l), h("span", { class: "cnt" }, n));
+      }));
+      return [h("div", { class: "mnav-h fhead" }, h("span", { class: "grow" }, title),
+        sel.length ? h("button", { class: "linkbtn", onclick: () => { f[key] = []; this.render(); } }, "zurücksetzen") : null), box];
+    };
+    const allTags = [...new Set(this.data.items.flatMap(tagsOf))].sort(ci);
+    const allBadges = [...new Set(this.data.items.map(badgeOf).filter(Boolean))].sort(ci);
+    const extraAllergens = [...new Set(this.data.items.flatMap((i) => parseAllergens(i.allergens).extra))].sort(ci);
+    const anyFilter = ["tags", "badges", "allergens", "photos"].some((k) => f[k].length);
+    nav.append(h("div", { class: "mnav-h fhead", style: { marginTop: "16px" } }, h("span", { class: "grow" }, "Filter"),
+      anyFilter ? h("button", { class: "linkbtn", onclick: () => { for (const k of ["tags", "badges", "allergens", "photos"]) f[k] = []; this.render(); } }, "alle zurücksetzen") : null));
+    nav.append(...[
+      group("tags", "Tags", allTags.map((t) => [t, t])),
+      group("badges", "Badges", [...allBadges.map((b) => [b, b]), ["__none", "keine"]]),
+      group("allergens", "Allergene", [...Object.entries(ALLERGENS).map(([c, n]) => [c, `${c} – ${n}`]), ...extraAllergens.map((x) => [x, x]),
+        ["__none", "keine (geprüft)", "Produkt enthält nachweislich keine Allergene"], ["__unset", "nicht gesetzt", "Allergene wurden noch nicht eingetragen"]]),
+      group("photos", "Foto", [["yes", "Mit Foto"], ["no", "Ohne Foto"]]),
+    ].flat().filter(Boolean));
+
+    // ---------------------------------------------------------------- page
     const ioMenu = this.dotsMenu(() => [
       ["Exportieren als CSV (Excel, Trennzeichen ;)", () => this.exportCsv()],
       ["Importieren aus CSV …", () => this.importCsv()],
@@ -578,19 +712,67 @@ class SignagePanel extends HTMLElement {
     const head = h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Speisekarte"), ioMenu);
     if (tab === "cats") return this.categoriesCard(head, tabBar);
     if (tab === "prices") return this.pricesCard(head, tabBar);
-    const wrap = h("div", { class: "card" },
+    const title = f.category ? (f.category === "__none" ? "Ohne Kategorie" : this.catName(f.category)) : f.type === "drink" ? "Getränke" : f.type === "food" ? "Speisen" : "Alle Produkte";
+    const wrap = h("div", { class: "card", style: { margin: 0 } },
       head,
       tabBar,
       h("div", { class: "row", style: { margin: "0 0 12px" } },
-        h("span", { class: "grow" }, text(f, "q", { placeholder: "Suchen…", onChange: renderList })),
-        sel(f, "type", [["", "Speisen und Getränke"], ["food", "Nur Speisen"], ["drink", "Nur Getränke"]], { onChange: renderList }),
-        sel(f, "category", cats, { onChange: renderList }),
+        h("h3", { style: { margin: 0 } }, title), countInfo,
+        h("span", { class: "grow" }),
+        h("span", { style: { minWidth: "220px" } }, text(f, "q", { placeholder: "Suchen…", onChange: renderList })),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive"], ["no", "Nur inaktive (ausverkauft)"]], { onChange: renderList }),
-        sel(f, "photo", [["", "Mit und ohne Foto"], ["yes", "Nur mit Foto"], ["no", "Nur ohne Foto"]], { onChange: renderList }),
-        btn("+ Produkt", () => this.editItem({ type: "food", active: true, category: f.category || "" }), "primary")),
+        btn("+ Produkt", () => this.editItem({ type: f.type || (f.category && (this.data.categories.find((c) => c.id === f.category) || {}).type) || "food", active: true, category: f.category === "__none" ? "" : f.category || "" }), "primary")),
       listBox);
     renderList();
-    return wrap;
+    return h("div", { class: "mlayout" }, nav, wrap);
+  }
+
+  // allergens in the product dialog: summary line, expands to the check list
+  allergenField(it) {
+    const a = parseAllergens(it.allergens);
+    const st = { codes: new Set(a.codes), extra: a.extra.join(", ") };
+    const sync = () => { it.allergens = formatAllergens([...st.codes], st.extra); if (it.allergens) it.allergens_none = false; summary.textContent = summaryText(); };
+    const summaryText = () => (it.allergens ? it.allergens : it.allergens_none ? "Enthält keine Allergene" : "Nicht gesetzt");
+    const summary = h("span", { class: "muted" }, "");
+    const boxes = Object.entries(ALLERGENS).map(([c, n]) => {
+      const cb = h("input", { type: "checkbox", checked: st.codes.has(c), onchange: (e) => { e.target.checked ? st.codes.add(c) : st.codes.delete(c); if (e.target.checked) noneBox.checked = false; sync(); } });
+      return h("label", { class: "fchk" }, cb, h("span", null, `${c} – ${n}`));
+    });
+    const noneBox = h("input", { type: "checkbox", checked: !!it.allergens_none && !it.allergens, onchange: (e) => {
+      it.allergens_none = e.target.checked;
+      if (e.target.checked) { st.codes.clear(); st.extra = ""; extraInput.value = ""; boxes.forEach((b) => (b.querySelector("input").checked = false)); }
+      sync();
+    } });
+    const extraInput = text(st, "extra", { placeholder: "Weitere Angaben, z. B. Spuren von Nüssen", onChange: sync });
+    const body = h("div", { style: { display: "none", marginTop: "6px" } },
+      h("label", { class: "fchk", style: { fontWeight: 500 } }, noneBox, h("span", null, "Enthält keine Allergene")),
+      h("div", { class: "allgrid" }, boxes), extraInput);
+    const toggle = h("button", { class: "linkbtn", type: "button", onclick: () => { const o = body.style.display === "none"; body.style.display = o ? "" : "none"; toggle.textContent = o ? "zuklappen" : "bearbeiten"; } }, "bearbeiten");
+    summary.textContent = summaryText();
+    return h("div", { class: "field" }, h("span", { class: "lbl" }, "Allergene"), h("div", { class: "row", style: { gap: "10px" } }, summary, toggle), body);
+  }
+
+  // allergen check list (table double click / context menu): codes + "enthält keine"
+  allergenPopover(anchor, item) {
+    const a = parseAllergens(item.allergens);
+    const st = { codes: new Set(a.codes), none: !!item.allergens_none && !a.codes.length && !a.extra.length };
+    const boxes = Object.entries(ALLERGENS).map(([c, n]) => h("label", { class: "fchk" },
+      h("input", { type: "checkbox", checked: st.codes.has(c), onchange: (e) => { e.target.checked ? st.codes.add(c) : st.codes.delete(c); if (e.target.checked) { st.none = false; noneBox.checked = false; } } }),
+      h("span", null, `${c} – ${n}`)));
+    const noneBox = h("input", { type: "checkbox", checked: st.none, onchange: (e) => { st.none = e.target.checked; if (st.none) { st.codes.clear(); boxes.forEach((b) => (b.querySelector("input").checked = false)); } } });
+    const extra = { v: a.extra.join(", ") };
+    const content = h("div", null,
+      h("label", { class: "fchk", style: { fontWeight: 500, marginBottom: "8px" } }, noneBox, h("span", null, "Enthält keine Allergene")),
+      h("div", { class: "allgrid" }, boxes),
+      field("Weitere Angaben (optional)", text(extra, "v", { placeholder: "z. B. Spuren von Nüssen" })));
+    modal(this.root, `Allergene: ${item.name}`, content, [
+      ["Abbrechen", (close) => close()],
+      ["Speichern", async (close) => {
+        const txt = formatAllergens([...st.codes], extra.v);
+        await this.save("items", { id: item.id, allergens: txt, allergens_none: !txt && st.none });
+        close(); this.render();
+      }, "primary"],
+    ]);
   }
 
   /**
@@ -924,8 +1106,9 @@ class SignagePanel extends HTMLElement {
           field("Kategorie", sel(it, "category", catOpts)),
           field("Preis (aktuell)", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })),
           field("Preis 2 (aktuell)", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })),
-          field("Allergene", text(it, "allergens", { placeholder: "A, C, G" })), field("Tags", text(it, "tags", { placeholder: "vegan, scharf" })),
+          field("Tags", text(it, "tags", { placeholder: "vegan, scharf" })),
           field("Badge", text(it, "badge", { placeholder: "NEU" })), field("Sortierung", num(it, "sort"))),
+        this.allergenField(it),
         check(it, "active", "Aktiv (wird angezeigt)", { invert: false })),
       h("div", null, h("div", { class: "field" }, h("span", { class: "lbl" }, "Foto")), imgBox),
       h("div", { style: { gridColumn: "1 / -1" } }, h("h3", { class: "sec" }, "Preisverlauf"), this.priceHistoryBox(it)));
@@ -964,7 +1147,7 @@ class SignagePanel extends HTMLElement {
     const cols = ["id", "name", "description", "type", "category", "price", "price_label", "price2", "price2_label", "allergens", "tags", "badge", "active", "sort"];
     const esc = (v) => { const s = v === null || v === undefined ? "" : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = [cols.join(";")];
-    for (const i of this.data.items) lines.push(cols.map((c) => esc(c === "category" ? this.catName(i.category) : i[c])).join(";"));
+    for (const i of this.data.items) lines.push(cols.map((c) => esc(c === "category" ? this.catName(i.category) : c === "allergens" && !i.allergens && i.allergens_none ? "-" : i[c])).join(";"));
     this.download(new Blob(["﻿" + lines.join("\n")], { type: "text/csv" }), "speisekarte.csv");
   }
 
@@ -986,6 +1169,11 @@ class SignagePanel extends HTMLElement {
         if (!it.id) delete it.id;
         for (const k of ["price", "price2", "sort"]) it[k] = o[k] === "" || o[k] === undefined ? null : Number(String(o[k]).replace(",", "."));
         it.active = !["0", "false", "nein", "no"].includes(String(o.active || "").toLowerCase());
+        if (o.allergens !== undefined) {
+          const none = /^(-|–|keine)$/i.test(String(o.allergens).trim());
+          it.allergens = none ? "" : parseAllergens(o.allergens).text;
+          it.allergens_none = none;
+        }
         it.type = ["drink", "getränk", "getränke"].includes(String(o.type || "").toLowerCase()) ? "drink" : "food";
         const cn = String(o.category || "").trim();
         if (cn) {
@@ -2955,6 +3143,27 @@ class SignagePanel extends HTMLElement {
 }
 
 // ------------------------------------------------------------------ helpers
+// Austrian allergen codes (LMIV)
+const ALLERGENS = { A: "Glutenhaltiges Getreide", B: "Krebstiere", C: "Eier", D: "Fisch", E: "Erdnüsse", F: "Soja", G: "Milch / Laktose",
+  H: "Schalenfrüchte", L: "Sellerie", M: "Senf", N: "Sesam", O: "Sulfite", P: "Lupinen", R: "Weichtiere" };
+/** "A, C, g" / "A,C" / "ACG" -> {codes:["A","C","G"], extra:[...free text], text:"A, C, G"} */
+function parseAllergens(s) {
+  const codes = new Set(), extra = [];
+  for (const tok of String(s || "").split(/[,;/]+/).map((t) => t.trim()).filter(Boolean)) {
+    if (/^[A-Za-z]$/.test(tok) && ALLERGENS[tok.toUpperCase()]) codes.add(tok.toUpperCase());
+    else if (/^[A-Za-z](\s+[A-Za-z])+$/.test(tok) && tok.split(/\s+/).every((c) => ALLERGENS[c.toUpperCase()])) tok.split(/\s+/).forEach((c) => codes.add(c.toUpperCase()));
+    else if (/^[A-Za-z]{2,}$/.test(tok) && tok === tok.toUpperCase() && [...tok].every((c) => ALLERGENS[c])) [...tok].forEach((c) => codes.add(c));
+    else if (/^(keine|-|–)$/i.test(tok)) continue;
+    else extra.push(tok);
+  }
+  const ordered = Object.keys(ALLERGENS).filter((c) => codes.has(c));
+  return { codes: ordered, extra, text: formatAllergens(ordered, extra.join(", ")) };
+}
+function formatAllergens(codes, extra) {
+  const order = Object.keys(ALLERGENS);
+  return [...[...codes].sort((a, b) => order.indexOf(a) - order.indexOf(b)), ...String(extra || "").split(",").map((t) => t.trim()).filter(Boolean)].join(", ");
+}
+
 function iconSvg(path) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "ico");
