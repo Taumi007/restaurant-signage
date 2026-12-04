@@ -35,8 +35,11 @@ nicht zuständig.
 - Eine eigene Zeile in der Karte mit eigener Größe/Variante → **eigenes Produkt**:
   - „Bier Pfiff“ (0,2 l) ist ein eigenes Produkt mit nur einer Größe.
   - „Holundersirup mit Wasser“ und „Holundersirup mit Soda“ sind zwei Produkte.
-  - „Cola, Fanta, Spezi …“ und „Durstlöscher gespritzt“ sind dasselbe → ein Produkt „Durstlöscher“,
-    Sorten (inkl. Cola Zero und Cola light) in der Beschreibung, 0,3 l / 0,5 l als Preis 1 / 2.
+  - Alkoholfrei: oben in der Karte stehen Flaschen und Dosen (Cola Zero und Cola light gibt es nur
+    als Glasflasche). „Durstlöscher gespritzt“ sind offene Getränke von der Schankanlage (Apfel-,
+    Orangen-, Mango-, Johannisbeersaft, Cola, Spezi, Sprite), gespritzt mit Mineral- oder Leitungswasser.
+    Eistee wird nicht gespritzt. Diese Produkte pflegt der Betreiber selbst – nur kontrollieren.
+- Größe „0,3 l“ in der Karte ist bei Getränken als **„0,33 l“** einzutragen.
   - „Knoblauchbrot (3 Stk)“ ist ein eigenes Produkt; die Empfehlungstexte
     („Zu den Vorspeisen/Suppen/Salaten empfehlen wir …“) werden nicht übernommen.
 - Schnäpse, Liköre, Whisky, Cognac: `price_label` „2 cl“. Longdrinks ohne Einheit
