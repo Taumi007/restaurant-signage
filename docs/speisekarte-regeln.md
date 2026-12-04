@@ -35,6 +35,8 @@ nicht zuständig.
 - Eine eigene Zeile in der Karte mit eigener Größe/Variante → **eigenes Produkt**:
   - „Bier Pfiff“ (0,2 l) ist ein eigenes Produkt mit nur einer Größe.
   - „Holundersirup mit Wasser“ und „Holundersirup mit Soda“ sind zwei Produkte.
+  - „Cola, Fanta, Spezi …“ und „Durstlöscher gespritzt“ sind dasselbe → ein Produkt „Durstlöscher“,
+    Sorten (inkl. Cola Zero und Cola light) in der Beschreibung, 0,3 l / 0,5 l als Preis 1 / 2.
   - „Knoblauchbrot (3 Stk)“ ist ein eigenes Produkt; die Empfehlungstexte
     („Zu den Vorspeisen/Suppen/Salaten empfehlen wir …“) werden nicht übernommen.
 - Schnäpse, Liköre, Whisky, Cognac: `price_label` „2 cl“. Longdrinks ohne Einheit
@@ -76,4 +78,3 @@ nicht zuständig.
 
 - Zweigelt Umathum: Flasche 0,75 l steht derzeit in der Beschreibung (nicht entschieden, ob eigenes Produkt).
 - Mengenangabe Longdrinks in der Karte unklar.
-- „Cola, Fanta, Spezi …“ 0,5 l (Preis 2 € 4,70) steht so nicht in der Karte; dort gibt es „Durstlöscher gespritzt“ 0,3 l € 4,50 / 0,5 l € 5,10.
