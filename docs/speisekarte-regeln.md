@@ -15,7 +15,12 @@ nicht zuständig.
 
 ## Preise
 
-- Stand Dezember 2026: Alle Preise der Karte (Speisen und Getränke) sind in HA übernommen.
+- **Welche Quelle gilt wann:** Die Word-Datei (`.docx`) enthält die **aktuell gültigen** Preise.
+  Die PDF-Karten (Druckvorlage „Speisekarte Dez 2026“) enthalten bereits die **neuen Preise ab
+  01.01.2027** – diese nie als aktuelle Preise übernehmen. Im Zweifel beim Betreiber nachfragen,
+  welcher Stand gemeint ist.
+- Stand 04.12.2026: Aktuelle Preise = Word-Datei. Die PDF-Preise sind für 123 Produkte als geplante
+  Preisänderung „Preisanpassung 2027“ ab 01.01.2027 eingetragen (offen: Aperol/Hugo, siehe unten).
 - **Künftige Preisänderungen** kommen nicht als direkte Änderung, sondern als **geplante Preisänderung
   mit Gültigkeitsdatum** (Eintrag in `price_history` mit `valid_from` in der Zukunft und Bezeichnung,
   z. B. „Preisanpassung 2027“). Erst eintragen, wenn die neuen Preise vorliegen und freigegeben sind.
@@ -95,3 +100,6 @@ Quelle: englische Karte (`Antonio_Speisekarte_EN_…`). Felder mit Endung `_en`;
 
 - Zweigelt Umathum: Flasche 0,75 l steht derzeit in der Beschreibung (nicht entschieden, ob eigenes Produkt).
 - Mengenangabe Longdrinks in der Karte unklar.
+- Aperol Spritz / Hugo 2027: PDF nennt unter „Aperitifs“ 6,90/7,90, unter „Spritzer“ 7,10/8,10 –
+  noch keine geplante Preisänderung eingetragen.
+- Die englische PDF-Karte hat bei den Getränken noch die alten Preise (Speisen sind neu).
