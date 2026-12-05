@@ -661,7 +661,7 @@ function startEditor(host, getHass) {
 .page .body > .blk:first-child .h2,.page .body > .halves > div > .blk:first-child .h2{margin-top:0}
 .page .dish,.page .wine{margin:${s.name.before}mm 0 ${s.name.after}mm}
 .page .dish .d{margin:${s.desc.before}mm 0 ${s.desc.after}mm}
-.page .pt{row-gap:${s.item.after}mm}
+.page .pt{row-gap:${Math.round((+s.item.before + +s.item.after) * 100) / 100}mm;padding-top:${+s.item.before || 0}mm;margin-bottom:${Math.round((+s.item.after + 1) * 100) / 100}mm}
 .page .wine .o{margin:${s.origin.before}mm 0 ${s.origin.after}mm}
 .page .wine .l{margin:${s.long.before}mm 0 ${s.long.after}mm}
 .page .note,.page .rec{margin:${s.note.before}mm 0 ${s.note.after}mm}
