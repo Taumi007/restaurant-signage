@@ -289,6 +289,9 @@ class Signage:
         """Switch a single TV via the configured entities/scripts."""
         variables = {"display": display.get("name"), "url": self.display_url(display), "power": on}
         entity = display.get("power_entity")
+        if entity and self.hass.states.get(entity) is None:  # entity missing here (e.g. test system)
+            _LOGGER.debug("Power entity %s for %s not found – skipped", entity, display.get("name"))
+            entity = ""
         try:
             if entity:
                 domain = entity.split(".")[0]
@@ -300,6 +303,8 @@ class Signage:
                         "homeassistant", "turn_on" if on else "turn_off", {"entity_id": entity}
                     )
             script = display.get("on_script" if on else "off_script")
+            if script and self.hass.states.get(script) is None:
+                script = ""
             if script:
                 await self.hass.services.async_call(
                     "script", "turn_on", {"entity_id": script, "variables": variables}
@@ -314,10 +319,16 @@ class Signage:
         script = display.get("url_script")
         if not script:
             return
-        await self.hass.services.async_call(
-            "script", "turn_on",
-            {"entity_id": script, "variables": {"url": self.display_url(display), "display": display.get("name")}},
-        )
+        if self.hass.states.get(script) is None:  # e.g. test system without the real TVs
+            _LOGGER.warning("URL script %s for %s not found – skipped", script, display.get("name"))
+            return
+        try:
+            await self.hass.services.async_call(
+                "script", "turn_on",
+                {"entity_id": script, "variables": {"url": self.display_url(display), "display": display.get("name")}},
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Could not send URL to %s: %s", display.get("name"), err)
 
     async def async_apply_schedule(self, group_id: str | None = None) -> None:
         """Force the scheduled power state for all groups (or one) now."""

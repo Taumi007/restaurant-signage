@@ -11,8 +11,13 @@ const CSS = `
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 :root{
-  --ui-bg:#121614; --ui-panel:#1a1f1d; --ui-panel2:#222826; --ui-line:#2f3734; --ui-ink:#e6e3dc; --ui-muted:#9aa39e;
-  --ui-accent:#8fd1a8; --ui-accent-ink:#0f1a14; --ui-warn:#f0b86e; --ui-err:#f08c7e; --ui-sel:#24372d; --desk:#0c0f0e;
+  --ui-bg:#111111; --ui-panel:#1c1c1c; --ui-panel2:#262626; --ui-line:#383838; --ui-ink:#e1e1e1; --ui-muted:#9e9e9e;
+  --ui-accent:#03a9f4; --ui-accent-ink:#fff; --ui-warn:#ffa726; --ui-err:#ef5350; --ui-sel:color-mix(in srgb,var(--ui-accent) 22%,var(--ui-panel)); --desk:#0b0b0b;
+  --ui-selb:color-mix(in srgb,var(--ui-accent) 55%,var(--ui-panel)); --ui-faint:#6b6b6b; --ui-chk1:#2c2c2c; --ui-chk2:#242424;
+}
+:root[data-theme="light"]{
+  --ui-bg:#f5f5f5; --ui-panel:#ffffff; --ui-panel2:#f0f0f0; --ui-line:#dcdcdc; --ui-ink:#212121; --ui-muted:#6f6f6f;
+  --ui-faint:#a5a5a5; --desk:#d9d9d9; --ui-chk1:#e6e6e6; --ui-chk2:#f4f4f4;
 }
 body{background:var(--ui-bg);color:var(--ui-ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 restaurant-signage-print{display:block;height:100vh}
@@ -53,8 +58,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .outline{padding:6px 6px 24px}
 .row{display:flex;align-items:center;gap:7px;padding:5px 8px;border-radius:8px;cursor:pointer;border:1px solid transparent;user-select:none}
 .row:hover{background:var(--ui-panel2)}
-.row.sel{background:var(--ui-sel);border-color:#3c5a49}
-.row .grip{color:#56605b;cursor:grab}
+.row.sel{background:var(--ui-sel);border-color:var(--ui-selb)}
+.row .grip{color:var(--ui-faint);cursor:grab}
 .row .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .m{color:var(--ui-muted);font-size:12px;white-space:nowrap}
 .row.half{margin-left:16px}
@@ -62,9 +67,12 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .row.sub.sel{color:var(--ui-ink)}
 .row.pb{margin-top:9px;padding:3px 8px;color:var(--ui-muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
 .row.pb.pg{color:var(--ui-ink);font-weight:700}
-.row.pb .line{flex:1;border-top:1px dashed #3d4743}
+.row.pb .line{flex:1;border-top:1px dashed var(--ui-line)}
 .row.pb.err{color:var(--ui-err)}
 .row.drop-before{box-shadow:0 -2px 0 var(--ui-accent)}
+.cnt{font-size:11px;border-radius:6px;padding:0 5px;white-space:nowrap;color:var(--ui-muted);font-variant-numeric:tabular-nums;border:1px solid transparent}
+.cnt.warn{background:var(--ui-warn);color:#1b1b1b;font-weight:700}
+.cnt.err{background:var(--ui-err);color:#fff;font-weight:700}
 .badge{font-size:11px;border-radius:6px;padding:0 6px;border:1px solid currentColor;white-space:nowrap;font-weight:400;text-transform:none;letter-spacing:0}
 .badge.warn{color:var(--ui-warn)} .badge.err{color:var(--ui-err)} .badge.info{color:var(--ui-accent)}
 .tabs{display:flex;gap:4px;padding:8px 10px 0;border-bottom:1px solid var(--ui-line)}
@@ -89,7 +97,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .plist .x:hover{color:var(--ui-err)}
 .hint{font-size:12.5px;color:var(--ui-muted);line-height:1.45;margin:6px 0 10px}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
-.imgprev{background:repeating-conic-gradient(#2a302d 0 25%,#222826 0 50%) 0 0/14px 14px;border:1px solid var(--ui-line);border-radius:8px;padding:8px;display:flex;justify-content:center;margin-bottom:8px;min-height:40px}
+.imgprev{background:repeating-conic-gradient(var(--ui-chk1) 0 25%,var(--ui-chk2) 0 50%) 0 0/14px 14px;border:1px solid var(--ui-line);border-radius:8px;padding:8px;display:flex;justify-content:center;margin-bottom:8px;min-height:40px}
 .imgprev img{max-width:100%;max-height:70px}
 .sty{border:1px solid var(--ui-line);border-radius:9px;margin-bottom:6px;background:var(--ui-panel2)}
 .sty summary{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;list-style:none}
@@ -108,8 +116,18 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .modal .mh{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--ui-line)}
 .modal .mh b{flex:1}
 .modal .mb{overflow:auto;padding:12px 14px}
+.tpl{display:grid;grid-template-columns:200px 300px minmax(0,1fr);gap:16px;min-height:420px}
+.tpl-l{display:flex;flex-direction:column;gap:2px}
+.tpl-l .row{border:0;background:none;color:var(--ui-ink);text-align:left;width:100%;font:inherit}
+.tpl-l .row.on{background:var(--ui-sel)}
+.tpl-m{border-left:1px solid var(--ui-line);border-right:1px solid var(--ui-line);padding:0 14px;overflow:auto;max-height:70vh}
+.tpl-m h3{font-size:14px}
+.tpl-r{overflow:auto;max-height:70vh;background:var(--desk);border-radius:8px;padding:14px}
+.tpl-pv{width:max-content;margin:0 auto}
+.tpl-pv .page{box-shadow:0 4px 18px rgba(0,0,0,.4)}
+.modal .mf{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--ui-line)}
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
-.mgrid button{border:1px solid var(--ui-line);background:repeating-conic-gradient(#2a302d 0 25%,#222826 0 50%) 0 0/14px 14px;border-radius:9px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:5px;align-items:center}
+.mgrid button{border:1px solid var(--ui-line);background:repeating-conic-gradient(var(--ui-chk1) 0 25%,var(--ui-chk2) 0 50%) 0 0/14px 14px;border-radius:9px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:5px;align-items:center}
 .mgrid button:hover{border-color:var(--ui-accent)}
 .mgrid img{width:100%;height:80px;object-fit:contain}
 .mgrid span{font-size:12px;color:var(--ui-ink);background:var(--ui-panel);border-radius:5px;padding:0 5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -119,7 +137,10 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .ptools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}
 .ptools .tg{display:flex;align-items:center;gap:2px}
 .ptools .tg + .tg{padding-left:10px;border-left:1px solid var(--ui-line)}
-.ptools .spacer + .tg{border-left:0;padding-left:0}
+.ptools .spacer + .tg,.ptools .overwarn + .tg{border-left:0;padding-left:0}
+.tb[hidden]{display:none!important}
+.tb.overwarn{color:#1b1b1b;background:var(--ui-warn);font-weight:700}
+.tb.overwarn:hover:not(:disabled){background:var(--ui-warn);filter:brightness(1.1)}
 .tb{display:inline-flex;align-items:center;gap:6px;height:30px;min-width:30px;justify-content:center;border:1px solid transparent;background:none;border-radius:7px;cursor:pointer;color:var(--ui-ink);padding:0 6px}
 .tb.txt{padding:0 9px}
 .tb:hover:not(:disabled){background:var(--ui-panel2);border-color:var(--ui-line)}
@@ -138,7 +159,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .gl .c{outline:1px dashed rgba(74,168,255,.75);outline-offset:-.5px}
 .gl .c.blkc{outline:1px solid rgba(74,168,255,.9)}
 .gl .c.hov{outline:2px solid #ff4fa3;outline-offset:-1px}
-.ginfo{position:fixed;z-index:50;display:none;pointer-events:none;background:rgba(20,24,22,.96);border:1px solid var(--ui-line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.45;color:var(--ui-ink);max-width:340px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.ginfo{position:fixed;z-index:80;display:none;pointer-events:none;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.45;color:var(--ui-ink);max-width:340px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
 .ginfo b{color:var(--ui-accent)}
 .ginfo .k{color:var(--ui-muted)}
 .desk{flex:1;overflow:auto;background:var(--desk);position:relative;overscroll-behavior:contain}
@@ -147,7 +168,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .desk-note span.flash{color:var(--ui-accent);border-color:var(--ui-accent)}
 .pages{display:flex;flex-direction:column;align-items:center;gap:22px;zoom:var(--z,0.75);width:max-content;min-width:100%;padding:60px 60px 80px 70px}
 .pwrap{position:relative}
-.pnum{position:absolute;left:-40px;top:0;color:#5e6763;font-size:13px;width:30px;text-align:right}
+.pnum{position:absolute;left:-40px;top:0;color:var(--ui-faint);font-size:13px;width:30px;text-align:right}
 
 .page{
   --pbg:#fff; --ink:#231f20; --green:#005028; --muted:#5a5657; --rule:#cfcfcf; --gold:#f4b223;
@@ -172,6 +193,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .dish{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
 .dish .p,.pt .p,.wine .p,.rec .p{text-align:right;font-variant-numeric:tabular-nums;min-width:var(--pw)}
 .dish .d{grid-column:1}
+.dish.flow .d{grid-column:1 / -1}
 .pt{display:grid;column-gap:4mm;align-items:baseline;margin-bottom:2mm}
 .pt:last-child{margin-bottom:0}
 .pt .hd{text-align:right;min-width:var(--pw)}
@@ -256,6 +278,9 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-tpl" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
 </svg>`;
 
@@ -288,7 +313,9 @@ const MARKUP = `<div class="app">
         <div class="tg"><button class="tb txt" id="tbAdd" title="Block nach der Auswahl einfügen"><svg class="i s"><use href="#i-plus"/></svg>Block</button><button class="tb" id="tbBreak" title="Seitenumbruch einfügen"><svg class="i s"><use href="#i-break"/></svg></button><button class="tb" id="tbCol" title="Spaltenumbruch einfügen"><svg class="i s"><use href="#i-colbreak"/></svg></button></div>
         <div class="tg"><button class="tb" id="tbUp" title="Block nach oben"><svg class="i s"><use href="#i-up"/></svg></button><button class="tb" id="tbDown" title="Block nach unten"><svg class="i s"><use href="#i-down"/></svg></button><button class="tb" id="tbDup" title="Duplizieren"><svg class="i s"><use href="#i-copy"/></svg></button><button class="tb" id="tbDel" title="Entfernen (Entf)"><svg class="i s"><use href="#i-trash"/></svg></button></div>
         <div class="tg"><button class="tb txt" id="tbGuides" title="Abstände anzeigen: Außenabstand, Innenabstand und Zeilenabstand jedes Elements einfärben (wird nicht gedruckt) – Element mit der Maus zeigen für Details"><svg class="i s"><use href="#i-guides"/></svg>Abstände</button></div>
+        <div class="tg"><button class="tb txt" id="tbTpl" title="Vorlagen bearbeiten: so sehen neu eingefügte Blöcke aus"><svg class="i s"><use href="#i-tpl"/></svg>Vorlagen</button></div>
         <div class="spacer"></div>
+        <button class="tb txt overwarn" id="overWarn" hidden><svg class="i s"><use href="#i-warn"/></svg><span></span></button>
         <div class="tg" title="Zoom: auch Strg/Cmd + Mausrad"><button class="tb" id="zoomOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><input type="range" id="zoom" min="0.2" max="3" step="0.05"><button class="tb" id="zoomIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button><span class="zoomval" id="zoomVal"></span><button class="tb" id="fit" title="Breite einpassen"><svg class="i s"><use href="#i-fit"/></svg></button></div>
       </div>
       <section class="desk" id="desk">
@@ -310,6 +337,13 @@ const MARKUP = `<div class="app">
 class PrintEditor extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
+    try {
+      const dark = hass.themes ? hass.themes.darkMode !== false : true;
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      const st = getComputedStyle(document.querySelector("home-assistant") || (window.parent !== window && window.parent.document.querySelector("home-assistant")) || document.documentElement);
+      const acc = st.getPropertyValue("--primary-color").trim();
+      if (acc) document.documentElement.style.setProperty("--ui-accent", acc);
+    } catch (e) { /* Theme nicht lesbar – Standardfarben */ }
     if (!this._started) {
       this._started = true;
       startEditor(this, () => this._hass);
@@ -464,6 +498,19 @@ function startEditor(host, getHass) {
     return d;
   }
   const doc = () => DOCS[S.doc];
+  // Standardeinstellungen des Editors (Vorlagen für neue Blöcke) – als eigener Eintrag in print_docs gespeichert
+  const SID = "pd__settings";
+  let SET = { id: SID, kind: "settings", templates: {} };
+  const TPL_TYPES = ["dishes", "list", "wine", "rec", "note", "head"];
+  const TPL_KEYS = ["box", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half"];
+  const tplOf = (t) => (SET.templates || {})[t] || {};
+  // Vorlage auf einen (neuen) Block anwenden; Inhalt (Kategorie, Produkte, Text) bleibt
+  function applyTpl(b, resetFirst) {
+    const tp = tplOf(b.t);
+    if (resetFirst) for (const k of TPL_KEYS) delete b[k];
+    for (const k of TPL_KEYS) if (tp[k] !== undefined && tp[k] !== "" && !(k === "box" && !Object.keys(tp.box || {}).length)) b[k] = clone(tp[k]);
+    return b;
+  }
 
   // ----- Speichern: Bedienzustand lokal, Dokumente in Home Assistant (verzögert)
   const saveUi = () => { try {
@@ -471,6 +518,7 @@ function startEditor(host, getHass) {
   } catch (e) { /* ignore */ } };
   const pending = new Set();
   let saveTimer = null, saveState = "ok";
+  function saveSettings() { pending.add(SID); setStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); }
   function save() {
     saveUi();
     if (!S.doc) return;
@@ -482,12 +530,12 @@ function startEditor(host, getHass) {
   }
   async function flush() {
     clearTimeout(saveTimer);
-    const ids = [...pending].filter((id) => DOCS[id]);
+    const ids = [...pending].filter((id) => DOCS[id] || id === SID);
     pending.clear();
     if (!ids.length) { setStatus("ok"); return; }
     setStatus("saving");
     try {
-      await ws({ type: "restaurant_signage/upsert", collection: "print_docs", items: ids.map((id) => DOCS[id]) });
+      await ws({ type: "restaurant_signage/upsert", collection: "print_docs", items: ids.map((id) => (id === SID ? SET : DOCS[id])) });
       setStatus(pending.size ? "dirty" : "ok");
     } catch (e) {
       ids.forEach((id) => pending.add(id));
@@ -553,6 +601,36 @@ function startEditor(host, getHass) {
     let list = b.ids ? b.ids.map((id) => id === "|" ? { gap: true } : byId[id]).filter((i) => i && (i.gap || active(i))) : itemsOf(b.cat);
     if (b.range) list = list.slice(b.range[0] || 0, b.range[1] ?? 9999);
     return list.filter((i) => i.gap || !(b.exclude || []).includes(i.id));
+  }
+  // Zustand eines Blocks: gezeigt/möglich, abgewählt (orange), gelöscht/fehlend (rot)
+  function blockHealth(b) {
+    const out = { shown: 0, total: 0, off: [], gone: [], state: "ok" };
+    if (b.t === "rec") {
+      if (!b.item) return null;
+      const it = byId[b.item];
+      out.total = 1; out.shown = active(it) ? 1 : 0;
+      if (!it) out.gone.push("Produkt " + b.item + " (gelöscht)"); else if (!active(it)) out.off.push(it.name + " (inaktiv)");
+    } else if (LISTS.includes(b.t)) {
+      out.shown = blockItems(b).filter((i) => !i.gap).length;
+      if (b.ids) {
+        const refs = b.ids.filter((id) => id !== "|");
+        out.total = refs.length;
+        for (const id of refs) { const it = byId[id]; if (!it) out.gone.push(`Produkt ${id} (gelöscht)`); else if (!active(it)) out.off.push(it.name + " (inaktiv)"); }
+        for (const id of b.exclude || []) if (byId[id] && refs.includes(id) && active(byId[id])) out.off.push(byId[id].name + " (abgewählt)");
+      } else {
+        if (b.cat && !catById[b.cat]) out.gone.push("Kategorie gelöscht");
+        let base = itemsOf(b.cat);
+        if (b.range) base = base.slice(b.range[0] || 0, b.range[1] ?? 9999);
+        out.total = base.length;
+        for (const it of base) if ((b.exclude || []).includes(it.id)) out.off.push(it.name + " (abgewählt)");
+      }
+    } else return null;
+    out.state = out.gone.length ? "err" : out.off.length || out.shown < out.total ? "warn" : "ok";
+    return out;
+  }
+  // alle Probleme eines Dokuments (für Import-Hinweis)
+  function docProblems(d) {
+    return d.blocks.map((b) => [b, blockHealth(b)]).filter(([, x]) => x && x.state === "err");
   }
   function commonUnit(b) {
     const its = blockItems(b).filter((i) => !i.gap);
@@ -636,7 +714,7 @@ function startEditor(host, getHass) {
     const h = `<div class="h2">${ht}</div>${info ? `<div class="h2i">${info}</div>` : ""}`;
     const empty = LISTS.includes(b.t) && !its.some((i) => !i.gap) ? `<div class="empty">Keine aktiven Produkte</div>` : "";
     if (b.t === "dishes") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), d = descOf(b, it);
-      return `<div class="dish"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
+      return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
     if (b.t === "list") return h + empty + priceTable(b, its);
     if (b.t === "wine") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), lt = tr(it, "long_description") || tr(it, "description");
       return `<div class="wine"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : ""}${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
@@ -741,10 +819,29 @@ function startEditor(host, getHass) {
     }).join("");
     overflow = new Set();
     el.querySelectorAll(".col").forEach((c) => { const b = c.querySelector(".body"); if (b.scrollHeight > b.clientHeight + 2) { c.classList.add("over"); overflow.add(c.dataset.k); } });
+    overWarn();
     el.querySelectorAll(".blk[data-id]").forEach((n) => n.addEventListener("click", (e) => { e.stopPropagation(); select(n.dataset.id, null, false); }));
     el.querySelectorAll(".free").forEach((n) => n.addEventListener("pointerdown", (e) => { if (e.target.closest(".el")) return; e.stopPropagation(); select(n.dataset.id, null, false); }));
     el.querySelectorAll(".el").forEach(bindDrag);
     drawGuides();
+  }
+
+  // Überlauf: Hinweis in der Leiste (Klick springt hin)
+  function overPages() { return [...new Set([...overflow].map((k) => +k.split("-")[0] + 1))]; }
+  function overText() {
+    const ps = overPages(), d = doc();
+    if (!ps.length) return "";
+    const cols = [...overflow].map((k) => k.split("-").map(Number));
+    const one = d.cols > 1 && cols.length === 1 ? ` (Spalte ${cols[0][1] + 1})` : "";
+    return ps.length === 1 ? `Seite ${ps[0]}${one} läuft über` : `Seiten ${ps.join(", ")} laufen über`;
+  }
+  function overWarn() {
+    const bt = document.getElementById("overWarn");
+    if (!bt) return;
+    const t = overText();
+    bt.hidden = !t;
+    bt.querySelector("span").textContent = t ? "Achtung: " + t : "";
+    bt.title = "Inhalt passt nicht auf die Seite und wird abgeschnitten – Klick zeigt die Stelle";
   }
 
   /* ---------- Abstände anzeigen (wie Formatierungszeichen, aber für das Layout) ---------- */
@@ -766,12 +863,12 @@ function startEditor(host, getHass) {
     [".h3", "Zwischenüberschrift", "fest: 2 mm vor, 1 mm nach"],
   ];
   const PXMM = 96 / 25.4;
-  function drawGuides() {
-    document.querySelectorAll("#pages .gl").forEach((g) => g.remove());
+  function drawGuides(scope) {
+    (scope || document.getElementById("pages")).querySelectorAll(".gl").forEach((g) => g.remove());
     document.getElementById("ptools") && document.getElementById("tbGuides").classList.toggle("on", !!S.guides);
-    deskNote();
-    if (!S.guides) return;
-    document.querySelectorAll("#pages .page").forEach((page) => {
+    if (!scope) deskNote();
+    if (!S.guides && !scope) return;
+    (scope || document.getElementById("pages")).querySelectorAll(".page").forEach((page) => {
       const pr = page.getBoundingClientRect(), sc = pr.width / page.offsetWidth || 1;
       let out = "";
       const box = (x, y, w, h, cls) => { if (w > 0.3 && h > 0.3) out += `<div class="${cls}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px"></div>`; };
@@ -803,9 +900,9 @@ function startEditor(host, getHass) {
     });
   }
   let hovG = null;
-  function guideInfo(ev) {
+  function guideInfo(ev, force) {
     const tip = document.getElementById("ginfo");
-    if (!S.guides || !ev) { tip.style.display = "none"; if (hovG) hovG.classList.remove("hov"); hovG = null; return; }
+    if ((!S.guides && !force) || !ev) { tip.style.display = "none"; if (hovG) hovG.classList.remove("hov"); hovG = null; return; }
     let e = null, def = null;
     for (let n = ev.target; n && n.closest && n.closest(".page"); n = n.parentElement) {
       def = GSEL.find(([sel]) => n.matches(sel)); if (def && n.dataset.g) { e = n; break; }
@@ -817,7 +914,7 @@ function startEditor(host, getHass) {
     const cs = getComputedStyle(e), mm = (v) => (parseFloat(v) / PXMM).toFixed(1).replace(".", ",").replace(",0", "");
     const four = (k) => ["Top", "Right", "Bottom", "Left"].map((s2) => mm(cs[k + s2])).join(" / ");
     let name = def[1];
-    if (e.classList.contains("blk")) { const b = doc().blocks.find((x) => x.id === e.dataset.id); if (b) name += ": " + esc(blockLabel(b)) + ((b.box && Object.keys(b.box).length) ? " (eigene Abstände)" : ""); }
+    if (e.classList.contains("blk")) { const b = doc().blocks.find((x) => x.id === e.dataset.id) || (tplSample && tplSample.id === e.dataset.id ? tplSample : null); if (b) name += ": " + esc(blockLabel(b)) + ((b.box && Object.keys(b.box).length) ? " (eigene Abstände)" : ""); }
     const rg = parseFloat(cs.rowGap) || 0;
     tip.innerHTML = `<b>${name}</b><br><span class="k">Außen</span> ${four("margin")} mm<br><span class="k">Innen</span> ${four("padding")} mm` +
       (cs.display === "grid" && rg ? `<br><span class="k">Zeilen</span> ${mm(cs.rowGap)} mm` : "") + `<br><span class="k">Höhe</span> ${mm(e.getBoundingClientRect().height / ((page.getBoundingClientRect().width / page.offsetWidth) || 1))} mm` +
@@ -917,9 +1014,13 @@ function startEditor(host, getHass) {
   const elLabel = (e) => e.k === "img" ? (mediaById[e.src] ? mediaById[e.src].name : "Bild") : (T(e.text) || e.text.de || "Text").split("\n")[0];
   function blockMeta(b) {
     const out = [];
+    const hl = blockHealth(b);
+    if (hl) {
+      const tip = hl.state === "ok" ? `${hl.shown} von ${hl.total} Produkten` : [hl.gone.length ? "Fehlt:\n" + hl.gone.join("\n") : "", hl.off.length ? "Nicht gezeigt:\n" + hl.off.join("\n") : ""].filter(Boolean).join("\n\n");
+      out.push(`<span class="cnt ${hl.state}" title="${esc(tip)}">${hl.shown}/${hl.total}</span>`);
+    }
     if (LISTS.includes(b.t)) {
       const its = blockItems(b).filter((i) => !i.gap);
-      out.push(`<span class="m">${its.length}</span>`);
       if (b.ids && new Set(its.map((i) => i.category)).size > 1) out.push(`<svg class="i s" style="color:var(--ui-accent)"><title>Produkte aus mehreren Kategorien</title><use href="#i-link"/></svg>`);
       if (S.lang === "en") { const miss = its.filter((i) => missingEn(i, "name") || missingEn(i, "description")).length; if (miss) out.push(`<span class="badge warn" title="Englischer Text fehlt">EN ${miss}</span>`); }
       if (its.some(changedAt)) out.push(`<span class="badge info" title="Preise am gewählten Datum geändert">neu</span>`);
@@ -1066,6 +1167,7 @@ function startEditor(host, getHass) {
         <p class="hint" style="margin-top:-4px">„${esc(cat.subtitle)}“ – automatisch: kurze Zusätze in der Überschrift, längere Infotexte in der Zeile darunter, weg wenn gleich der Größe.</p>`;
       h += `<label class="f"><span>Wort am Namensanfang weglassen</span><input type="text" data-k="b.strip" placeholder="z. B. Spaghetti" value="${esc(b.strip || "")}"></label>`;
       h += `<label class="f"><span>Breite</span><select data-k="b.half"><option value="">Volle Breite</option><option value="L"${b.half === "L" ? " selected" : ""}>Halbe Breite – linke Spalte</option><option value="R"${b.half === "R" ? " selected" : ""}>Halbe Breite – rechte Spalte</option></select></label>`;
+      if (b.t === "dishes") h += `<label class="f"><span>Beschreibung umbrechen</span><select data-k="b.flow"><option value="">Vor dem Preis</option><option value="full"${b.flow === "full" ? " selected" : ""}>Bis unter den Preis</option></select></label>`;
       if (b.t !== "wine") h += `<label class="f"><span>Produktbeschreibungen</span><select data-k="b.desc"><option value="">Anzeigen</option><option value="no"${b.desc === "no" ? " selected" : ""}>Ausblenden</option></select></label>`;
       if (b.t === "list") {
         h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span><select data-k="b.tag"><option value="">Automatisch (nicht in alkoholfreien Kategorien)</option><option value="always"${b.tag === "always" ? " selected" : ""}>Immer</option><option value="never"${b.tag === "never" ? " selected" : ""}>Nie</option></select></label>`;
@@ -1082,7 +1184,8 @@ function startEditor(host, getHass) {
     if (!["free", "header", "break"].includes(b.t)) {
       const dflt = doc().box || {}, own = b.box && Object.keys(b.box).length;
       h += `<h4>Abstände dieses Blocks (mm)</h4>` + boxFields("b", b.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
-      h += `<p class="hint">Leer = Standard aus „Dokument → Block-Abstände“ (grau angezeigt).</p>${own ? `<div class="btns"><button class="btn sm" data-act="resetBox"><svg class="i s"><use href="#i-reset"/></svg>Auf Standard zurücksetzen</button></div>` : ""}`;
+      h += `<p class="hint">Leer = Standard aus „Dokument → Block-Abstände“ (grau angezeigt).</p>${own ? `<div class="btns"><button class="btn sm" data-act="resetBox"><svg class="i s"><use href="#i-reset"/></svg>Abstände auf Standard</button></div>` : ""}`;
+      if (TPL_TYPES.includes(b.t)) h += `<h4>Vorlage</h4><div class="btns"><button class="btn sm" data-act="resetTpl" title="Darstellung (Abstände, Beschreibungen, Umbruch, Breite …) wie bei einem neu eingefügten Block; Kategorie, Produkte und Texte bleiben"><svg class="i s"><use href="#i-reset"/></svg>Auf Standard zurücksetzen</button><button class="btn sm" data-act="saveTpl" title="Darstellung dieses Blocks als Vorlage für neue Blöcke dieser Art speichern"><svg class="i s"><use href="#i-tpl"/></svg>Als Vorlage speichern</button></div>`;
     }
     return h + delBtn(true);
   }
@@ -1095,7 +1198,7 @@ function startEditor(host, getHass) {
       if (e.free) h += `<div class="f3"><label class="f"><span>Höhe (mm)</span>${num("e.h", e.h || 0)}</label></div>`;
       else h += `<p class="hint">Die Höhe ergibt sich aus dem Bild. Ohne Sperre lassen sich Breite und Höhe getrennt ziehen (Bild wird verzerrt).</p>`;
     }
-    h += `<div class="btns"><button class="btn sm" data-act="centerX">Waagrecht zentrieren</button></div>`;
+    h += `<div class="btns"><button class="btn sm" data-act="centerX">Horizontal zentrieren</button><button class="btn sm" data-act="centerY">Vertikal zentrieren</button></div>`;
     if (e.k === "img") {
       h += `<div class="imgprev">${imgSrc(e.src) ? `<img src="${imgSrc(e.src)}" alt="">` : `<span class="hint">Kein Bild</span>`}</div>
         <div class="btns"><button class="btn sm" data-act="pickImg"><svg class="i s"><use href="#i-img"/></svg>Bild wählen …</button></div>
@@ -1132,6 +1235,9 @@ function startEditor(host, getHass) {
       <p class="hint">Gilt für alle Blöcke im Fließtext (Gerichte, Preislisten, Weine, Hinweise …). Einzelne Blöcke können das unter „Auswahl“ überschreiben. Zum Prüfen: „Abstände“ in der Leiste über der Vorschau.</p>
       <h4>Drucken</h4>
       <p class="hint">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
+      <h4>Export / Import</h4>
+      <div class="btns"><button class="btn sm" data-act="exportDocs"><svg class="i s"><use href="#i-download"/></svg>Exportieren …</button><button class="btn sm" data-act="importDocs"><svg class="i s"><use href="#i-upload"/></svg>Importieren …</button></div>
+      <p class="hint">Standardeinstellungen (Block-Vorlagen) und auf Wunsch Dokumente als Datei – z. B. vom Echt- ins Testsystem. Fehlende Produkte werden nach dem Import gemeldet.</p>
       <h4>Verwalten</h4>
       <div class="btns"><button class="btn sm" data-act="dupDoc"><svg class="i s"><use href="#i-copy"/></svg>Dokument duplizieren</button>
         ${Object.keys(DOCS).length > 1 ? `<button class="btn sm" data-act="delDoc"><svg class="i s"><use href="#i-trash"/></svg>Löschen</button>` : ""}</div>`;
@@ -1252,11 +1358,21 @@ function startEditor(host, getHass) {
       else if (a === "pickDark") { pickMedia((id) => { e.srcDark = id; render(); }); return; }
       else if (a === "noDark") delete e.srcDark;
       else if (a === "resetBox") delete b.box;
+      else if (a === "resetTpl") applyTpl(b, true);
+      else if (a === "saveTpl") {
+        const tp = {}; for (const k of TPL_KEYS) if (b[k] !== undefined && b[k] !== "") tp[k] = clone(b[k]);
+        if (b.text && (b.t === "note" || b.t === "head" || b.t === "rec") && tplOf(b.t).text) tp.text = tplOf(b.t).text;
+        SET.templates = { ...(SET.templates || {}), [b.t]: tp }; saveSettings(); flash(`Vorlage „${TYPES[b.t].n}“ gespeichert`); return;
+      }
       else if (a === "lockRatio") {
         if (btn.checked) { delete e.free; delete e.h; }
         else { const n = document.querySelector(`.el[data-el="${e.id}"]`); e.free = true; e.h = Math.max(3, Math.round((n ? n.offsetHeight / MM : e.w) * 2) / 2); }
       }
       else if (a === "centerX") { const hostEl = document.querySelector(`.free[data-id="${b.id}"]`); if (hostEl) e.x = Math.round((hostEl.clientWidth / MM - e.w) / 2 * 10) / 10; }
+      else if (a === "centerY") {
+        const hostEl = document.querySelector(`.free[data-id="${b.id}"]`), n = document.querySelector(`.el[data-el="${e.id}"]`);
+        if (hostEl && n) e.y = Math.round((hostEl.clientHeight - n.offsetHeight) / 2 / MM * 10) / 10;
+      }
       else if (a === "align") e.align = btn.dataset.v;
       else if (a === "dupEl") { const ne = clone(e); ne.id = newId("e"); ne.y += 8; b.els.push(ne); S.el = ne.id; }
       else if (a === "delEl") { b.els = b.els.filter((x) => x !== e); S.el = null; }
@@ -1264,6 +1380,8 @@ function startEditor(host, getHass) {
       else if (a === "mvId") { const i = +btn.dataset.i; if (i > 0) b.ids.splice(i - 1, 0, ...b.ids.splice(i, 1)); }
       else if (a === "addGap") b.ids.push("|");
       else if (a === "resetSty") d.styles = stylesFor(PRESETS[d.preset]?.scale || 1);
+      else if (a === "exportDocs") { exportDlg(); return; }
+      else if (a === "importDocs") { importFile(); return; }
       else if (a === "dupDoc") { const nd = clone(d); nd.id = newId("pd_"); nd.name += " (Kopie)"; DOCS[nd.id] = nd; S.doc = nd.id; }
       else if (a === "delDoc") {
         if (!confirm(`Dokument „${d.name}“ löschen?`)) return;
@@ -1277,6 +1395,154 @@ function startEditor(host, getHass) {
   }
 
   /* ---------- Bildauswahl aus der Medienbibliothek ---------- */
+  function dlg(title, body, buttons, wide) {
+    const back = document.createElement("div");
+    back.className = "modal-back";
+    back.innerHTML = `<div class="modal"${wide ? ` style="width:min(1100px,100%)"` : ""}><div class="mh"><b>${title}</b><button class="btn sm" data-close><svg class="i s"><use href="#i-x"/></svg></button></div><div class="mb">${body}</div>
+      ${buttons.length ? `<div class="mf">${buttons.map(([l, cls], i) => `<button class="btn ${cls || ""}" data-b="${i}">${l}</button>`).join("")}</div>` : ""}</div>`;
+    const close = () => back.remove();
+    back.addEventListener("click", (ev) => { if (ev.target === back) close(); });
+    back.querySelector("[data-close]").onclick = close;
+    back.querySelectorAll("[data-b]").forEach((bt) => { bt.onclick = () => { const r = buttons[+bt.dataset.b][2]; if (!r || r(back) !== false) close(); }; });
+    host.appendChild(back);
+    return back;
+  }
+
+  /* ---------- Vorlagen-Editor: wie sehen neu eingefügte Blöcke aus ---------- */
+  let tplSample = null;
+  function sampleBlock(t, tp) {
+    const cats = DATA.categories.slice().sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+    const withItems = (pred) => cats.find((c) => pred(c) && itemsOf(c.id).length >= 2) || cats.find((c) => itemsOf(c.id).length) || {};
+    let b;
+    if (t === "dishes") b = { t, cat: withItems((c) => c.type !== "drink" && itemsOf(c.id).some((i) => i.description)).id, range: [0, 3] };
+    else if (t === "list") b = { t, cat: withItems((c) => c.type === "drink").id, range: [0, 4] };
+    else if (t === "wine") { const ws = DATA.items.filter((i) => active(i) && i.origin).slice(0, 2); b = ws.length ? { t, ids: ws.map((i) => i.id), title: { de: "Weine", en: "Wines" } } : { t, cat: withItems(() => true).id, range: [0, 2] }; }
+    else if (t === "rec") { const it = DATA.items.find((i) => active(i)); b = { t, item: it ? it.id : "", text: { de: "Dazu empfehlen wir …", en: "" } }; }
+    else if (t === "note") b = { t, text: { de: "Hinweis", en: "" } };
+    else b = { t, text: { de: "Zwischenüberschrift", en: "" } };
+    b.id = "tplsample";
+    for (const k of TPL_KEYS) if (tp[k] !== undefined && tp[k] !== "") b[k] = clone(tp[k]);
+    if (tp.text && (tp.text.de || tp.text.en)) b.text = clone(tp.text);
+    return b;
+  }
+  function tplEditor() {
+    const work = clone(SET.templates || {});
+    let cur = (S.sel && TPL_TYPES.includes((doc().blocks.find((x) => x.id === S.sel) || {}).t)) ? doc().blocks.find((x) => x.id === S.sel).t : "dishes";
+    const back = dlg("Block-Vorlagen", `<div class="tpl"><div class="tpl-l"></div><div class="tpl-m"></div><div class="tpl-r"><div class="tpl-pv"></div></div></div>`, [
+      ["Abbrechen"],
+      ["Speichern", "primary", () => { for (const k of Object.keys(work)) if (!Object.keys(work[k]).length) delete work[k]; SET.templates = work; saveSettings(); flash("Vorlagen gespeichert"); }],
+    ], true);
+    const L = back.querySelector(".tpl-l"), M = back.querySelector(".tpl-m"), PV = back.querySelector(".tpl-pv");
+    const sel = (k, opts, v) => `<select data-t="${k}">${opts.map(([o, l]) => `<option value="${o}"${(v ?? "") === o ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    const preview = () => {
+      const tp = work[cur] || {}, d = doc();
+      tplSample = sampleBlock(cur, tp);
+      const w = Math.min(d.w / d.cols - (d.cols > 1 ? d.colGap : 0) * 0.5, 120);
+      PV.innerHTML = `<div class="page" style="width:${w + 8}mm;height:auto;line-height:${d.lh || 1.28}"><div class="cols" style="padding:4mm"><div class="col"><div class="body" style="overflow:visible">${tplSample.half ? `<div class="halves"><div>${tplSample.half === "L" ? blk(tplSample) : ""}</div><div>${tplSample.half === "R" ? blk(tplSample) : ""}</div></div>` : blk(tplSample)}</div></div></div></div>`;
+      const pg = PV.querySelector(".page"), avail = PV.parentElement.clientWidth - 28;
+      PV.style.zoom = Math.max(0.5, Math.min(2.2, avail / pg.offsetWidth)).toFixed(3);
+      drawGuides(PV);
+    };
+    const form = () => {
+      const tp = work[cur] || (work[cur] = {});
+      L.innerHTML = TPL_TYPES.map((t) => `<button class="row${t === cur ? " on" : ""}" data-tt="${t}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg><span class="t">${TYPES[t].n}</span>${Object.keys(work[t] || {}).length ? `<span class="m">angepasst</span>` : ""}</button>`).join("");
+      let h = `<h3 style="margin-top:0">${TYPES[cur].n}</h3><p class="hint">So wird ein neu eingefügter Block dieser Art angelegt. Bestehende Blöcke ändern sich nicht – dort „Auf Standard zurücksetzen“.</p>`;
+      if (cur === "dishes") h += `<label class="f"><span>Beschreibung umbrechen</span>${sel("flow", [["", "Vor dem Preis"], ["full", "Bis unter den Preis"]], tp.flow)}</label>`;
+      if (cur === "dishes" || cur === "list") h += `<label class="f"><span>Produktbeschreibungen</span>${sel("desc", [["", "Anzeigen"], ["no", "Ausblenden"]], tp.desc)}</label>`;
+      if (cur === "list") h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span>${sel("tag", [["", "Automatisch"], ["always", "Immer"], ["never", "Nie"]], tp.tag)}</label><label class="chk"><input type="checkbox" data-t="bold"${tp.bold ? " checked" : ""}>Produktnamen fett</label>`;
+      if (["dishes", "list", "wine"].includes(cur)) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span>${sel("sub", [["", "Automatisch"], ["yes", "Anzeigen"], ["no", "Ausblenden"]], tp.sub)}</label><label class="f"><span>Position</span>${sel("subPos", [["", "Automatisch"], ["below", "Zeile darunter"]], tp.subPos)}</label></div>`;
+      if (["rec", "note", "head"].includes(cur)) h += `<label class="f"><span>Standardtext DE</span><input type="text" data-tx="de" value="${esc(tp.text?.de || "")}" placeholder="${esc(sampleBlock(cur, {}).text.de)}"></label><label class="f"><span>Standardtext EN</span><input type="text" data-tx="en" value="${esc(tp.text?.en || "")}"></label>`;
+      h += `<label class="f"><span>Breite</span>${sel("half", [["", "Volle Breite"], ["L", "Halbe Breite – links"], ["R", "Halbe Breite – rechts"]], tp.half)}</label>`;
+      h += `<label class="chk"><input type="checkbox" data-t="bottom"${tp.bottom ? " checked" : ""}>Am Spalten-/Seitenende ausrichten</label>`;
+      const dflt = doc().box || {};
+      h += `<h4>Abstände (mm)</h4>` + boxFields("t", tp.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
+      h += `<p class="hint">Leer = Block-Abstände des Dokuments. Textgrößen und Abstände der Texte selbst: Reiter „Textstile“.</p>`;
+      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset><svg class="i s"><use href="#i-reset"/></svg>Vorlage leeren</button></div>`;
+      M.innerHTML = h;
+      L.querySelectorAll("[data-tt]").forEach((bt) => { bt.onclick = () => { cur = bt.dataset.tt; form(); }; });
+      M.querySelectorAll("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
+        const k = inp.dataset.t, v = inp.type === "checkbox" ? inp.checked : inp.value;
+        if (v === "" || v === false) delete tp[k]; else tp[k] = v;
+        preview(); L.querySelector(`[data-tt="${cur}"]`).classList.add("on");
+      }));
+      M.querySelectorAll("[data-tx]").forEach((inp) => inp.addEventListener("input", () => {
+        tp.text = { ...(tp.text || {}), [inp.dataset.tx]: inp.value };
+        if (!tp.text.de && !tp.text.en) delete tp.text;
+        preview();
+      }));
+      M.querySelectorAll("[data-box]").forEach((inp) => inp.addEventListener("input", () => {
+        const k = inp.dataset.box.split(":")[1], raw = inp.value.trim().replace(",", "."), v = raw === "" ? null : +raw;
+        if (raw !== "" && isNaN(v)) return;
+        tp.box = tp.box || {};
+        if (v === null) delete tp.box[k]; else tp.box[k] = v;
+        if (!Object.keys(tp.box).length) delete tp.box;
+        preview();
+      }));
+      M.querySelector("[data-treset]").onclick = () => { work[cur] = {}; form(); };
+      preview();
+    };
+    PV.addEventListener("mousemove", (e) => guideInfo(e, true));
+    PV.addEventListener("mouseleave", () => guideInfo(null));
+    const obs = new MutationObserver(() => { if (!back.isConnected) { tplSample = null; guideInfo(null); obs.disconnect(); } });
+    obs.observe(host, { childList: true });
+    form();
+  }
+
+  /* ---------- Export / Import (Standardeinstellungen, optional Dokumente) ---------- */
+  function download(name, obj) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: "application/json" }));
+    a.download = name; host.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  function exportDlg() {
+    const docs = Object.values(DOCS);
+    dlg("Druckkarten exportieren", `<p class="hint" style="margin-top:0">Die Datei (JSON) lässt sich auf einem anderen System im Druckkarten-Editor wieder importieren. Bilder und Schriften sind nicht enthalten – die kommen aus der Signage (Medien-/Layout-Export).</p>
+      <label class="chk"><input type="checkbox" checked disabled>Standardeinstellungen (Block-Vorlagen)</label>
+      <h4>Dokumente</h4>${docs.map((d) => `<label class="chk"><input type="checkbox" data-xd="${d.id}"${d.id === S.doc ? " checked" : ""}>${esc(d.name)} <span class="hint">· ${d.w}×${d.h} mm</span></label>`).join("")}`, [
+      ["Abbrechen"],
+      ["Exportieren", "primary", (back) => {
+        const ids = [...back.querySelectorAll("[data-xd]:checked")].map((c) => c.dataset.xd);
+        flush();
+        const stamp = new Date().toISOString().slice(0, 10);
+        download(`druckkarten-${ids.length ? "dokumente" : "einstellungen"}-${stamp}.json`, { format: "restaurant-signage-print", v: 1, settings: { templates: SET.templates || {} }, docs: ids.map((id) => DOCS[id]) });
+      }],
+    ]);
+  }
+  function importFile() {
+    const fi = document.createElement("input");
+    fi.type = "file"; fi.accept = ".json,application/json";
+    fi.onchange = async () => {
+      const f = fi.files[0]; if (!f) return;
+      let data;
+      try { data = JSON.parse(await f.text()); } catch (e) { dlg("Import", `<p>Datei ist kein gültiges JSON: ${esc(e.message)}</p>`, [["OK", "primary"]]); return; }
+      if (!data || data.format !== "restaurant-signage-print") { dlg("Import", `<p>Das ist keine Druckkarten-Exportdatei.</p>`, [["OK", "primary"]]); return; }
+      const docs = (data.docs || []).filter((d) => d && d.id && Array.isArray(d.blocks));
+      dlg("Druckkarten importieren", `<label class="chk"><input type="checkbox" data-is checked>Standardeinstellungen (Block-Vorlagen) übernehmen</label>
+        ${docs.length ? `<h4>Dokumente</h4>${docs.map((d) => `<label class="chk"><input type="checkbox" data-id="${esc(d.id)}" checked>${esc(d.name)}${DOCS[d.id] ? ` <span class="badge warn">ersetzt vorhandenes</span>` : ` <span class="badge info">neu</span>`}</label>`).join("")}` : `<p class="hint">Keine Dokumente in der Datei.</p>`}`, [
+        ["Abbrechen"],
+        ["Importieren", "primary", (back) => {
+          if (back.querySelector("[data-is]").checked && data.settings) { SET.templates = clone(data.settings.templates || {}); saveSettings(); }
+          const take = [...back.querySelectorAll("[data-id]:checked")].map((c) => c.dataset.id);
+          const got = docs.filter((d) => take.includes(d.id));
+          for (const d of got) { DOCS[d.id] = clone(d); delete HIST[d.id]; pending.add(d.id); }
+          if (got.length) S.doc = got[0].id;
+          S.sel = S.el = null;
+          render(false); flush();
+          importReport(got);
+        }],
+      ]);
+    };
+    fi.click();
+  }
+  // nach dem Import: fehlende Produkte/Kategorien melden (gleiche Badges wie in der Gliederung)
+  function importReport(docs) {
+    const rows = docs.flatMap((d) => docProblems(d).map(([b, x]) => `<li><b>${esc(d.name)}</b> – ${esc(blockLabel(b))}: ${esc(x.gone.join(", "))}</li>`));
+    const warn = docs.flatMap((d) => d.blocks.map((b) => blockHealth(b)).filter((x) => x && x.state === "warn")).length;
+    if (!rows.length) { flash(`Import fertig${docs.length ? ` – ${docs.length} Dokument(e)` : ""}, alle Produkte vorhanden`); return; }
+    dlg("Import: Produkte fehlen", `<p style="margin-top:0">In diesem System fehlen Produkte oder Kategorien, die in den importierten Dokumenten verwendet werden. Die Blöcke sind in der Gliederung rot markiert.</p><ul>${rows.join("")}</ul>${warn ? `<p class="hint">Zusätzlich ${warn} Block/Blöcke mit abgewählten oder inaktiven Produkten (orange).</p>` : ""}`, [["OK", "primary"]]);
+  }
+
   function pickMedia(cb) {
     const order = { logo: 0, poster: 1, image: 2, background: 3 };
     const list = DATA.media.filter((m) => m.optimized || m.original).sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || String(a.name).localeCompare(String(b.name)));
@@ -1349,7 +1615,7 @@ function startEditor(host, getHass) {
     setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
   }
   const insertAt = () => { const a = doc().blocks; return S.sel ? a.findIndex((x) => x.id === S.sel) + 1 : a.length; };
-  const addB = (b) => { b.id = newId("b"); (b.els || []).forEach((e) => { e.id = newId("e"); }); doc().blocks.splice(insertAt(), 0, b); S.sel = b.id; S.el = null; S.tab = "sel"; render(); };
+  const addB = (b) => { if (TPL_TYPES.includes(b.t)) { applyTpl(b); const tt = tplOf(b.t).text; if (tt && (tt.de || tt.en) && b.text) b.text = clone(tt); } b.id = newId("b"); (b.els || []).forEach((e) => { e.id = newId("e"); }); doc().blocks.splice(insertAt(), 0, b); S.sel = b.id; S.el = null; S.tab = "sel"; render(); };
 
   function dupBlock(b) {
     const d = doc(), nb = clone(b); nb.id = newId("b"); (nb.els || []).forEach((e) => { e.id = newId("e"); });
@@ -1465,7 +1731,7 @@ function startEditor(host, getHass) {
     }
     host.innerHTML = SYMBOLS + MARKUP;
     desk = document.getElementById("desk");
-    for (const d of res.print_docs || []) DOCS[d.id] = d;
+    for (const d of res.print_docs || []) { if (d.id === SID || d.kind === "settings") SET = { ...SET, ...d }; else DOCS[d.id] = d; }
     if (!Object.keys(DOCS).length) {
       const d = defaultDoc();
       DOCS[d.id] = d;
@@ -1479,6 +1745,12 @@ function startEditor(host, getHass) {
     document.getElementById("pdate").onchange = (e) => { S.date = e.target.value || today(); S.keepDate = S.date !== today(); render(false); };
     document.getElementById("docSel").onchange = (e) => { S.doc = e.target.value; S.sel = S.el = null; render(false); };
     document.getElementById("exportBtn").onclick = async () => {
+      if (overflow.size && !(await new Promise((res) => {
+        const bk = dlg("Achtung: Inhalt wird abgeschnitten", `<p style="margin-top:0"><svg class="i" style="color:var(--ui-warn);vertical-align:-4px"><use href="#i-warn"/></svg> ${esc(overText())} – was nicht mehr auf die Seite passt, fehlt im Ausdruck.</p>`, [
+          ["Abbrechen", "", () => res(false)], ["Trotzdem drucken", "primary", () => res(true)]]);
+        bk.querySelector("[data-close]").addEventListener("click", () => res(false));
+        bk.addEventListener("click", (ev) => { if (ev.target === bk) res(false); });
+      }))) return;
       await flush();
       if (document.fonts) await document.fonts.ready;
       window.print();
@@ -1519,6 +1791,11 @@ function startEditor(host, getHass) {
       if (e) { b.els = b.els.filter((x) => x !== e); S.el = null; render(); return; }
       if (b) { d.blocks.splice(d.blocks.indexOf(b), 1); S.sel = null; render(); }
     };
+    document.getElementById("overWarn").onclick = () => {
+      const k = [...overflow][0]; const n = k && document.querySelector(`#pages .col[data-k="${k}"]`);
+      if (n) n.scrollIntoView({ behavior: "smooth", block: "end" });
+    };
+    document.getElementById("tbTpl").onclick = () => tplEditor();
     document.getElementById("tbGuides").onclick = () => { S.guides = !S.guides; saveUi(); drawGuides(); guideInfo(null); };
     document.getElementById("zoomIn").onclick = () => setZoom(Math.round(S.zoom * 1.2 * 20) / 20);
     document.getElementById("zoomOut").onclick = () => setZoom(Math.round(S.zoom / 1.2 * 20) / 20);

@@ -121,6 +121,17 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * Block-Abstände (außen/innen, alle vier Seiten): Standard unter *Dokument*, pro Block unter *Auswahl* überschreibbar.
 * Bilder behalten standardmäßig ihr Seitenverhältnis; abgeschaltet lassen sich Breite und Höhe getrennt ziehen
   (ebenso im Layout-Editor, dort mit Knopf „Original-Seitenverhältnis“).
+* **Vorlagen** (Symbolleiste): legt fest, wie neu eingefügte Blöcke je Art aussehen (Abstände, Beschreibungen,
+  Umbruch, Breite, Standardtext) – mit Vorschau und Abstandsanzeige. Im ausgewählten Block: „Auf Standard
+  zurücksetzen“ bzw. „Als Vorlage speichern“.
+* Gliederung: Badge *angezeigt/gesamt* je Block – orange, wenn Produkte abgewählt oder inaktiv sind, rot, wenn ein
+  eingebundenes Produkt bzw. eine Kategorie gelöscht wurde.
+* Läuft eine Seite über, warnt die Symbolleiste („Achtung: Seite n läuft über“, Klick springt hin); vor dem
+  Drucken kommt ein Hinweis, der sich übergehen lässt.
+* Gerichte mit Beschreibung: Beschreibung vor dem Preis umbrechen (Standard) oder bis unter den Preis laufen lassen.
+* Freie Elemente lassen sich horizontal und vertikal zentrieren.
+* **Export / Import** (*Dokument*): Vorlagen und wahlweise Dokumente als JSON, z. B. vom Echt- ins Testsystem.
+  Fehlen nach dem Import Produkte oder Kategorien, listet ein Dialog sie auf und die Blöcke sind rot markiert.
 
 ### Welche Präsentation läuft?
 
