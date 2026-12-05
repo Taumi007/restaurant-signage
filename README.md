@@ -130,6 +130,11 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
   Drucken kommt ein Hinweis, der sich übergehen lässt.
 * Gerichte mit Beschreibung: Beschreibung vor dem Preis umbrechen (Standard) oder bis unter den Preis laufen lassen.
 * Freie Elemente lassen sich horizontal und vertikal zentrieren.
+* **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
+  (angelehnt an das Signage-Layout „Antonio (Foto links)“) – nur Produkte wählen, der Rest kommt vom Produkt.
+  Foto links/rechts/abwechselnd, Höhe je Produkt, Farben und Schriftgröße einstellbar.
+* **Abstand je Produkt** (Gerichte, Preislisten, Weine): fester Abstand über/unter jedem Produkt, damit Produkte mit
+  und ohne Beschreibung gleichmäßig stehen – Standard unter *Dokument*, pro Block und in den Vorlagen überschreibbar.
 * **Export / Import** (*Dokument*): Vorlagen und wahlweise Dokumente als JSON, z. B. vom Echt- ins Testsystem.
   Fehlen nach dem Import Produkte oder Kategorien, listet ein Dialog sie auf und die Blöcke sind rot markiert.
 
