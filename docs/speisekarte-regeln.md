@@ -47,8 +47,8 @@ nicht zuständig.
 - Größe „0,3 l“ in der Karte ist bei Getränken als **„0,33 l“** einzutragen.
   - „Knoblauchbrot (3 Stk)“ ist ein eigenes Produkt; die Empfehlungstexte
     („Zu den Vorspeisen/Suppen/Salaten empfehlen wir …“) werden nicht übernommen.
-- Schnäpse, Liköre, Whisky, Cognac: `price_label` „2 cl“. Longdrinks ohne Einheit
-  (Mengenangabe der Karte unklar).
+- Schnäpse, Liköre, Whisky, Cognac und Longdrinks: `price_label` „2 cl“ (Longdrinks festgelegt
+  vom Betreiber am 05.12.2026).
 - Familienpizzen bleiben als eigene Produkte erhalten.
 - **Menünummern** der Karte ignorieren (die neue Kassa verwendet sie nicht mehr).
 
