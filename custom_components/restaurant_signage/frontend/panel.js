@@ -31,7 +31,7 @@ class SignagePanel extends HTMLElement {
     this.status = null;
     this.editor = null;
     this.calMonth = new Date();
-    this.itemFilter = { q: "", type: "", category: "", active: "", tags: [], badges: [], allergens: [], photos: [], english: [] };
+    this.itemFilter = { q: "", type: "", category: "", active: "", tags: [], badges: [], allergens: [], photos: [], english: [], planned: [] };
     this.mediaFilter = "";
     this.presId = null;
   }
@@ -469,33 +469,116 @@ class SignagePanel extends HTMLElement {
   }
 
   displayTable(displays, st) {
-    return h("table", { style: { marginTop: "10px" } },
-      h("tr", null, ["", "Fernseher", "Läuft gerade", "Auswahl", "Zuletzt gesehen", ""].map((t) => h("th", null, t))),
-      displays.map((d) => {
-        const ds = st.displays.find((x) => x.id === d.id) || {};
-        const dsel = { v: d.select_override || "auto" };
-        const menu = () => [
-          ["Vorschau", () => this.previewDisplay(d)],
-          ["Im Browser öffnen", () => window.open(`/signage/${d.token}?debug=1&preview=1`, "_blank")],
-          ["Player-URL kopieren", () => this.copy(ds.url || "")],
-          "-",
-          ["Einschalten", () => this.action({ action: "display_power", display_id: d.id, on: true })],
-          ["Ausschalten", () => this.action({ action: "display_power", display_id: d.id, on: false })],
-          d.url_script ? ["URL an den Display Cast senden", () => this.action({ action: "send_url", display_id: d.id })] : null,
-        ];
-        return withMenu(h("tr", null,
-          h("td", null, h("span", { class: "dot " + (ds.online ? "on" : "off"), title: ds.online ? "online" : "offline" })),
-          h("td", null, h("b", null, d.name), h("div", { class: "muted", style: { fontSize: "12px" } }, `${d.width}×${d.height}${d.rotation ? " · ⟳" + d.rotation + "°" : ""}`)),
-          h("td", { style: { fontSize: "13px" } },
-            ds.blank ? h("span", null, ii(I.eyeoff), "Schwarz") : h("span", null, ii(I.play), (ds.presentation && ds.presentation.name) || "–"),
-            h("div", { class: "muted", style: { fontSize: "12px" } }, ds.presentation ? `${ds.presentation.source} · ${ds.slides} Folien` : "")),
-          h("td", null, sel(dsel, "v", this.selectOptions(), { onChange: (v) => this.selectPresentation("displays", d, v) })),
-          h("td", { class: "muted", style: { fontSize: "12px", whiteSpace: "nowrap" } }, ds.last_seen ? new Date(ds.last_seen * 1000).toLocaleString("de-AT") : "noch nie"),
-          h("td", { style: { whiteSpace: "nowrap" } },
-            iconBtn(I.play, "Vorschau", () => this.previewDisplay(d)),
-            iconBtn(I.copy, "Player-URL kopieren", () => this.copy(ds.url || "")),
-            this.dotsMenu(menu, d.name, true))), menu);
-      }));
+    const dsOf = (d) => st.displays.find((x) => x.id === d.id) || {};
+    const menu = (d) => {
+      const ds = dsOf(d);
+      return [
+        ["Vorschau", () => this.previewDisplay(d)],
+        ["Im Browser öffnen", () => window.open(`/signage/${d.token}?debug=1&preview=1`, "_blank")],
+        ["Player-URL kopieren", () => this.copy(ds.url || "")],
+        "-",
+        ["Einschalten", () => this.action({ action: "display_power", display_id: d.id, on: true })],
+        ["Ausschalten", () => this.action({ action: "display_power", display_id: d.id, on: false })],
+        d.url_script ? ["URL an den Display Cast senden", () => this.action({ action: "send_url", display_id: d.id })] : null,
+      ];
+    };
+    const playing = (d) => { const ds = dsOf(d); return ds.blank ? "Schwarz" : (ds.presentation && ds.presentation.name) || null; };
+    return this.smartTable("overview_displays", [
+      { k: "online", l: "Online", hl: "", sort: (d) => (dsOf(d).online ? 0 : 1),
+        cell: (d) => { const ds = dsOf(d); return h("span", { class: "dot " + (ds.online ? "on" : "off"), title: ds.online ? "online" : "offline" }); } },
+      { k: "name", l: "Fernseher", fixed: true, sort: (d) => d.name || "",
+        cell: (d) => [h("b", null, d.name), h("div", { class: "muted", style: { fontSize: "12px" } }, `${d.width}×${d.height}${d.rotation ? " · ⟳" + d.rotation + "°" : ""}`)] },
+      { k: "playing", l: "Läuft gerade", sort: playing, tdStyle: { fontSize: "13px" },
+        cell: (d) => { const ds = dsOf(d); return [
+          ds.blank ? h("span", null, ii(I.eyeoff), "Schwarz") : h("span", null, ii(I.play), (ds.presentation && ds.presentation.name) || "–"),
+          h("div", { class: "muted", style: { fontSize: "12px" } }, ds.presentation ? `${ds.presentation.source} · ${ds.slides} Folien` : "")]; } },
+      { k: "select", l: "Auswahl", sort: (d) => d.select_override || "auto",
+        cell: (d) => { const dsel = { v: d.select_override || "auto" }; return sel(dsel, "v", this.selectOptions(), { onChange: (v) => this.selectPresentation("displays", d, v) }); } },
+      { k: "seen", l: "Zuletzt gesehen", nowrap: true, sort: (d) => -(dsOf(d).last_seen || 0) || null, tdStyle: { fontSize: "12px", color: "var(--muted)" },
+        cell: (d) => { const ds = dsOf(d); return ds.last_seen ? new Date(ds.last_seen * 1000).toLocaleString("de-AT") : "noch nie"; } },
+    ], displays, {
+      style: { marginTop: "10px" },
+      menu,
+      actions: (d) => [
+        iconBtn(I.play, "Vorschau", () => this.previewDisplay(d)),
+        iconBtn(I.copy, "Player-URL kopieren", () => this.copy(dsOf(d).url || "")),
+        this.dotsMenu(() => menu(d), d.name, true)],
+    });
+  }
+
+  /**
+   * Table with sortable headers and a column chooser (like the product table).
+   * cols: [{k, l, cell(r), sort?(r), fixed?, hidden? (off by default), nowrap?, tdStyle?}]
+   * opts: {actions?(r), tr?(r) -> attrs, wrap?(tr, r), menu?(r), defaultOrder?(a, b), empty?, style?}
+   * Column choice and sort order are remembered per table (localStorage, per browser).
+   */
+  smartTable(key, cols, rows, opts = {}) {
+    const ls = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+    const KC = `signage_tbl_${key}_cols`, KS = `signage_tbl_${key}_sort`;
+    const defaults = cols.filter((c) => !c.hidden).map((c) => c.k);
+    let shownKeys = ls(KC, defaults).filter((k) => cols.some((c) => c.k === k));
+    for (const c of cols) if (c.fixed && !shownKeys.includes(c.k)) shownKeys.push(c.k);
+    let sortBy = ls(KS, { k: "", dir: 1 });
+    const empty = (v) => v === null || v === undefined || v === "";
+    const cmp = (x, y) => {
+      if (empty(x)) return empty(y) ? 0 : 1;
+      if (empty(y)) return -1;
+      if (Array.isArray(x)) { for (let n = 0; n < x.length; n++) { const r = cmp(x[n], y[n]); if (r) return r; } return 0; }
+      return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "de", { sensitivity: "base", numeric: true });
+    };
+    const box = h("div", { class: "tblwrap", style: opts.style || null });
+    const draw = () => {
+      box.innerHTML = "";
+      const sc = sortBy.k && cols.find((c) => c.k === sortBy.k && c.sort);
+      const order = (part) => {
+        const list = [...part];
+        if (opts.defaultOrder) list.sort(opts.defaultOrder);
+        if (sc) list.sort((a, b) => { const va = sc.sort(a), vb = sc.sort(b); return empty(va) || empty(vb) ? cmp(va, vb) : cmp(va, vb) * sortBy.dir; });
+        return list;
+      };
+      // optional groups ([[head, rows], …]): a heading row per group, sorted within the group
+      const parts = opts.groups ? opts.groups.map(([head, part]) => [head, order(part)]) : [[null, order(rows)]];
+      const list = parts.flatMap(([, part]) => part);
+      const shown = cols.filter((c) => shownKeys.includes(c.k));
+      const th = (c) => (c.sort ? h("th", { class: "sortable" + (sortBy.k === c.k ? " on" : ""), title: "Klicken zum Sortieren",
+        onclick: () => {
+          sortBy = sortBy.k !== c.k ? { k: c.k, dir: 1 } : sortBy.dir === 1 ? { k: c.k, dir: -1 } : { k: "", dir: 1 };
+          lsSet(KS, sortBy); draw();
+        } }, c.l, sortBy.k === c.k ? h("span", { class: "sarr" }, iconSvg(sortBy.dir === 1 ? I.up : I.down)) : null) : h("th", null, c.hl ?? c.l));
+      const picker = (anchor) => {
+        const old = this.root.querySelector(".colpop"); if (old) { old.remove(); return; }
+        const pop = h("div", { class: "colpop card" }, h("div", { class: "mnav-h" }, "Spalten"),
+          cols.filter((c) => !c.fixed).map((c) => h("label", { class: "fchk" },
+            h("input", { type: "checkbox", checked: shownKeys.includes(c.k), onchange: (e) => {
+              shownKeys = e.target.checked ? cols.map((x) => x.k).filter((k) => k === c.k || shownKeys.includes(k)) : shownKeys.filter((k) => k !== c.k);
+              lsSet(KC, shownKeys); draw();
+            } }), h("span", { class: "grow" }, c.l || c.pl))),
+          h("button", { class: "linkbtn", onclick: () => { shownKeys = [...defaults]; lsSet(KC, shownKeys); pop.remove(); draw(); } }, "Standard wiederherstellen"));
+        const r = anchor.getBoundingClientRect(), hr = this.root.host.getBoundingClientRect();
+        pop.style.top = `${r.bottom - hr.top + 4}px`; pop.style.right = `${hr.right - r.right}px`;
+        this.root.appendChild(pop);
+        const close = (e) => { if (!e.composedPath().includes(pop) && !e.composedPath().includes(anchor)) { pop.remove(); window.removeEventListener("pointerdown", close, true); } };
+        setTimeout(() => window.addEventListener("pointerdown", close, true));
+      };
+      const COLS_ICON = "M3 5v14h18V5H3m2 2h4v10H5V7m6 0h2v10h-2V7m4 0h4v10h-4V7z";
+      box.appendChild(h("table", { class: "itemtab" + (opts.cls ? " " + opts.cls : "") },
+        h("tr", null, shown.map(th), h("th", { class: "colpick" }, iconBtn(COLS_ICON, "Spalten ein-/ausblenden", (e) => picker(e.currentTarget)))),
+        parts.map(([head, part]) => [
+          head ? h("tr", { class: "lgroup-row" }, h("td", { colspan: shown.length + 1 }, opts.groupHead(head, part.length))) : null,
+          part.map((r) => {
+          let tr = h("tr", opts.tr ? opts.tr(r) : null,
+            shown.map((c) => h("td", { style: { ...(c.nowrap ? { whiteSpace: "nowrap" } : {}), ...(c.tdStyle || {}) } }, c.cell(r))),
+            h("td", { style: { whiteSpace: "nowrap" } }, opts.actions ? opts.actions(r) : null));
+          if (opts.menu) tr = withMenu(tr, () => opts.menu(r));
+          if (opts.wrap) tr = opts.wrap(tr, r) || tr;
+          return tr;
+        })])));
+      if (!list.length && opts.empty) box.appendChild(h("p", { class: "muted" }, opts.empty));
+      if (opts.after) opts.after(box, list);
+    };
+    draw();
+    return box;
   }
 
   copy(t) {
@@ -518,7 +601,10 @@ class SignagePanel extends HTMLElement {
 
   tab_items() {
     const f = this.itemFilter;
-    for (const k of ["tags", "badges", "allergens", "photos", "english"]) if (!Array.isArray(f[k])) f[k] = [];
+    const FKEYS = ["planned", "tags", "badges", "allergens", "photos", "english"];
+    for (const k of FKEYS) if (!Array.isArray(f[k])) f[k] = [];
+    // planned price changes: one option per date (valid_from in the future), "__none" = nothing planned
+    const plannedKeys = (i) => { const d = plannedPrices(i).map((e) => e.valid_from); return d.length ? d : ["__none"]; };
     const ls = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
     const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
     const hasPhoto = (i) => !!(i.image_id && this.mediaById(i.image_id));
@@ -598,6 +684,7 @@ class SignagePanel extends HTMLElement {
       if (skip !== "allergens" && f.allergens.length && !allergenKeys(i).some((a) => f.allergens.includes(a))) return false;
       if (skip !== "photos" && f.photos.length && !f.photos.includes(hasPhoto(i) ? "yes" : "no")) return false;
       if (skip !== "english" && f.english.length && !f.english.includes(enState(i))) return false;
+      if (skip !== "planned" && f.planned.length && !plannedKeys(i).some((d) => f.planned.includes(d))) return false;
       return true;
     };
     const defaultOrder = (a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || ci(a.name, b.name);
@@ -695,7 +782,8 @@ class SignagePanel extends HTMLElement {
       const sel = f[key];
       const box = h("div", { class: "fgroup" }, options.map(([v, l, hint]) => {
         const n = this.data.items.filter((i) => matches(i, key) && ({ tags: () => tagsOf(i).includes(v), badges: () => (badgeOf(i) || "__none") === v,
-          allergens: () => allergenKeys(i).includes(v), photos: () => (hasPhoto(i) ? "yes" : "no") === v, english: () => enState(i) === v })[key]()).length;
+          allergens: () => allergenKeys(i).includes(v), photos: () => (hasPhoto(i) ? "yes" : "no") === v, english: () => enState(i) === v,
+          planned: () => plannedKeys(i).includes(v) })[key]()).length;
         return h("label", { class: "fchk" + (n ? "" : " zero"), title: hint || "" },
           h("input", { type: "checkbox", checked: sel.includes(v), onchange: (e) => {
             f[key] = e.target.checked ? [...sel, v] : sel.filter((x) => x !== v); this.render(); } }),
@@ -707,10 +795,14 @@ class SignagePanel extends HTMLElement {
     const allTags = [...new Set(this.data.items.flatMap(tagsOf))].sort(ci);
     const allBadges = [...new Set(this.data.items.map(badgeOf).filter(Boolean))].sort(ci);
     const extraAllergens = [...new Set(this.data.items.flatMap((i) => parseAllergens(i.allergens).extra))].sort(ci);
-    const anyFilter = ["tags", "badges", "allergens", "photos", "english"].some((k) => f[k].length);
+    const plannedDates = [...new Map(this.data.items.flatMap((i) => plannedPrices(i)).map((e) => [e.valid_from, e.label || ""])).entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    f.planned = f.planned.filter((d) => d === "__none" || plannedDates.some(([x]) => x === d)); // past dates drop out
+    const anyFilter = FKEYS.some((k) => f[k].length);
     nav.append(h("div", { class: "mnav-h fhead", style: { marginTop: "16px" } }, h("span", { class: "grow" }, "Filter"),
-      anyFilter ? h("button", { class: "linkbtn", onclick: () => { for (const k of ["tags", "badges", "allergens", "photos", "english"]) f[k] = []; this.render(); } }, "alle zurücksetzen") : null));
+      anyFilter ? h("button", { class: "linkbtn", onclick: () => { for (const k of FKEYS) f[k] = []; this.render(); } }, "alle zurücksetzen") : null));
     nav.append(...[
+      plannedDates.length ? group("planned", "Preisänderung vorgemerkt", [...plannedDates.map(([d, l]) => [d, `ab ${fmtDate(d)}${l ? " – " + l : ""}`, "Produkte mit geplantem Preis ab diesem Tag"]),
+        ["__none", "keine geplant"]]) : null,
       group("tags", "Tags", allTags.map((t) => [t, t])),
       group("badges", "Badges", [...allBadges.map((b) => [b, b]), ["__none", "keine"]]),
       group("allergens", "Allergene", [...Object.entries(ALLERGENS).map(([c, n]) => [c, `${c} – ${n}`]), ...extraAllergens.map((x) => [x, x]),
@@ -735,9 +827,7 @@ class SignagePanel extends HTMLElement {
     if (tab === "cats") return this.categoriesCard(head, tabBar);
     if (tab === "prices") return this.pricesCard(head, tabBar);
     const title = f.category ? (f.category === "__none" ? "Ohne Kategorie" : this.catName(f.category)) : f.type === "drink" ? "Getränke" : f.type === "food" ? "Speisen" : "Alle Produkte";
-    const wrap = h("div", { class: "card", style: { margin: 0 } },
-      head,
-      tabBar,
+    const wrap = h("div", { style: { minWidth: 0 } },
       h("div", { class: "row", style: { margin: "0 0 12px" } },
         h("h3", { style: { margin: 0 } }, title), countInfo,
         h("span", { class: "grow" }),
@@ -746,7 +836,9 @@ class SignagePanel extends HTMLElement {
         btn("+ Produkt", () => this.editItem({ type: f.type || (f.category && (this.data.categories.find((c) => c.id === f.category) || {}).type) || "food", active: true, category: f.category === "__none" ? "" : f.category || "" }), "primary")),
       listBox);
     renderList();
-    return h("div", { class: "mlayout" }, nav, wrap);
+    nav.classList.remove("card");
+    nav.classList.add("mnav-in");
+    return h("div", { class: "card", style: { margin: 0 } }, head, tabBar, h("div", { class: "mlayout" }, nav, wrap));
   }
 
   // allergens in the product dialog: summary line, expands to the check list
@@ -878,6 +970,20 @@ class SignagePanel extends HTMLElement {
       const items = this.data.items
         .filter((i) => (!f.category || i.category === f.category) && (!f.type || this.itemType(i) === f.type) && (!q || i.name.toLowerCase().includes(q)))
         .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name, "de"));
+      // sortable headers (like the product table); empty values always last
+      if (!this.priceSort) { try { this.priceSort = JSON.parse(localStorage.getItem("signage_price_sort")) || null; } catch (e) { /* ignore */ } }
+      const ps = this.priceSort || { k: "", dir: 1 };
+      const SK = {
+        name: (i) => i.name || "", cat: (i) => [this.catSort(i.category), i.sort || 0],
+        price: (i) => priceAt(i, today).price, price2: (i) => priceAt(i, today).price2,
+        np: (i) => (edits[i.id] || {}).price ?? null, np2: (i) => (edits[i.id] || {}).price2 ?? null,
+      };
+      if (ps.k && SK[ps.k]) {
+        const emp = (v) => v === null || v === undefined || v === "";
+        const c = (x, y) => (Array.isArray(x) ? (x[0] - y[0]) || (x[1] - y[1]) : typeof x === "number" ? x - y : String(x).localeCompare(String(y), "de", { sensitivity: "base" }));
+        items.sort((a, b) => { const x = SK[ps.k](a), y = SK[ps.k](b); if (emp(x) || emp(y)) return emp(x) ? (emp(y) ? 0 : 1) : -1; return c(x, y) * ps.dir; });
+      }
+      const HEAD = [["Produkt", "name"], ["Kategorie", "cat"], ["Preis aktuell", "price"], ["Neuer Preis", "np"], [""], ["2. Preis aktuell", "price2"], ["Neuer 2. Preis", "np2"], [""]];
       const inputs = [];
       const cell = (i, key, cur) => {
         const e = edits[i.id] || {};
@@ -895,8 +1001,12 @@ class SignagePanel extends HTMLElement {
         inputs.push(inp);
         return [h("td", null, inp), diff];
       };
-      listBox.appendChild(h("table", { class: "pricetab" },
-        h("tr", null, ["Produkt", "Kategorie", "Preis aktuell", "Neuer Preis", "", "2. Preis aktuell", "Neuer 2. Preis", ""].map((t) => h("th", null, t))),
+      listBox.appendChild(h("table", { class: "pricetab itemtab" },
+        h("tr", null, HEAD.map(([t, k]) => (k ? h("th", { class: "sortable" + (ps.k === k ? " on" : ""), title: "Klicken zum Sortieren", onclick: () => {
+          this.priceSort = ps.k !== k ? { k, dir: 1 } : ps.dir === 1 ? { k, dir: -1 } : { k: "", dir: 1 };
+          try { localStorage.setItem("signage_price_sort", JSON.stringify(this.priceSort)); } catch (e) { /* ignore */ }
+          draw();
+        } }, t, ps.k === k ? h("span", { class: "sarr" }, iconSvg(ps.dir === 1 ? I.up : I.down)) : null) : h("th", null, t)))),
         items.map((i) => {
           const cur = priceAt(i, today);
           return h("tr", { class: i.active === false ? "inactive" : "" },
@@ -1415,19 +1525,18 @@ class SignagePanel extends HTMLElement {
         }
         content.appendChild(box);
       } else {
-        content.appendChild(h("table", null,
-          h("tr", null, ["", "Name", "Datei", "Maße", "Größe", "Verwendet in", ""].map((t) => h("th", null, t))),
-          list.map((m) => {
-            const used = this.mediaUsage(m.id);
-            return draggableCard(h("tr", null,
-              h("td", null, this.thumbImg(m, { class: "thumb", draggable: false })),
-              h("td", null, h("b", null, m.name)),
-              h("td", { class: "muted", style: { fontSize: "12px", wordBreak: "break-all" } }, m.filename || ""),
-              h("td", { style: { whiteSpace: "nowrap" } }, `${m.width}×${m.height}`),
-              h("td", { style: { whiteSpace: "nowrap" } }, fmtBytes(m.bytes), h("div", { class: "muted", style: { fontSize: "12px" } }, "Original " + fmtBytes(m.orig_bytes || 0))),
-              h("td", { style: { fontSize: "12px" } }, used || h("span", { class: "muted" }, "–")),
-              h("td", { style: { whiteSpace: "nowrap" } }, actions(m, used))), m);
-          })));
+        content.appendChild(this.smartTable("media_" + folder, [
+          { k: "thumb", l: "Vorschau", hl: "", cell: (m) => this.thumbImg(m, { class: "thumb", draggable: false }) },
+          { k: "name", l: "Name", fixed: true, sort: (m) => m.name || "", cell: (m) => h("b", null, m.name) },
+          { k: "file", l: "Datei", sort: (m) => m.filename || null, tdStyle: { fontSize: "12px", wordBreak: "break-all", color: "var(--muted)" }, cell: (m) => m.filename || "" },
+          { k: "dims", l: "Maße", nowrap: true, sort: (m) => (m.width || 0) * (m.height || 0) || null, cell: (m) => `${m.width}×${m.height}` },
+          { k: "size", l: "Größe", nowrap: true, sort: (m) => m.bytes || null,
+            cell: (m) => [fmtBytes(m.bytes), h("div", { class: "muted", style: { fontSize: "12px" } }, "Original " + fmtBytes(m.orig_bytes || 0))] },
+          { k: "used", l: "Verwendet in", sort: (m) => this.mediaUsage(m.id) || null, tdStyle: { fontSize: "12px" }, cell: (m) => this.mediaUsage(m.id) || h("span", { class: "muted" }, "–") },
+        ], list, {
+          actions: (m) => actions(m, this.mediaUsage(m.id)),
+          wrap: (tr, m) => draggableCard(tr, m),
+        }));
       }
     };
 
@@ -1514,14 +1623,19 @@ class SignagePanel extends HTMLElement {
           await loadFonts(this.fontList());
           this.render();
         }, "primary")),
-      h("table", { style: { marginTop: "12px" } },
-        h("tr", null, ["Familie", "Stärke", "Stil", "Vorschau", ""].map((t) => h("th", null, t))),
-        this.data.fonts.map((f) => h("tr", null, h("td", null, f.family), h("td", null, weightLabel(f.weight)), h("td", null, f.style === "italic" ? "Kursiv" : "Normal"),
-          h("td", { style: { fontFamily: `"${f.family}"`, fontWeight: f.weight, fontStyle: f.style, fontSize: "20px" } }, "Pizza Margherita 12,90 €"),
-          h("td", { style: { whiteSpace: "nowrap" } },
-            h("a", { href: `${MEDIA_URL}/fonts/${f.file}`, download: f.filename || f.file, class: "iconbtn", title: "Datei herunterladen (TTF/OTF …)" }, iconSvg(I.download)),
-            iconBtn(I.pack, "Als Paket exportieren (mit Familie, Stärke, Stil – für den Import auf einem anderen System)", () => this.exportMedia([], [f], `Schrift-${f.family}-${f.weight}${f.style === "italic" ? "-kursiv" : ""}`)),
-            iconBtn(I.del, "Löschen", () => this.remove("fonts", f.id, f.family), "danger"))))));
+      this.smartTable("fonts", [
+        { k: "family", l: "Familie", fixed: true, sort: (f) => f.family || "", cell: (f) => f.family },
+        { k: "weight", l: "Stärke", sort: (f) => Number(f.weight) || 400, cell: (f) => weightLabel(f.weight) },
+        { k: "style", l: "Stil", sort: (f) => f.style || "normal", cell: (f) => (f.style === "italic" ? "Kursiv" : "Normal") },
+        { k: "preview", l: "Vorschau", cell: (f) => h("span", { style: { fontFamily: `"${f.family}"`, fontWeight: f.weight, fontStyle: f.style, fontSize: "20px" } }, "Pizza Margherita 12,90 €") },
+      ], this.data.fonts, {
+        style: { marginTop: "12px" },
+        defaultOrder: (a, b) => String(a.family).localeCompare(String(b.family), "de") || (Number(a.weight) - Number(b.weight)) || String(a.style).localeCompare(String(b.style)),
+        actions: (f) => [
+          h("a", { href: `${MEDIA_URL}/fonts/${f.file}`, download: f.filename || f.file, class: "iconbtn", title: "Datei herunterladen (TTF/OTF …)" }, iconSvg(I.download)),
+          iconBtn(I.pack, "Als Paket exportieren (mit Familie, Stärke, Stil – für den Import auf einem anderen System)", () => this.exportMedia([], [f], `Schrift-${f.family}-${f.weight}${f.style === "italic" ? "-kursiv" : ""}`)),
+          iconBtn(I.del, "Löschen", () => this.remove("fonts", f.id, f.family), "danger")],
+      }));
   }
 
   // ================================================================== LAYOUTS
@@ -1612,13 +1726,7 @@ class SignagePanel extends HTMLElement {
       const groupHead = (head, n) => h("h3", { class: "lgroup" }, iconSvg(head[1]), head[0], h("span", { class: "cnt" }, n));
       if (this.layoutView === "list" && groups[0][0]) {
         // one table (aligned columns) with a heading row per group
-        let table = null;
-        for (const [head, part] of groups) {
-          const t = renderPart(part).querySelector("table");
-          if (!table) { table = t; content.appendChild(table); t.firstChild.after(h("tr", { class: "lgroup-row" }, h("td", { colspan: 9 }, groupHead(head, part.length)))); continue; }
-          table.appendChild(h("tr", { class: "lgroup-row" }, h("td", { colspan: 9 }, groupHead(head, part.length))));
-          table.append(...[...t.children].slice(1));
-        }
+        content.appendChild(renderPart(list, groups, groupHead));
         return;
       }
       for (const [head, part] of groups) {
@@ -1626,7 +1734,7 @@ class SignagePanel extends HTMLElement {
         content.appendChild(renderPart(part));
       }
     };
-    const renderPart = (list) => {
+    const renderPart = (list, groups, groupHead) => {
       const content = h("div", { class: "lpart" });
       if (this.layoutView === "grid") {
         const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" } });
@@ -1640,25 +1748,36 @@ class SignagePanel extends HTMLElement {
         }
         content.appendChild(grid);
       } else {
-        content.appendChild(h("table", null,
-          h("tr", null, ["", "Name", "Format", "Zweck", "Tags", "Aktiv", "Gewichtung", "Anteil", ""].map((t) => h("th", null, t))),
-          list.map((lay) => withMenu(h("tr", { class: lay.enabled === false ? "inactive" : "", ondblclick: () => this.openLayout(lay) },
-            h("td", null, preview(lay, 120, { height: "48px", width: "auto", display: "block" })),
-            h("td", null, h("b", null, lay.name)),
-            h("td", { style: { whiteSpace: "nowrap" } }, this.formatLabel(lay.width, lay.height)),
-            h("td", null, PURPOSE[lay.purpose || "item"]),
-            h("td", null, tagPills(lay)),
-            h("td", null, h("input", { type: "checkbox", checked: lay.enabled !== false, title: "Aktiv (wird in der Zufallsauswahl verwendet)",
-              onchange: async (e) => { await this.save("layouts", { id: lay.id, enabled: e.target.checked }); } })),
-            h("td", null, lay.weight || 1),
-            h("td", { style: { whiteSpace: "nowrap" } }, (() => {
+        const dragRow = (el, lay) => {
+          el.draggable = true;
+          el.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-signage-layout", lay.id); e.dataTransfer.effectAllowed = "move"; });
+          return el;
+        };
+        content.appendChild(this.smartTable("layouts", [
+          { k: "preview", l: "Vorschau", hl: "", cell: (lay) => preview(lay, 120, { height: "48px", width: "auto", display: "block" }) },
+          { k: "name", l: "Name", fixed: true, sort: (lay) => lay.name || "", cell: (lay) => h("b", null, lay.name) },
+          { k: "format", l: "Format", nowrap: true, sort: (lay) => [lay.width / lay.height, lay.width], cell: (lay) => this.formatLabel(lay.width, lay.height) },
+          { k: "purpose", l: "Zweck", sort: (lay) => PURPOSE[lay.purpose || "item"], cell: (lay) => PURPOSE[lay.purpose || "item"] },
+          { k: "tags", l: "Tags", sort: (lay) => (lay.tags || []).join(", ") || null, cell: (lay) => tagPills(lay) },
+          { k: "enabled", l: "Aktiv", sort: (lay) => (lay.enabled === false ? 1 : 0),
+            cell: (lay) => h("input", { type: "checkbox", checked: lay.enabled !== false, title: "Aktiv (wird in der Zufallsauswahl verwendet)",
+              onchange: async (e) => { await this.save("layouts", { id: lay.id, enabled: e.target.checked }); } }) },
+          { k: "weight", l: "Gewichtung", sort: (lay) => Number(lay.weight || 1), cell: (lay) => lay.weight || 1 },
+          { k: "share", l: "Anteil", nowrap: true, sort: (lay) => { const sh = this.layoutShare(lay); return sh ? sh.pct : null; },
+            cell: (lay) => {
               const sh = this.layoutShare(lay);
               return sh ? h("span", { title: sh.text + (sh.restricted ? " – eingeschränkt auf bestimmte Kategorien/Typen, dort entsprechend mehr" : "") },
                 `${sh.pct} %${sh.restricted ? " *" : ""}`) : "–";
-            })()),
-            h("td", null, actions(lay))), () => layMenu(lay)))));
+            } },
+        ], list, {
+          tr: (lay) => ({ class: lay.enabled === false ? "inactive" : "", ondblclick: () => this.openLayout(lay) }),
+          actions: (lay) => actions(lay),
+          menu: (lay) => layMenu(lay),
+          wrap: dragRow,
+          groups, groupHead,
+        }));
       }
-      [...content.querySelectorAll(":scope > .grid > .card, :scope > table > tr:not(:first-child)")].forEach((el, i) => {
+      [...content.querySelectorAll(":scope > .grid > .card")].forEach((el, i) => {
         el.draggable = true;
         el.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-signage-layout", list[i].id); e.dataTransfer.effectAllowed = "move"; });
       });
@@ -2405,25 +2524,34 @@ class SignagePanel extends HTMLElement {
           h("h2", { class: "grow", style: { margin: 0 } }, "Alle Events"),
           check({ v: !!this.showPastEvents }, "v", `Vergangene Events anzeigen (${pastCount})`, { onChange: (v) => { this.showPastEvents = v; this.render(); } })),
         rows.length ? null : h("p", { class: "muted" }, "Keine anstehenden Events."),
-        h("table", null, h("tr", null, ["", "Titel", "Art", "Zeitraum", "Zeit", "Gruppen", ""].map((t) => h("th", null, t))),
-          rows.map((e) => withMenu(h("tr", { class: e.enabled === false ? "inactive" : "", ondblclick: () => this.editEvent(clone(e)) },
-            h("td", null, h("span", { class: "dot " + (active.has(e.id) ? "on" : ""), title: active.has(e.id) ? "gerade aktiv" : "" })),
-            h("td", null, h("b", null, e.title), evPower(e).on ? h("span", { class: "pill" }, "TVs ein") : null, evPower(e).off ? h("span", { class: "pill" }, "TVs aus") : null),
-            h("td", null, e.mode === "theme" ? ["Tags ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]),
-            h("td", null, `${fmtDate(e.date_from) || "∞"} – ${fmtDate(e.date_to) || "∞"}`, (e.weekdays || []).length ? h("div", { class: "muted" }, e.weekdays.map((w) => WEEKDAYS[w]).join(", ")) : null),
-            h("td", null, e.time_from || e.time_to ? `${e.time_from || "00:00"}–${e.time_to || "24:00"}` : "ganztägig"),
-            h("td", null, (e.targets || []).length ? `alle + ${e.targets.length} ${e.targets.length > 1 ? "Ausnahmen" : "Ausnahme"}`
-              : (e.groups || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : "alle"),
-            h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editEvent(clone(e))),
-              iconBtn(I.copy, "Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })),
-              iconBtn(I.del, "Löschen", () => this.remove("events", e.id, e.title), "danger"))), () => [
+        this.smartTable("events", [
+          { k: "active", l: "Gerade aktiv", hl: "", sort: (e) => (active.has(e.id) ? 0 : 1),
+            cell: (e) => h("span", { class: "dot " + (active.has(e.id) ? "on" : ""), title: active.has(e.id) ? "gerade aktiv" : "" }) },
+          { k: "title", l: "Titel", fixed: true, sort: (e) => e.title || "",
+            cell: (e) => [h("b", null, e.title), evPower(e).on ? h("span", { class: "pill" }, "TVs ein") : null, evPower(e).off ? h("span", { class: "pill" }, "TVs aus") : null] },
+          { k: "mode", l: "Art", sort: (e) => (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1],
+            cell: (e) => (e.mode === "theme" ? ["Tags ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]) },
+          { k: "range", l: "Zeitraum", sort: (e) => [e.date_from || "0000", e.date_to || "9999"],
+            cell: (e) => [`${fmtDate(e.date_from) || "∞"} – ${fmtDate(e.date_to) || "∞"}`, (e.weekdays || []).length ? h("div", { class: "muted" }, e.weekdays.map((w) => WEEKDAYS[w]).join(", ")) : null] },
+          { k: "time", l: "Zeit", sort: (e) => e.time_from || e.time_to ? `${e.time_from || "00:00"}${e.time_to || "24:00"}` : "",
+            cell: (e) => (e.time_from || e.time_to ? `${e.time_from || "00:00"}–${e.time_to || "24:00"}` : "ganztägig") },
+          { k: "groups", l: "Gruppen", sort: (e) => ((e.groups || []).length && !(e.targets || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : ""),
+            cell: (e) => ((e.targets || []).length ? `alle + ${e.targets.length} ${e.targets.length > 1 ? "Ausnahmen" : "Ausnahme"}`
+              : (e.groups || []).length ? e.groups.map((g) => (this.data.groups.find((x) => x.id === g) || {}).name).join(", ") : "alle") },
+        ], rows, {
+          tr: (e) => ({ class: e.enabled === false ? "inactive" : "", ondblclick: () => this.editEvent(clone(e)) }),
+          actions: (e) => [iconBtn(I.edit, "Bearbeiten", () => this.editEvent(clone(e))),
+            iconBtn(I.copy, "Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })),
+            iconBtn(I.del, "Löschen", () => this.remove("events", e.id, e.title), "danger")],
+          menu: (e) => [
             ["Bearbeiten", () => this.editEvent(clone(e))],
             ["Duplizieren", () => this.editEvent({ ...clone(e), id: undefined, title: e.title + " (Kopie)" })],
             [e.enabled === false ? "Aktivieren" : "Deaktivieren", async () => { await this.save("events", { id: e.id, enabled: e.enabled === false }); this.render(); }],
             e.date_from ? ["Im Kalender zeigen", () => { const [y, mo] = e.date_from.split("-").map(Number); this.calMonth = new Date(y, mo - 1, 1); this.render(); }] : null,
             "-",
             ["Löschen", () => this.remove("events", e.id, e.title), "danger"],
-          ])))));
+          ],
+        })));
   }
 
   editEvent(e) {
@@ -2879,32 +3007,43 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "card" },
         h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "TV-Gruppen"),
           btn("+ Gruppe", () => this.editGroup({ name: "", power_mode: "opening_hours", schedule: [], presentation_id: "" }), "primary")),
-        h("table", { style: { marginTop: "8px" } }, h("tr", null, ["Name", "Standard-Präsentation", "Schaltung", "Fernseher", ""].map((t) => h("th", null, t))),
-          this.data.groups.map((g) => h("tr", null, h("td", null, h("b", null, g.name)),
-            h("td", null, (this.data.presentations.find((p) => p.id === g.presentation_id) || { name: "– global –" }).name,
+        this.smartTable("groups", [
+          { k: "name", l: "Name", fixed: true, sort: (g) => g.name || "", cell: (g) => h("b", null, g.name) },
+          { k: "pres", l: "Standard-Präsentation", sort: (g) => (this.data.presentations.find((p) => p.id === g.presentation_id) || {}).name || "",
+            cell: (g) => [(this.data.presentations.find((p) => p.id === g.presentation_id) || { name: "– global –" }).name,
               (g.pres_schedule || []).filter((x) => x.presentation_id).map((x) => h("div", { class: "muted", style: { fontSize: "12px" } },
-                `${(x.days || []).length ? x.days.map((i) => WEEKDAYS[i]).join(", ") : "täglich"} ${x.from}–${x.to || "24:00"}: ${(this.data.presentations.find((p) => p.id === x.presentation_id) || { name: "?" }).name}`))),
-            h("td", null, (POWER_MODES.find(([k]) => k === g.power_mode) || [0, g.power_mode])[1]),
-            h("td", null, this.data.displays.filter((d) => d.group_id === g.id).map((d) => h("span", { class: "pill" }, d.name))),
-            h("td", null, iconBtn(I.edit, "Bearbeiten", () => this.editGroup(clone(g))), iconBtn(I.del, "Löschen", () => this.remove("groups", g.id, g.name), "danger")))))),
+                `${(x.days || []).length ? x.days.map((i) => WEEKDAYS[i]).join(", ") : "täglich"} ${x.from}–${x.to || "24:00"}: ${(this.data.presentations.find((p) => p.id === x.presentation_id) || { name: "?" }).name}`))] },
+          { k: "power", l: "Schaltung", sort: (g) => (POWER_MODES.find(([k]) => k === g.power_mode) || [0, g.power_mode])[1], cell: (g) => (POWER_MODES.find(([k]) => k === g.power_mode) || [0, g.power_mode])[1] },
+          { k: "tvs", l: "Fernseher", sort: (g) => this.data.displays.filter((d) => d.group_id === g.id).length,
+            cell: (g) => this.data.displays.filter((d) => d.group_id === g.id).map((d) => h("span", { class: "pill" }, d.name)) },
+        ], this.data.groups, {
+          style: { marginTop: "8px" },
+          tr: (g) => ({ ondblclick: () => this.editGroup(clone(g)) }),
+          actions: (g) => [iconBtn(I.edit, "Bearbeiten", () => this.editGroup(clone(g))), iconBtn(I.del, "Löschen", () => this.remove("groups", g.id, g.name), "danger")],
+        })),
       h("div", { class: "card" },
         h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Fernseher / Display Casts"),
           btn("+ Fernseher", () => this.editDisplay({ name: `TV ${this.data.displays.length + 1}`, group_id: (this.data.groups[0] || {}).id || "", width: 3840, height: 2160, rotation: 0 }), "primary")),
-        h("table", { style: { marginTop: "8px" } }, h("tr", null, ["", "Name", "Gruppe", "Format", "Player-URL", "Steuerung", ""].map((t) => h("th", null, t))),
-          this.data.displays.map((d) => {
-            const ds = ((this.status || {}).displays || []).find((x) => x.id === d.id) || {};
-            return h("tr", null,
-              h("td", null, h("span", { class: "dot " + (ds.online ? "on" : "off") })),
-              h("td", null, h("b", null, d.name)),
-              h("td", null, (this.data.groups.find((g) => g.id === d.group_id) || { name: "–" }).name),
-              h("td", null, `${d.width}×${d.height}`, d.rotation ? ` ⟳${d.rotation}°` : ""),
-              h("td", null, h("span", { class: "mono" }, ds.url || ""), iconBtn(I.copy, "Kopieren", () => this.copy(ds.url || ""))),
-              h("td", { style: { fontSize: "12px" } }, d.power_entity || h("span", { class: "muted" }, "keine"), d.url_script ? h("div", { class: "muted" }, "URL: " + d.url_script) : null),
-              h("td", { style: { whiteSpace: "nowrap" } },
-                iconBtn(I.eye, "Vorschau", () => this.previewDisplay(d)),
-                iconBtn(I.edit, "Bearbeiten", () => this.editDisplay(clone(d))),
-                iconBtn(I.del, "Löschen", () => this.remove("displays", d.id, d.name), "danger")));
-          })),
+        (() => {
+          const dsOf = (d) => ((this.status || {}).displays || []).find((x) => x.id === d.id) || {};
+          const grp = (d) => (this.data.groups.find((g) => g.id === d.group_id) || {}).name;
+          return this.smartTable("displays", [
+            { k: "online", l: "Online", hl: "", sort: (d) => (dsOf(d).online ? 0 : 1), cell: (d) => h("span", { class: "dot " + (dsOf(d).online ? "on" : "off") }) },
+            { k: "name", l: "Name", fixed: true, sort: (d) => d.name || "", cell: (d) => h("b", null, d.name) },
+            { k: "group", l: "Gruppe", sort: (d) => grp(d) || null, cell: (d) => grp(d) || "–" },
+            { k: "format", l: "Format", sort: (d) => [d.width * d.height, d.rotation || 0], cell: (d) => [`${d.width}×${d.height}`, d.rotation ? ` ⟳${d.rotation}°` : ""] },
+            { k: "url", l: "Player-URL", cell: (d) => [h("span", { class: "mono" }, dsOf(d).url || ""), iconBtn(I.copy, "Kopieren", () => this.copy(dsOf(d).url || ""))] },
+            { k: "control", l: "Steuerung", sort: (d) => d.power_entity || null, tdStyle: { fontSize: "12px" },
+              cell: (d) => [d.power_entity || h("span", { class: "muted" }, "keine"), d.url_script ? h("div", { class: "muted" }, "URL: " + d.url_script) : null] },
+          ], this.data.displays, {
+            style: { marginTop: "8px" },
+            tr: (d) => ({ ondblclick: () => this.editDisplay(clone(d)) }),
+            actions: (d) => [
+              iconBtn(I.eye, "Vorschau", () => this.previewDisplay(d)),
+              iconBtn(I.edit, "Bearbeiten", () => this.editDisplay(clone(d))),
+              iconBtn(I.del, "Löschen", () => this.remove("displays", d.id, d.name), "danger")],
+          });
+        })(),
         h("p", { class: "muted", style: { fontSize: "13px" } },
           "Die Player-URL im UniFi Connect beim Display Cast Pro als „Web“-Quelle eintragen. Jeder Fernseher hat seine eigene, geheime URL (keine Anmeldung nötig). Mit ?debug=1 wird eine Info-Einblendung angezeigt.")));
   }

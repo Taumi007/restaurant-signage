@@ -29,6 +29,7 @@ svg.i.s{width:15px;height:15px}
 .seg button.on{background:var(--ui-accent);color:var(--ui-accent-ink);font-weight:700}
 .btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--ui-line);background:var(--ui-panel2);padding:5px 11px;border-radius:9px;cursor:pointer;white-space:nowrap}
 .btn:hover{border-color:var(--ui-accent)}
+.btn:disabled{opacity:.4;cursor:default;border-color:var(--ui-line)}
 .btn.sm{padding:3px 8px;font-size:12.5px}
 .btn.primary{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent);font-weight:700}
 .chip{border:1px solid var(--ui-line);background:none;border-radius:99px;padding:3px 10px;cursor:pointer;font-size:12.5px;color:var(--ui-muted)}
@@ -123,7 +124,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pnum{position:absolute;left:-40px;top:0;color:#5e6763;font-size:13px;width:30px;text-align:right}
 
 .page{
-  --pbg:#fff; --ink:#231f20; --green:#004e29; --muted:#5a5657; --rule:#cfcfcf; --gold:#f4b223;
+  --pbg:#fff; --ink:#231f20; --green:#005028; --muted:#5a5657; --rule:#cfcfcf; --gold:#f4b223;
   background:var(--pbg);color:var(--ink);position:relative;overflow:hidden;
   line-height:1.28;display:flex;flex-direction:column;box-shadow:0 6px 30px rgba(0,0,0,.45)
 }
@@ -161,6 +162,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .free.sel{outline:1.5px dashed var(--green);outline-offset:-3px}
 .el{position:absolute;cursor:move;touch-action:none;white-space:pre-line;line-height:1.45}
 .el img{display:block;width:100%;pointer-events:none}
+.el.free-r img{height:100%;object-fit:fill}
 .el .ph{border:.4mm dashed var(--muted);color:var(--muted);font-size:8pt;text-align:center;padding:4mm 1mm}
 .el.sel{outline:1px solid #39a0ff;outline-offset:.6mm}
 .el:not(.sel):hover{outline:1px dashed #39a0ff88;outline-offset:.6mm}
@@ -178,7 +180,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
   .app,.main{display:block;height:auto}
   .desk{overflow:visible;background:#fff}
   .pages{zoom:1!important;gap:0;display:block;padding:0}
-  .page{--pbg:#fff!important;--ink:#231f20!important;--green:#004e29!important;--muted:#5a5657!important;--rule:#cfcfcf!important;--gold:#f4b223!important;
+  .page{--pbg:#fff!important;--ink:#231f20!important;--green:#005028!important;--muted:#5a5657!important;--rule:#cfcfcf!important;--gold:#f4b223!important;
         box-shadow:none;break-after:page;outline:none!important}
   .pwrap:last-child .page{break-after:auto}
   .head{background:var(--hbg)!important}
@@ -222,6 +224,8 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-ar" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
 </svg>`;
 
@@ -235,6 +239,7 @@ const MARKUP = `<div class="app">
     <div class="grp"><span class="lbl">Preise gültig am</span>
       <input type="date" id="pdate"><span id="dateChips" class="grp"></span></div>
     <div class="spacer"></div>
+    <div class="grp"><button class="btn sm" id="undoBtn" title="Rückgängig (Strg/Cmd + Z)"><svg class="i s"><use href="#i-undo"/></svg></button><button class="btn sm" id="redoBtn" title="Wiederholen (Strg/Cmd + Umschalt + Z)"><svg class="i s"><use href="#i-redo"/></svg></button></div>
     <span class="status" id="status"></span>
     <div class="grp"><span class="lbl">Vorschau</span>
       <div class="seg" id="modeSeg"><button data-v="dark"><svg class="i s"><use href="#i-moon"/></svg>Dunkel</button><button data-v="light"><svg class="i s"><use href="#i-sun"/></svg>Druck</button></div></div>
@@ -353,7 +358,7 @@ function startEditor(host, getHass) {
     const base = fams.has("Frutiger LT Std") ? "Frutiger LT Std" : "sans-serif";
     R = `${base}|400|normal`; B = `${base}|700|normal`;
   }
-  const ROLES = { ink: ["Text", "#231f20", "#ebe8e1"], green: ["Akzent (Grün)", "#004e29", "#97d6ad"], muted: ["Grau", "#5a5657", "#b4bbb6"], gold: ["Gold", "#f4b223", "#f2c35e"], white: ["Weiß", "#ffffff", "#ffffff"] };
+  const ROLES = { ink: ["Text", "#231f20", "#ebe8e1"], green: ["Akzent (Grün)", "#005028", "#97d6ad"], muted: ["Grau", "#5a5657", "#b4bbb6"], gold: ["Gold", "#f4b223", "#f2c35e"], white: ["Weiß", "#ffffff", "#ffffff"] };
   const colorCss = (c, dark) => ROLES[c] ? (c === "white" ? "#fff" : `var(--${c})`) : dark ? `color-mix(in oklab, ${c} 45%, #fff)` : c;
   const colorOf = (c) => ROLES[c] ? (c === "white" ? "#fff" : `var(--${c})`) : c;
   const swatch = (c) => ROLES[c] ? ROLES[c][1] : c;
@@ -433,6 +438,7 @@ function startEditor(host, getHass) {
     if (!S.doc) return;
     pending.add(S.doc);
     setStatus("dirty");
+    hist(); clearTimeout(histTimer); histTimer = setTimeout(checkpoint, 400); undoBtns();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, 700);
   }
@@ -450,6 +456,37 @@ function startEditor(host, getHass) {
       setStatus("error", e.message);
     }
   }
+  // ----- Rückgängig / Wiederholen: Schnappschüsse je Dokument, nachdem eine Änderung zur Ruhe gekommen ist
+  const HIST = {};
+  let histTimer = null, dragging = false;
+  const hist = (id = S.doc) => HIST[id] || (HIST[id] = { u: [JSON.stringify(DOCS[id])], r: [] });
+  function checkpoint() {
+    clearTimeout(histTimer); histTimer = null;
+    if (dragging) { histTimer = setTimeout(checkpoint, 400); return; }
+    if (!S.doc || !DOCS[S.doc]) return;
+    const H = hist(), cur = JSON.stringify(doc());
+    if (H.u[H.u.length - 1] !== cur) { H.u.push(cur); if (H.u.length > 200) H.u.shift(); H.r.length = 0; }
+    undoBtns();
+  }
+  function undoBtns() {
+    const H = S.doc && DOCS[S.doc] ? hist() : { u: [], r: [] };
+    const u = document.getElementById("undoBtn"), r = document.getElementById("redoBtn");
+    if (u) u.disabled = H.u.length < 2 && !histTimer;
+    if (r) r.disabled = !H.r.length;
+  }
+  function stepHist(dir) {
+    if (histTimer) checkpoint();
+    const H = hist();
+    if (dir < 0) { if (H.u.length < 2) return; H.r.push(H.u.pop()); }
+    else { if (!H.r.length) return; H.u.push(H.r.pop()); }
+    DOCS[S.doc] = JSON.parse(H.u[H.u.length - 1]);
+    const d = doc();
+    if (S.sel && !d.blocks.some((b) => b.id === S.sel)) S.sel = S.el = null;
+    if (S.el && !d.blocks.some((b) => (b.els || []).some((x) => x.id === S.el))) S.el = null;
+    render();
+    clearTimeout(histTimer); histTimer = null; undoBtns();
+  }
+
   function setStatus(s, msg) {
     saveState = s;
     const el = document.getElementById("status");
@@ -584,8 +621,9 @@ function startEditor(host, getHass) {
   }
   function freeEls(b) {
     return (b.els || []).map((e) => {
-      const pos = `left:${e.x}mm;top:${e.y}mm;width:${e.w}mm;`;
-      const sel = S.el === e.id ? " sel" : "";
+      const freeR = e.k === "img" && e.free && e.h;
+      const pos = `left:${e.x}mm;top:${e.y}mm;width:${e.w}mm;${freeR ? `height:${e.h}mm;` : ""}`;
+      const sel = (S.el === e.id ? " sel" : "") + (freeR ? " free-r" : "");
       if (e.k === "img") {
         const src = imgSrc(e.src), dark = e.srcDark && imgSrc(e.srcDark) ? `<img class="l-dark" src="${imgSrc(e.srcDark)}" alt="">` : "";
         const inner = src ? `<img class="${dark ? "l-light" : ""}" src="${src}" alt="">${dark}` : `<div class="ph">Bild wählen</div>`;
@@ -669,8 +707,10 @@ function startEditor(host, getHass) {
       if (!e) return;
       if (S.el !== e.id) select(b.id, e.id, false);
       const n = document.querySelector(`.el[data-el="${e.id}"]`), hostEl = n.parentElement;
+      if (histTimer) checkpoint(); // Stand vor dem Ziehen festhalten
+      dragging = true;
       const resize = ev.target.classList.contains("rz");
-      const z = S.zoom * MM, sx = ev.clientX, sy = ev.clientY, o = { x: e.x, y: e.y, w: e.w };
+      const z = S.zoom * MM, sx = ev.clientX, sy = ev.clientY, o = { x: e.x, y: e.y, w: e.w, h: e.h };
       const W = hostEl.clientWidth / MM, H = hostEl.clientHeight / MM;
       const gv = hostEl.querySelector(".guide:not(.h)"), gh = hostEl.querySelector(".guide.h");
       n.setPointerCapture(ev.pointerId);
@@ -678,7 +718,11 @@ function startEditor(host, getHass) {
       const move = (m) => {
         moved = true;
         const dx = (m.clientX - sx) / z, dy = (m.clientY - sy) / z;
-        if (resize) { e.w = Math.max(5, Math.round((o.w + dx) * 2) / 2); n.style.width = e.w + "mm"; return; }
+        if (resize) {
+          e.w = Math.max(5, Math.round((o.w + dx) * 2) / 2); n.style.width = e.w + "mm";
+          if (e.k === "img" && e.free && o.h) { e.h = Math.max(3, Math.round((o.h + dy) * 2) / 2); n.style.height = e.h + "mm"; } // frei: Breite und Höhe
+          return;
+        }
         let x = Math.round((o.x + dx) * 2) / 2, y = Math.round((o.y + dy) * 2) / 2;
         const hmm = n.offsetHeight / MM, cx = x + e.w / 2, cy = y + hmm / 2;
         const snapX = Math.abs(cx - W / 2) < 2, snapY = Math.abs(cy - H / 2) < 2;
@@ -690,6 +734,7 @@ function startEditor(host, getHass) {
       };
       const up = () => {
         n.removeEventListener("pointermove", move); n.removeEventListener("pointerup", up);
+        dragging = false;
         gv.style.display = gh.style.display = "none";
         if (moved) { save(); inspector(); }
       };
@@ -697,6 +742,11 @@ function startEditor(host, getHass) {
     });
   }
   const onKey = (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && /^[zy]$/i.test(ev.key)) {
+      const t = document.activeElement;
+      if (t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && !["checkbox", "range", "color"].includes(t.type)))) return; // Textfelder: eigenes Rückgängig
+      ev.preventDefault(); stepHist(ev.key.toLowerCase() === "y" || ev.shiftKey ? 1 : -1); return;
+    }
     if (!S.el || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     const [b, e] = findEl(S.sel, S.el);
     if (!e) return;
@@ -904,6 +954,11 @@ function startEditor(host, getHass) {
   function elPanel(b, e) {
     let h = `<h3><svg class="i"><use href="#${e.k === "img" ? "i-img" : "i-text"}"/></svg>${e.k === "img" ? "Bild" : "Text"} <span style="text-transform:none;font-weight:400">in „${esc(blockLabel(b))}“</span></h3>`;
     h += `<div class="f3"><label class="f"><span>X (mm)</span>${num("e.x", e.x)}</label><label class="f"><span>Y (mm)</span>${num("e.y", e.y)}</label><label class="f"><span>Breite (mm)</span>${num("e.w", e.w)}</label></div>`;
+    if (e.k === "img") {
+      h += `<label class="chk"><input type="checkbox" data-act="lockRatio"${e.free ? "" : " checked"}>Seitenverhältnis sperren (Original)</label>`;
+      if (e.free) h += `<div class="f3"><label class="f"><span>Höhe (mm)</span>${num("e.h", e.h || 0)}</label></div>`;
+      else h += `<p class="hint">Die Höhe ergibt sich aus dem Bild. Ohne Sperre lassen sich Breite und Höhe getrennt ziehen (Bild wird verzerrt).</p>`;
+    }
     h += `<div class="btns"><button class="btn sm" data-act="centerX">Waagrecht zentrieren</button></div>`;
     if (e.k === "img") {
       h += `<div class="imgprev">${imgSrc(e.src) ? `<img src="${imgSrc(e.src)}" alt="">` : `<span class="hint">Kein Bild</span>`}</div>
@@ -1048,6 +1103,10 @@ function startEditor(host, getHass) {
       else if (a === "pickImg") { pickMedia((id) => { e.src = id; render(); }); return; }
       else if (a === "pickDark") { pickMedia((id) => { e.srcDark = id; render(); }); return; }
       else if (a === "noDark") delete e.srcDark;
+      else if (a === "lockRatio") {
+        if (btn.checked) { delete e.free; delete e.h; }
+        else { const n = document.querySelector(`.el[data-el="${e.id}"]`); e.free = true; e.h = Math.max(3, Math.round((n ? n.offsetHeight / MM : e.w) * 2) / 2); }
+      }
       else if (a === "centerX") { const hostEl = document.querySelector(`.free[data-id="${b.id}"]`); if (hostEl) e.x = Math.round((hostEl.clientWidth / MM - e.w) / 2 * 10) / 10; }
       else if (a === "align") e.align = btn.dataset.v;
       else if (a === "dupEl") { const ne = clone(e); ne.id = newId("e"); ne.y += 8; b.els.push(ne); S.el = ne.id; }
@@ -1129,7 +1188,7 @@ function startEditor(host, getHass) {
       ["head", () => ({ t: "head", text: { de: "Zwischenüberschrift", en: "" } })],
       ["free", () => ({ t: "free", name: "Freie Fläche", els: [txt(10, 20, 60, "Text", "", { align: "left" })] })],
     ];
-    if (!doc().blocks.some((b) => b.t === "header")) opts.push(["header", () => ({ t: "header", h: 30, bg: "#004e29", els: [txt(10, 8, 120, "Titel", "", { fs: 24, color: "white", align: "left", font: B })] })]);
+    if (!doc().blocks.some((b) => b.t === "header")) opts.push(["header", () => ({ t: "header", h: 30, bg: "#005028", els: [txt(10, 8, 120, "Titel", "", { fs: 24, color: "white", align: "left", font: B })] })]);
     m.innerHTML = opts.map(([t], i) => `<button data-i="${i}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg>${TYPES[t].n}</button>`).join("");
     m.querySelectorAll("button").forEach((bt) => { bt.onclick = () => { m.remove(); const nb = opts[+bt.dataset.i][1](); if (nb.t === "header") { nb.id = newId("b"); nb.els.forEach((e) => { e.id = newId("e"); }); doc().blocks.unshift(nb); S.sel = nb.id; S.el = null; render(); } else addB(nb); }; });
     host.appendChild(m);
@@ -1180,7 +1239,7 @@ function startEditor(host, getHass) {
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => { flashMsg = ""; deskNote(); }, 4000);
   }
-  function render(persist = true) { if (persist) save(); else saveUi(); syncTop(); renderPages(); renderOutline(); inspector(); }
+  function render(persist = true) { if (S.doc && DOCS[S.doc]) hist(); if (persist) save(); else saveUi(); syncTop(); renderPages(); renderOutline(); inspector(); undoBtns(); }
 
   /* ---------- Live-Aktualisierung ---------- */
   let liveOk = false, unsub = null, reloadTimer = null, dataVersion = null;
@@ -1271,6 +1330,8 @@ function startEditor(host, getHass) {
       document.querySelectorAll("#pages .sel").forEach((n) => n.classList.remove("sel"));
     });
     document.addEventListener("keydown", onKey);
+    document.getElementById("undoBtn").onclick = () => stepHist(-1);
+    document.getElementById("redoBtn").onclick = () => stepHist(1);
     host._cleanup = () => { document.removeEventListener("keydown", onKey); if (unsub) unsub(); flush(); };
 
     render(false);

@@ -21,6 +21,9 @@ const WEIGHTS = FONT_WEIGHTS;
 // icons (24x24 paths)
 const FRAME = "M3 3h18v1.5H3zM3 19.5h18V21H3zM3 3h1.5v18H3zM19.5 3H21v18h-1.5z";
 const P = {
+  undo: "M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0112.5 10.5c3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z",
+  redo: "M18.4 10.6C16.55 9 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16a8 8 0 017.6-5.5c1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z",
+  ratio: "M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3a2 2 0 00-2 2v14a2 2 0 002 2h18a2 2 0 002-2V5a2 2 0 00-2-2zm0 16H3V5h18v14z",
   text: "M5 4h14v3h-5.5v13h-3V7H5z",
   rect: "M3 6h18v12H3z",
   ellipse: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z",
@@ -120,8 +123,74 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   // dirty = layout differs from the last saved state (not just "something was touched")
   let savedJson = null;
   const isDirty = () => savedJson !== null && JSON.stringify(lay) !== savedJson;
-  const markDirty = () => { dirty = isDirty(); setDirty(saveBtn, dirty); };
-  const onCh = () => { markDirty(); updateBoxes(); scheduleRender(); };
+  const markDirty = () => { dirty = isDirty(); setDirty(saveBtn, dirty); scheduleCheckpoint(); };
+  // undo / redo: snapshots of the whole layout, taken once a change has settled (not on every pointer move)
+  const undoStack = [], redoStack = [];
+  let histTimer = null;
+  const checkpoint = () => {
+    clearTimeout(histTimer); histTimer = null;
+    if (drag) { histTimer = setTimeout(checkpoint, 400); return; } // erst nach dem Loslassen
+    const cur = JSON.stringify(lay);
+    if (undoStack[undoStack.length - 1] === cur) return;
+    undoStack.push(cur);
+    if (undoStack.length > 200) undoStack.shift();
+    redoStack.length = 0;
+    updateUndoBtns();
+  };
+  const scheduleCheckpoint = () => { clearTimeout(histTimer); histTimer = setTimeout(checkpoint, 400); };
+  function restore(json) {
+    const data = JSON.parse(json);
+    for (const k of Object.keys(lay)) delete lay[k];
+    Object.assign(lay, data);
+    selIds = selIds.filter((id) => lay.layers.some((l) => l.id === id));
+    markDirty(); renderAll(); scheduleRender();
+    if (typeof renderPreviewBar === "function") renderPreviewBar();
+    nameInp.value = lay.name || "";
+    clearTimeout(histTimer); histTimer = null;
+  }
+  function undo() {
+    if (histTimer) checkpoint();
+    if (undoStack.length < 2) return;
+    redoStack.push(undoStack.pop());
+    restore(undoStack[undoStack.length - 1]);
+    updateUndoBtns();
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    const s2 = redoStack.pop();
+    undoStack.push(s2);
+    restore(s2);
+    updateUndoBtns();
+  }
+  const undoBtn = h("button", { class: "tbb", title: "Rückgängig (Strg/Cmd + Z)", onclick: (e) => { e.preventDefault(); undo(); } }, icon(P.undo));
+  const redoBtn = h("button", { class: "tbb", title: "Wiederholen (Strg/Cmd + Umschalt + Z)", onclick: (e) => { e.preventDefault(); redo(); } }, icon(P.redo));
+  function updateUndoBtns() {
+    undoBtn.disabled = undoStack.length < 2 && !histTimer;
+    redoBtn.disabled = !redoStack.length;
+  }
+  const onUndoKey = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k !== "z" && k !== "y") return;
+    const t = e.composedPath()[0];
+    if (t && ["INPUT", "TEXTAREA"].includes(t.tagName) && t.type !== "checkbox" && t.type !== "range") return; // text fields keep their own undo
+    e.preventDefault();
+    if (k === "y" || e.shiftKey) redo(); else undo();
+  };
+
+  // image layers: keep the aspect ratio (default on); original ratio of a fixed file, otherwise the current frame
+  const lockRatio = (l) => l.type === "image" && !l.free_ratio;
+  const naturalRatio = (l) => {
+    let m = null;
+    if (l.source === "media") m = app.data.media.find((x) => x.id === l.media_id);
+    else { const it = app.data.items.find((i) => i.id === sampleId); m = it && app.data.media.find((x) => x.id === it.image_id); }
+    return m && m.width && m.height ? m.width / m.height : null;
+  };
+  function applyOriginalRatio(l) {
+    const r = naturalRatio(l);
+    if (r) { l.h = Math.max(4, Math.round(l.w / r)); onCh(); renderProps(); }
+  }
+  const onCh = () => { markDirty(); scheduleCheckpoint(); updateBoxes(); scheduleRender(); };
   const refresh = () => { onCh(); renderProps(); renderRibbon(); };
 
   // ---------------------------------------------------------------- small widgets
@@ -311,6 +380,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (additive) { toggleSelect(id); if (!selIds.includes(id)) return; }
     else if (!selIds.includes(id)) select(id);
     else if (selIds[selIds.length - 1] !== id) { selIds = [...selIds.filter((x) => x !== id), id]; renderAll(); }
+    if (histTimer) checkpoint(); // Stand vor dem Ziehen festhalten
     overlay.setPointerCapture(e.pointerId);
     const mode = e.target.dataset.h || "move";
     drag = { mode, sx: e.clientX, sy: e.clientY,
@@ -331,7 +401,11 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       if (m.includes("s")) l.h = s(o.h + dy);
       if (m.includes("w")) { l.x = s(o.x + dx); l.w = o.w + (o.x - l.x); }
       if (m.includes("n")) { l.y = s(o.y + dy); l.h = o.h + (o.y - l.y); }
-      if (e.shiftKey && o.h && m.length === 2) l.h = Math.round(l.w * (o.h / o.w));
+      const r = lockRatio(l) ? (o.w && o.h ? o.w / o.h : null) : null;
+      if (r && !e.shiftKey) { // locked: the other side follows (Umschalt = frei)
+        if (m === "s" || m === "n") l.w = Math.max(4, Math.round(l.h * r)); else l.h = Math.max(4, Math.round(l.w / r));
+        if (m.includes("n")) l.y = o.y + o.h - l.h;
+      } else if (!r && e.shiftKey && o.h && m.length === 2) l.h = Math.round(l.w * (o.h / o.w));
       if (l.type !== "line") { l.w = Math.max(4, l.w); l.h = Math.max(4, l.h); }
       if (l.type === "line" && Math.abs(l.h) < 20 && Math.abs(o.h) < 1 && !e.shiftKey) l.h = 0;
     }
@@ -344,7 +418,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       if (inp) inp.value = l[k];
     }
   });
-  overlay.addEventListener("pointerup", () => { drag = null; });
+  overlay.addEventListener("pointerup", () => { const was = drag; drag = null; if (was) checkpoint(); });
   overlay.addEventListener("contextmenu", (e) => {
     const box = e.target.closest(".box");
     if (!box) { e.preventDefault(); return; }
@@ -603,6 +677,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   // ---------------------------------------------------------------- ribbon (toolbar above the stage)
   function renderRibbon() {
     ribbon.innerHTML = "";
+    ribbon.append(h("span", { class: "grp" }, undoBtn, redoBtn));
+    updateUndoBtns();
     const list = selectedAll();
     const l = selected();
     const t = l && l.type === "text" ? l : null;
@@ -786,13 +862,28 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     ];
   }
 
+  // width/height typed in: with a locked ratio the other value follows
+  const ratioOf = {};
+  function sizeChanged(l, k) {
+    if (lockRatio(l)) {
+      const rr = ratioOf[l.id + ":wh"] || naturalRatio(l);
+      if (rr) {
+        if (k === "w") l.h = Math.max(4, Math.round(l.w / rr)); else l.w = Math.max(4, Math.round(l.h * rr));
+        const other = propPane.querySelector(`[data-k="${k === "w" ? "h" : "w"}"] input`);
+        if (other) other.value = l[k === "w" ? "h" : "w"];
+      }
+    }
+    onCh();
+  }
+
   function posTab(l) {
+    if (l.w && l.h) ratioOf[l.id + ":wh"] = l.w / l.h; // ratio before typing
     const isLine = l.type === "line";
     return [
       h("div", { class: "two" },
         kf("X (px)", "x", num(l, "x", { onChange: onCh })), kf("Y (px)", "y", num(l, "y", { onChange: onCh })),
-        kf(isLine ? "Δ X (px)" : "Breite (px)", "w", num(l, "w", { onChange: onCh })),
-        kf(isLine ? "Δ Y (px)" : "Höhe (px)", "h", num(l, "h", { onChange: onCh }))),
+        kf(isLine ? "Δ X (px)" : "Breite (px)", "w", num(l, "w", { onChange: () => sizeChanged(l, "w") })),
+        kf(isLine ? "Δ Y (px)" : "Höhe (px)", "h", num(l, "h", { onChange: () => sizeChanged(l, "h") }))),
       h("div", { class: "lbl muted", style: { fontSize: "12px", margin: "6px 0 2px" } }, "Anordnen"),
       h("div", { class: "row", style: { gap: "4px" } },
         tbb(P.centerH, "Horizontal zentrieren", () => centerSel("h")),
@@ -812,7 +903,12 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   function imageTab(l) {
     return [
       field("Quelle", sel(l, "source", [["item", "Produktfoto (aus Datenbank)"], ["media", "Feste Datei (Logo, Grafik)"]], { onChange: () => { onCh(); renderProps(); } })),
-      (l.source === "media") ? field("Datei", sel(l, "media_id", mediaOptions(), { onChange: onCh })) : null,
+      (l.source === "media") ? field("Datei", sel(l, "media_id", mediaOptions(), { onChange: () => { if (lockRatio(l)) applyOriginalRatio(l); else onCh(); } })) : null,
+      h("div", { class: "row", style: { gap: "8px", margin: "2px 0 8px", flexWrap: "wrap" } },
+        check(l, "free_ratio", "Seitenverhältnis sperren", { invert: true, onChange: (free) => { if (!free) applyOriginalRatio(l); else onCh(); renderProps(); } }),
+        h("button", { class: "btn small", title: l.source === "media" ? "Höhe an das Seitenverhältnis der Datei anpassen" : "Höhe an das Seitenverhältnis des Vorschau-Produktfotos anpassen",
+          onclick: () => applyOriginalRatio(l) }, "Original-Seitenverhältnis")),
+      h("div", { class: "muted", style: { fontSize: "12px", margin: "-4px 0 8px" } }, "Gesperrt: beim Ziehen und bei Breite/Höhe passt sich die andere Seite an (Umschalt beim Ziehen = frei)."),
       field("Einpassen", sel(l, "fit", [["cover", "Füllen (zuschneiden)"], ["contain", "Einpassen (ganz sichtbar)"], ["stretch", "Strecken"]], { onChange: onCh })),
       h("div", { class: "two" },
         field("Fokus X (0–1)", num(l, "focus_x", { step: 0.05, min: 0, max: 1, onChange: onCh })),
@@ -979,6 +1075,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   const ro = new ResizeObserver(() => fit());
   ro.observe(stageWrap);
   savedJson = JSON.stringify(lay); // after all defaults were applied
+  undoStack.push(savedJson); updateUndoBtns();
+  root.addEventListener("keydown", onUndoKey);
   root.isDirty = isDirty;
   root.cleanup = () => { ro.disconnect(); if (fxRun) fxRun.stop(); };
   return root;

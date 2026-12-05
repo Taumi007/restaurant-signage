@@ -111,7 +111,11 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
   einer geplanten Preisänderung drucken, bevor sie gilt.
 * Dunkle Vorschau zum Arbeiten; gedruckt wird immer schwarz auf weiß. „Drucken / PDF“ öffnet den Druckdialog
   (für eine PDF „Als PDF speichern“, Ränder „Keine“).
-* Die Dokumente werden in Home Assistant gespeichert (Sammlung `print_docs`, auch im Export enthalten).
+* Die Dokumente werden automatisch in Home Assistant gespeichert (knapp eine Sekunde nach jeder Änderung,
+  Anzeige oben rechts; Sammlung `print_docs`, auch im Export enthalten) – einen Speichern-Knopf braucht es nicht.
+* Rückgängig/Wiederholen (Strg/Cmd + Z, Strg/Cmd + Umschalt + Z) – auch im Layout-Editor.
+* Bilder behalten standardmäßig ihr Seitenverhältnis; abgeschaltet lassen sich Breite und Höhe getrennt ziehen
+  (ebenso im Layout-Editor, dort mit Knopf „Original-Seitenverhältnis“).
 
 ### Welche Präsentation läuft?
 

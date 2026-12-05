@@ -524,6 +524,7 @@ tr.inactive td{opacity:.45}
 .mlayout{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:start}
 @media (max-width:700px){.mlayout{grid-template-columns:1fr}}
 .mnav{padding:10px;position:sticky;top:0;max-height:calc(100vh - 140px);overflow-y:auto}
+.mnav.mnav-in{padding:0 12px 0 0;border-right:1px solid var(--line);max-height:calc(100vh - 200px)}
 .mnav-h{font-size:12px;color:var(--muted);text-transform:uppercase;margin:2px 6px 8px}
 .mfolder{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;border:2px dashed transparent;font-size:14px}
 .mfolder:hover{background:rgba(127,127,127,.12)}
