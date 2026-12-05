@@ -115,7 +115,33 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .mgrid span{font-size:12px;color:var(--ui-ink);background:var(--ui-panel);border-radius:5px;padding:0 5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .loading{display:flex;align-items:center;justify-content:center;height:100vh;color:var(--ui-muted)}
 
-.desk{overflow:auto;background:var(--desk);position:relative;overscroll-behavior:contain}
+.center{display:flex;flex-direction:column;min-width:0;min-height:0}
+.ptools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}
+.ptools .tg{display:flex;align-items:center;gap:2px}
+.ptools .tg + .tg{padding-left:10px;border-left:1px solid var(--ui-line)}
+.ptools .spacer + .tg{border-left:0;padding-left:0}
+.tb{display:inline-flex;align-items:center;gap:6px;height:30px;min-width:30px;justify-content:center;border:1px solid transparent;background:none;border-radius:7px;cursor:pointer;color:var(--ui-ink);padding:0 6px}
+.tb.txt{padding:0 9px}
+.tb:hover:not(:disabled){background:var(--ui-panel2);border-color:var(--ui-line)}
+.tb.on{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
+.tb:disabled{opacity:.35;cursor:default}
+.ptools input[type=range]{width:80px;margin:0 2px}
+.legend{display:none;align-items:center;gap:3px}
+.legend.on{display:inline-flex}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-left:5px}
+.legend .lm,.gl .m{background:rgba(255,155,40,.38)}
+.legend .lp,.gl .p{background:rgba(70,200,120,.38)}
+.legend .lg,.gl .g{background:rgba(190,110,255,.32)}
+.legend .lc{border:1px dashed #4aa8ff}
+.gl{position:absolute;inset:0;pointer-events:none;z-index:6}
+.gl div{position:absolute}
+.gl .c{outline:1px dashed rgba(74,168,255,.75);outline-offset:-.5px}
+.gl .c.blkc{outline:1px solid rgba(74,168,255,.9)}
+.gl .c.hov{outline:2px solid #ff4fa3;outline-offset:-1px}
+.ginfo{position:fixed;z-index:50;display:none;pointer-events:none;background:rgba(20,24,22,.96);border:1px solid var(--ui-line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.45;color:var(--ui-ink);max-width:340px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.ginfo b{color:var(--ui-accent)}
+.ginfo .k{color:var(--ui-muted)}
+.desk{flex:1;overflow:auto;background:var(--desk);position:relative;overscroll-behavior:contain}
 .desk-note{position:sticky;top:10px;left:0;z-index:5;display:flex;justify-content:center;height:0;pointer-events:none}
 .desk-note span{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;background:rgba(26,31,29,.92);border:1px solid var(--ui-line);border-radius:99px;padding:5px 14px;font-size:12.5px;color:var(--ui-muted);height:max-content}
 .desk-note span.flash{color:var(--ui-accent);border-color:var(--ui-accent)}
@@ -176,7 +202,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 
 @media print{
   html,body,restaurant-signage-print{background:#fff!important;height:auto}
-  .top,.side,.desk-note,.pnum,.guide,.rz,.fold,.menu,.modal-back{display:none!important}
+  .top,.side,.desk-note,.pnum,.guide,.rz,.fold,.menu,.modal-back,.ptools,.gl,.ginfo{display:none!important}
   .app,.main{display:block;height:auto}
   .desk{overflow:visible;background:#fff}
   .pages{zoom:1!important;gap:0;display:block;padding:0}
@@ -226,6 +252,10 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+  <symbol id="i-guides" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="2 2"/><rect x="7" y="7" width="10" height="10"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
 </svg>`;
 
@@ -239,12 +269,9 @@ const MARKUP = `<div class="app">
     <div class="grp"><span class="lbl">Preise gültig am</span>
       <input type="date" id="pdate"><span id="dateChips" class="grp"></span></div>
     <div class="spacer"></div>
-    <div class="grp"><button class="btn sm" id="undoBtn" title="Rückgängig (Strg/Cmd + Z)"><svg class="i s"><use href="#i-undo"/></svg></button><button class="btn sm" id="redoBtn" title="Wiederholen (Strg/Cmd + Umschalt + Z)"><svg class="i s"><use href="#i-redo"/></svg></button></div>
     <span class="status" id="status"></span>
     <div class="grp"><span class="lbl">Vorschau</span>
       <div class="seg" id="modeSeg"><button data-v="dark"><svg class="i s"><use href="#i-moon"/></svg>Dunkel</button><button data-v="light"><svg class="i s"><use href="#i-sun"/></svg>Druck</button></div></div>
-    <div class="grp" style="width:200px" title="Zoom: auch Strg/Cmd + Mausrad"><svg class="i" style="color:var(--ui-muted)"><use href="#i-zoom"/></svg><input type="range" id="zoom" min="0.2" max="3" step="0.05"><span class="zoomval" id="zoomVal"></span>
-      <button class="btn sm" id="fit" title="Breite einpassen"><svg class="i s"><use href="#i-fit"/></svg></button></div>
     <button class="btn primary" id="exportBtn" title="Druckdialog öffnen – dort „Als PDF speichern“ wählen, Ränder: Keine"><svg class="i"><use href="#i-print"/></svg>Drucken / PDF</button>
   </header>
   <div class="main">
@@ -255,10 +282,21 @@ const MARKUP = `<div class="app">
         <button class="btn sm" id="addBlock"><svg class="i s"><use href="#i-plus"/></svg>Block</button></div></div>
       <div class="scroll"><div class="outline" id="outline"></div></div>
     </aside>
-    <section class="desk" id="desk">
-      <div class="desk-note"><span id="deskNote"></span></div>
-      <div class="pages" id="pages"></div>
-    </section>
+    <div class="center">
+      <div class="ptools" id="ptools">
+        <div class="tg"><button class="tb" id="undoBtn" title="Rückgängig (Strg/Cmd + Z)"><svg class="i s"><use href="#i-undo"/></svg></button><button class="tb" id="redoBtn" title="Wiederholen (Strg/Cmd + Umschalt + Z)"><svg class="i s"><use href="#i-redo"/></svg></button></div>
+        <div class="tg"><button class="tb txt" id="tbAdd" title="Block nach der Auswahl einfügen"><svg class="i s"><use href="#i-plus"/></svg>Block</button><button class="tb" id="tbBreak" title="Seitenumbruch einfügen"><svg class="i s"><use href="#i-break"/></svg></button><button class="tb" id="tbCol" title="Spaltenumbruch einfügen"><svg class="i s"><use href="#i-colbreak"/></svg></button></div>
+        <div class="tg"><button class="tb" id="tbUp" title="Block nach oben"><svg class="i s"><use href="#i-up"/></svg></button><button class="tb" id="tbDown" title="Block nach unten"><svg class="i s"><use href="#i-down"/></svg></button><button class="tb" id="tbDup" title="Duplizieren"><svg class="i s"><use href="#i-copy"/></svg></button><button class="tb" id="tbDel" title="Entfernen (Entf)"><svg class="i s"><use href="#i-trash"/></svg></button></div>
+        <div class="tg"><button class="tb txt" id="tbGuides" title="Abstände anzeigen: Außenabstand, Innenabstand und Zeilenabstand jedes Elements einfärben (wird nicht gedruckt) – Element mit der Maus zeigen für Details"><svg class="i s"><use href="#i-guides"/></svg>Abstände</button></div>
+        <div class="spacer"></div>
+        <div class="tg" title="Zoom: auch Strg/Cmd + Mausrad"><button class="tb" id="zoomOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><input type="range" id="zoom" min="0.2" max="3" step="0.05"><button class="tb" id="zoomIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button><span class="zoomval" id="zoomVal"></span><button class="tb" id="fit" title="Breite einpassen"><svg class="i s"><use href="#i-fit"/></svg></button></div>
+      </div>
+      <section class="desk" id="desk">
+        <div class="desk-note"><span id="deskNote"></span></div>
+        <div class="pages" id="pages"></div>
+      </section>
+    </div>
+    <div class="ginfo" id="ginfo"></div>
     <aside class="side r">
       <div class="tabs" id="tabs"><button data-v="sel">Auswahl</button><button data-v="doc">Dokument</button><button data-v="sty">Textstile</button></div>
       <div class="scroll"><div class="insp" id="insp"></div></div>
@@ -297,7 +335,7 @@ function startEditor(host, getHass) {
   let byId = {}, catById = {}, mediaById = {};
   let DOCS = {};
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-  const S = { doc: null, lang: "de", date: today(), mode: "dark", zoom: 0.75, sel: null, el: null, tab: "sel" };
+  const S = { doc: null, lang: "de", date: today(), mode: "dark", zoom: 0.75, sel: null, el: null, tab: "sel", guides: false };
   try { Object.assign(S, JSON.parse(localStorage.getItem("signage-print-ui") || "{}")); } catch (e) { /* ignore */ }
   if (!S.keepDate) S.date = today();
   S.sel = null; S.el = null;
@@ -429,7 +467,7 @@ function startEditor(host, getHass) {
 
   // ----- Speichern: Bedienzustand lokal, Dokumente in Home Assistant (verzögert)
   const saveUi = () => { try {
-    localStorage.setItem("signage-print-ui", JSON.stringify({ lang: S.lang, date: S.date, keepDate: S.keepDate, mode: S.mode, zoom: S.zoom, doc: S.doc, tab: S.tab }));
+    localStorage.setItem("signage-print-ui", JSON.stringify({ lang: S.lang, date: S.date, keepDate: S.keepDate, mode: S.mode, zoom: S.zoom, doc: S.doc, tab: S.tab, guides: S.guides }));
   } catch (e) { /* ignore */ } };
   const pending = new Set();
   let saveTimer = null, saveState = "ok";
@@ -607,7 +645,16 @@ function startEditor(host, getHass) {
     if (b.t === "head") return `<div class="h3">${esc(T(b.text))}</div>`;
     return "";
   }
-  const blk = (b) => `<div class="blk${S.sel === b.id && !S.el ? " sel" : ""}" data-id="${b.id}">${renderBlock(b)}</div>`;
+  // Außen-/Innenabstand je Block: Dokument-Standard (d.box), pro Block überschreibbar (b.box)
+  const BOX = [["mt", "Oben"], ["mr", "Rechts"], ["mb", "Unten"], ["ml", "Links"], ["pt", "Oben"], ["pr", "Rechts"], ["pb", "Unten"], ["pl", "Links"]];
+  const boxOf = (b) => { const d = doc().box || {}, o = (b && b.box) || {}; return Object.fromEntries(BOX.map(([k]) => [k, +(o[k] ?? d[k] ?? 0) || 0])); };
+  const blkStyle = (b) => {
+    const x = boxOf(b);
+    if (!BOX.some(([k]) => x[k])) return "";
+    const f = (v) => Math.round(v * 100) / 100;
+    return ` style="margin:${f(x.mt)}mm ${f(x.mr - 1.2)}mm ${f(x.mb)}mm ${f(x.ml - 1.2)}mm;padding:${f(x.pt)}mm ${f(x.pr + 1.2)}mm ${f(x.pb)}mm ${f(x.pl + 1.2)}mm"`;
+  };
+  const blk = (b) => `<div class="blk${S.sel === b.id && !S.el ? " sel" : ""}" data-id="${b.id}"${blkStyle(b)}>${renderBlock(b)}</div>`;
   function renderBody(bs) {
     let out = "", i = 0;
     while (i < bs.length) {
@@ -697,6 +744,88 @@ function startEditor(host, getHass) {
     el.querySelectorAll(".blk[data-id]").forEach((n) => n.addEventListener("click", (e) => { e.stopPropagation(); select(n.dataset.id, null, false); }));
     el.querySelectorAll(".free").forEach((n) => n.addEventListener("pointerdown", (e) => { if (e.target.closest(".el")) return; e.stopPropagation(); select(n.dataset.id, null, false); }));
     el.querySelectorAll(".el").forEach(bindDrag);
+    drawGuides();
+  }
+
+  /* ---------- Abstände anzeigen (wie Formatierungszeichen, aber für das Layout) ---------- */
+  const GSEL = [
+    [".cols", "Satzspiegel", "Innenabstand = Seitenränder (Dokument → Seitenränder)"],
+    [".col .foot", "Fußbereich der Spalte", "Blöcke mit „unten“"],
+    [".blk", "Block", "Abstände im Block (Auswahl → Abstände) bzw. Standard (Dokument → Block-Abstände)"],
+    [".h2", "Kategorie-Überschrift", "Textstil „Kategorie-Überschriften“: Abstand vor/nach"],
+    [".h2i", "Kategorie-Infotext", "Textstil „Kategorie-Infotext“"],
+    [".dish", "Gericht", "Textstil „Gerichte & Weine: Namen“: Abstand vor/nach"],
+    [".dish .d", "Beschreibung", "Textstil „Beschreibungen“"],
+    [".wine", "Wein", "Textstil „Gerichte & Weine: Namen“: Abstand vor/nach"],
+    [".wine .o", "Wein-Herkunft", "Textstil „Wein-Herkunft“"],
+    [".wine .l", "Wein-Langtext", "Textstil „Wein-Langtext“"],
+    [".pt", "Preisliste", "Textstil „Preislisten: Namen“: Abstand vor (oben, zwischen den Zeilen) und nach (zwischen den Zeilen, unten + 1 mm)"],
+    [".pt > span", "Preislisten-Zelle", "Zeilenabstand = Abstand vor + nach von „Preislisten: Namen“"],
+    [".note", "Hinweis", "Textstil „Hinweise & Empfehlungen“"],
+    [".rec", "Empfehlung", "Textstil „Hinweise & Empfehlungen“"],
+    [".h3", "Zwischenüberschrift", "fest: 2 mm vor, 1 mm nach"],
+  ];
+  const PXMM = 96 / 25.4;
+  function drawGuides() {
+    document.querySelectorAll("#pages .gl").forEach((g) => g.remove());
+    document.getElementById("ptools") && document.getElementById("tbGuides").classList.toggle("on", !!S.guides);
+    deskNote();
+    if (!S.guides) return;
+    document.querySelectorAll("#pages .page").forEach((page) => {
+      const pr = page.getBoundingClientRect(), sc = pr.width / page.offsetWidth || 1;
+      let out = "";
+      const box = (x, y, w, h, cls) => { if (w > 0.3 && h > 0.3) out += `<div class="${cls}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px"></div>`; };
+      let n = 0;
+      for (const [sel] of GSEL) for (const e of page.querySelectorAll(sel)) {
+        if (e.closest(".free, .head")) continue;
+        const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+        const x = (r.left - pr.left) / sc, y = (r.top - pr.top) / sc, w = r.width / sc, hh = r.height / sc;
+        const m = ["Top", "Right", "Bottom", "Left"].map((k) => parseFloat(cs["margin" + k]) || 0);
+        const p = ["Top", "Right", "Bottom", "Left"].map((k) => parseFloat(cs["padding" + k]) || 0);
+        const id = "g" + (n++); e.dataset.g = id;
+        // Außenabstand (orange) um den Rahmen herum
+        if (m[0] > 0) box(x, y - m[0], w, m[0], "m"); if (m[2] > 0) box(x, y + hh, w, m[2], "m");
+        if (m[3] > 0) box(x - m[3], y, m[3], hh, "m"); if (m[1] > 0) box(x + w, y, m[1], hh, "m");
+        // Innenabstand (grün) innerhalb des Rahmens
+        if (p[0]) box(x, y, w, p[0], "p"); if (p[2]) box(x, y + hh - p[2], w, p[2], "p");
+        if (p[3]) box(x, y + p[0], p[3], hh - p[0] - p[2], "p"); if (p[1]) box(x + w - p[1], y + p[0], p[1], hh - p[0] - p[2], "p");
+        out += `<div class="c${e.classList.contains("blk") ? " blkc" : ""}" data-g="${id}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${w.toFixed(1)}px;height:${hh.toFixed(1)}px"></div>`;
+        // Zeilenabstand (violett) in Rastern (Preislisten)
+        const rg = parseFloat(cs.rowGap) || 0;
+        if (cs.display === "grid" && rg > 0) {
+          const rows = new Map();
+          for (const c of e.children) { const cr = c.getBoundingClientRect(); const t = Math.round((cr.top - pr.top) / sc); const b0 = (cr.bottom - pr.top) / sc; rows.set(t, Math.max(rows.get(t) || 0, b0)); }
+          const ts = [...rows.keys()].sort((a, b) => a - b);
+          for (let i = 0; i + 1 < ts.length; i++) { const bot = rows.get(ts[i]); box(x + p[3], bot, w - p[3] - p[1], Math.min(rg, ts[i + 1] - bot), "g"); }
+        }
+      }
+      const g = document.createElement("div"); g.className = "gl"; g.innerHTML = out; page.appendChild(g);
+    });
+  }
+  let hovG = null;
+  function guideInfo(ev) {
+    const tip = document.getElementById("ginfo");
+    if (!S.guides || !ev) { tip.style.display = "none"; if (hovG) hovG.classList.remove("hov"); hovG = null; return; }
+    let e = null, def = null;
+    for (let n = ev.target; n && n.closest && n.closest(".page"); n = n.parentElement) {
+      def = GSEL.find(([sel]) => n.matches(sel)); if (def && n.dataset.g) { e = n; break; }
+    }
+    if (hovG) hovG.classList.remove("hov"); hovG = null;
+    if (!e) { tip.style.display = "none"; return; }
+    const page = e.closest(".page"), c = page.querySelector(`.gl [data-g="${e.dataset.g}"]`);
+    if (c) { c.classList.add("hov"); hovG = c; }
+    const cs = getComputedStyle(e), mm = (v) => (parseFloat(v) / PXMM).toFixed(1).replace(".", ",").replace(",0", "");
+    const four = (k) => ["Top", "Right", "Bottom", "Left"].map((s2) => mm(cs[k + s2])).join(" / ");
+    let name = def[1];
+    if (e.classList.contains("blk")) { const b = doc().blocks.find((x) => x.id === e.dataset.id); if (b) name += ": " + esc(blockLabel(b)) + ((b.box && Object.keys(b.box).length) ? " (eigene Abstände)" : ""); }
+    const rg = parseFloat(cs.rowGap) || 0;
+    tip.innerHTML = `<b>${name}</b><br><span class="k">Außen</span> ${four("margin")} mm<br><span class="k">Innen</span> ${four("padding")} mm` +
+      (cs.display === "grid" && rg ? `<br><span class="k">Zeilen</span> ${mm(cs.rowGap)} mm` : "") + `<br><span class="k">Höhe</span> ${mm(e.getBoundingClientRect().height / ((page.getBoundingClientRect().width / page.offsetWidth) || 1))} mm` +
+      `<br><span class="k">${esc(def[2])}</span>` + `<br><span class="k">Reihenfolge: oben / rechts / unten / links</span>`;
+    tip.style.display = "block";
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = Math.min(window.innerWidth - tw - 8, ev.clientX + 16) + "px";
+    tip.style.top = Math.min(window.innerHeight - th - 8, ev.clientY + 16) + "px";
   }
 
   /* ---------- Freie Elemente: ziehen, Größe ändern ---------- */
@@ -796,6 +925,7 @@ function startEditor(host, getHass) {
       if (its.some(changedAt)) out.push(`<span class="badge info" title="Preise am gewählten Datum geändert">neu</span>`);
     }
     if (b.bottom) out.push(`<span class="m">unten</span>`);
+    if (b.box && Object.keys(b.box).length) out.push(`<svg class="i s" style="color:var(--ui-muted)"><title>Eigene Abstände</title><use href="#i-guides"/></svg>`);
     return out.join("");
   }
   function renderOutline() {
@@ -949,6 +1079,11 @@ function startEditor(host, getHass) {
       h += `<label class="f"><span>Breite</span><select data-k="b.half"><option value="">Volle Breite</option><option value="L"${b.half === "L" ? " selected" : ""}>Halbe Breite – linke Spalte</option><option value="R"${b.half === "R" ? " selected" : ""}>Halbe Breite – rechte Spalte</option></select></label>`;
       h += `<label class="chk"><input type="checkbox" data-k="b.bottom"${b.bottom ? " checked" : ""}>Am Spalten-/Seitenende ausrichten</label>`;
     }
+    if (!["free", "header", "break"].includes(b.t)) {
+      const dflt = doc().box || {}, own = b.box && Object.keys(b.box).length;
+      h += `<h4>Abstände dieses Blocks (mm)</h4>` + boxFields("b", b.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
+      h += `<p class="hint">Leer = Standard aus „Dokument → Block-Abstände“ (grau angezeigt).</p>${own ? `<div class="btns"><button class="btn sm" data-act="resetBox"><svg class="i s"><use href="#i-reset"/></svg>Auf Standard zurücksetzen</button></div>` : ""}`;
+    }
     return h + delBtn(true);
   }
   const delBtn = (dup) => `<div class="btns" style="margin-top:12px">${dup ? `<button class="btn sm" data-act="dupBlock"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button>` : ""}<button class="btn sm" data-act="del"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
@@ -992,6 +1127,9 @@ function startEditor(host, getHass) {
       <h4>Seitenränder (mm)</h4>
       <div class="f4">${[["t", "Oben"], ["r", "Rechts"], ["b", "Unten"], ["l", "Links"]].map(([k, n]) => `<label class="f"><span>${n}</span>${num("d.margin." + k, d.margin[k], 1)}</label>`).join("")}</div>
       <p class="hint">Freie Flächen (Titelseite, Rückseite) sind randlos und ignorieren die Ränder.</p>
+      <h4>Block-Abstände (Standard, mm)</h4>
+      ${boxFields("d", d.box || {}, {})}
+      <p class="hint">Gilt für alle Blöcke im Fließtext (Gerichte, Preislisten, Weine, Hinweise …). Einzelne Blöcke können das unter „Auswahl“ überschreiben. Zum Prüfen: „Abstände“ in der Leiste über der Vorschau.</p>
       <h4>Drucken</h4>
       <p class="hint">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
       <h4>Verwalten</h4>
@@ -1076,6 +1214,15 @@ function startEditor(host, getHass) {
         if (evn === "change" && inp.tagName === "SELECT" && (scope === "b" || scope === "d" || ((scope === "s" || scope === "e") && inp.hasAttribute("data-color")))) inspector();
       });
     });
+    root.querySelectorAll("[data-box]").forEach((inp) => inp.addEventListener("input", () => {
+      const [sc, k] = inp.dataset.box.split(":"), raw = inp.value.trim().replace(",", "."), v = raw === "" ? null : +raw;
+      if (raw !== "" && isNaN(v)) return;
+      const tgt = sc === "d" ? (d.box = d.box || {}) : (b.box = b.box || {});
+      if (v === null || (sc === "d" && v === 0)) delete tgt[k]; else tgt[k] = v;
+      if (sc === "d" && !Object.keys(d.box).length) delete d.box;
+      if (sc === "b" && !Object.keys(b.box).length) delete b.box;
+      save(); renderPages(); renderOutline();
+    }));
     const colorInput = (k) => root.querySelector(`input[type=color][data-k="${k}"]`);
     const applyColor = (k, hex) => { const c = colorInput(k); if (c) { c.value = hex; c.dispatchEvent(new Event("input")); } };
     root.querySelectorAll("[data-hex]").forEach((t) => {
@@ -1098,12 +1245,13 @@ function startEditor(host, getHass) {
     root.querySelectorAll("[data-act]").forEach((btn) => { btn.onclick = () => {
       const a = btn.dataset.act;
       if (a === "del") { d.blocks.splice(d.blocks.indexOf(b), 1); S.sel = null; }
-      else if (a === "dupBlock") { const nb = clone(b); nb.id = newId("b"); d.blocks.splice(d.blocks.indexOf(b) + 1, 0, nb); S.sel = nb.id; }
+      else if (a === "dupBlock") { dupBlock(b); return; }
       else if (a === "addText") { const ne = { id: newId("e"), k: "text", x: 10, y: 20, w: 80, text: { de: "Neuer Text", en: "" }, fs: 10, font: R, color: b.t === "header" ? "white" : "ink", align: "left" }; b.els.push(ne); S.el = ne.id; }
       else if (a === "addImg") { const ne = { id: newId("e"), k: "img", src: "", x: 10, y: 4, w: 30 }; b.els.push(ne); S.el = ne.id; render(); pickMedia((id) => { ne.src = id; render(); }); return; }
       else if (a === "pickImg") { pickMedia((id) => { e.src = id; render(); }); return; }
       else if (a === "pickDark") { pickMedia((id) => { e.srcDark = id; render(); }); return; }
       else if (a === "noDark") delete e.srcDark;
+      else if (a === "resetBox") delete b.box;
       else if (a === "lockRatio") {
         if (btn.checked) { delete e.free; delete e.h; }
         else { const n = document.querySelector(`.el[data-el="${e.id}"]`); e.free = true; e.h = Math.max(3, Math.round((n ? n.offsetHeight / MM : e.w) * 2) / 2); }
@@ -1172,6 +1320,11 @@ function startEditor(host, getHass) {
   }
 
   /* ---------- Block hinzufügen ---------- */
+  function boxFields(scope, vals, ph) {
+    const inp = (k) => `<input type="number" step="0.1" data-box="${scope}:${k}" value="${vals[k] ?? ""}"${ph[k] !== undefined ? ` placeholder="${ph[k]}"` : ""}>`;
+    const row = (t, ks) => `<div class="hint" style="margin:6px 0 2px">${t}</div><div class="f4">${ks.map(([k, n]) => `<label class="f"><span>${n}</span>${inp(k)}</label>`).join("")}</div>`;
+    return row("Außenabstand (margin)", BOX.slice(0, 4)) + row("Innenabstand (padding)", BOX.slice(4));
+  }
   function addMenu(anchor) {
     document.querySelectorAll(".menu").forEach((m) => m.remove());
     const r = anchor.getBoundingClientRect();
@@ -1198,8 +1351,26 @@ function startEditor(host, getHass) {
   const insertAt = () => { const a = doc().blocks; return S.sel ? a.findIndex((x) => x.id === S.sel) + 1 : a.length; };
   const addB = (b) => { b.id = newId("b"); (b.els || []).forEach((e) => { e.id = newId("e"); }); doc().blocks.splice(insertAt(), 0, b); S.sel = b.id; S.el = null; S.tab = "sel"; render(); };
 
+  function dupBlock(b) {
+    const d = doc(), nb = clone(b); nb.id = newId("b"); (nb.els || []).forEach((e) => { e.id = newId("e"); });
+    d.blocks.splice(d.blocks.indexOf(b) + 1, 0, nb); S.sel = nb.id; S.el = null; render();
+  }
+  function moveBlock(dir) {
+    const a = doc().blocks, i = a.findIndex((x) => x.id === S.sel), j = i + dir;
+    if (i < 0 || j < 0 || j >= a.length || a[i].t === "header" || a[j].t === "header") return;
+    [a[i], a[j]] = [a[j], a[i]]; render();
+  }
+  function syncTools() {
+    const a = doc() ? doc().blocks : [], i = a.findIndex((x) => x.id === S.sel), b = a[i];
+    const set = (id, on) => { const n = document.getElementById(id); if (n) n.disabled = !on; };
+    set("tbUp", b && !S.el && i > 0 && b.t !== "header" && a[i - 1].t !== "header");
+    set("tbDown", b && !S.el && i < a.length - 1 && b.t !== "header");
+    set("tbDup", b && b.t !== "header" && b.t !== "break" || (b && S.el));
+    set("tbDel", !!b);
+  }
+
   function select(id, elId, scroll) {
-    S.sel = id; S.el = elId; S.tab = "sel"; renderOutline(); inspector();
+    S.sel = id; S.el = elId; S.tab = "sel"; renderOutline(); inspector(); syncTools();
     document.querySelectorAll("#pages .blk, #pages .free").forEach((n) => n.classList.toggle("sel", n.dataset.id === id && !elId));
     document.querySelectorAll("#pages .el").forEach((n) => n.classList.toggle("sel", n.dataset.el === elId));
     if (scroll) { const n = document.querySelector(elId ? `#pages [data-el="${elId}"]` : `#pages [data-id="${id}"]`); if (n) n.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" }); }
@@ -1230,6 +1401,7 @@ function startEditor(host, getHass) {
     const el = document.getElementById("deskNote");
     if (flashMsg) { el.className = "flash"; el.innerHTML = `<svg class="i s"><use href="#i-sync"/></svg>${esc(flashMsg)}`; return; }
     el.className = "";
+    if (S.guides) { el.innerHTML = `<span class="legend on"><svg class="i s"><use href="#i-guides"/></svg>Abstände:<i class="lm"></i>Außen<i class="lp"></i>Innen<i class="lg"></i>Zeilen<i class="lc"></i>Inhalt · Element zeigen für Details</span>`; return; }
     const when = S.date !== today() ? ` · Preise vom ${fmtDate(S.date)}` : "";
     el.innerHTML = S.mode === "dark"
       ? `<svg class="i s"><use href="#i-moon"/></svg>Dunkle Vorschau zum Arbeiten – gedruckt wird immer schwarz auf weiß${when}`
@@ -1240,7 +1412,7 @@ function startEditor(host, getHass) {
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => { flashMsg = ""; deskNote(); }, 4000);
   }
-  function render(persist = true) { if (S.doc && DOCS[S.doc]) hist(); if (persist) save(); else saveUi(); syncTop(); renderPages(); renderOutline(); inspector(); undoBtns(); }
+  function render(persist = true) { if (S.doc && DOCS[S.doc]) hist(); if (persist) save(); else saveUi(); syncTop(); renderPages(); renderOutline(); inspector(); undoBtns(); syncTools(); }
 
   /* ---------- Live-Aktualisierung ---------- */
   let liveOk = false, unsub = null, reloadTimer = null, dataVersion = null;
@@ -1332,6 +1504,26 @@ function startEditor(host, getHass) {
     });
     document.addEventListener("keydown", onKey);
     document.getElementById("undoBtn").onclick = () => stepHist(-1);
+    document.getElementById("tbAdd").onclick = (ev) => addMenu(ev.currentTarget);
+    document.getElementById("tbBreak").onclick = () => addB(PB());
+    document.getElementById("tbCol").onclick = () => addB(CB());
+    document.getElementById("tbUp").onclick = () => moveBlock(-1);
+    document.getElementById("tbDown").onclick = () => moveBlock(1);
+    document.getElementById("tbDup").onclick = () => {
+      const [b, e] = findEl(S.sel, S.el);
+      if (e) { const ne = clone(e); ne.id = newId("e"); ne.y += 8; b.els.push(ne); S.el = ne.id; render(); return; }
+      const bb = doc().blocks.find((x) => x.id === S.sel); if (bb) dupBlock(bb);
+    };
+    document.getElementById("tbDel").onclick = () => {
+      const d = doc(), [b, e] = findEl(S.sel, S.el);
+      if (e) { b.els = b.els.filter((x) => x !== e); S.el = null; render(); return; }
+      if (b) { d.blocks.splice(d.blocks.indexOf(b), 1); S.sel = null; render(); }
+    };
+    document.getElementById("tbGuides").onclick = () => { S.guides = !S.guides; saveUi(); drawGuides(); guideInfo(null); };
+    document.getElementById("zoomIn").onclick = () => setZoom(Math.round(S.zoom * 1.2 * 20) / 20);
+    document.getElementById("zoomOut").onclick = () => setZoom(Math.round(S.zoom / 1.2 * 20) / 20);
+    desk.addEventListener("mousemove", (e) => { if (S.guides) guideInfo(e); });
+    desk.addEventListener("mouseleave", () => guideInfo(null));
     document.getElementById("redoBtn").onclick = () => stepHist(1);
     host._cleanup = () => { document.removeEventListener("keydown", onKey); if (unsub) unsub(); flush(); };
 

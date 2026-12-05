@@ -114,6 +114,11 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * Die Dokumente werden automatisch in Home Assistant gespeichert (knapp eine Sekunde nach jeder Änderung,
   Anzeige oben rechts; Sammlung `print_docs`, auch im Export enthalten) – einen Speichern-Knopf braucht es nicht.
 * Rückgängig/Wiederholen (Strg/Cmd + Z, Strg/Cmd + Umschalt + Z) – auch im Layout-Editor.
+* Symbolleiste über der Vorschau: Rückgängig/Wiederholen, Block/Umbrüche einfügen, Block verschieben,
+  duplizieren, entfernen, Zoom.
+* **Abstände anzeigen:** färbt Außenabstand, Innenabstand und Zeilenabstand jedes Elements ein (ähnlich den
+  Formatierungszeichen in Word); mit der Maus über ein Element zeigt die Werte in mm und woher sie kommen.
+* Block-Abstände (außen/innen, alle vier Seiten): Standard unter *Dokument*, pro Block unter *Auswahl* überschreibbar.
 * Bilder behalten standardmäßig ihr Seitenverhältnis; abgeschaltet lassen sich Breite und Höhe getrennt ziehen
   (ebenso im Layout-Editor, dort mit Knopf „Original-Seitenverhältnis“).
 
