@@ -137,7 +137,8 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * **Abstand je Produkt** (Gerichte, Preislisten, Weine): fester Abstand über/unter jedem Produkt, damit Produkte mit
   und ohne Beschreibung gleichmäßig stehen – Standard unter *Dokument*, pro Block und in den Vorlagen überschreibbar.
   „Zwischen“ fügt zusätzlich einen leeren Bereich nur zwischen zwei Produkten ein.
-* Vorlagen-Editor: „Auf alle Blöcke anwenden“ setzt alle Blöcke dieser Art im Dokument auf die Vorlage.
+* Vorlagen-Editor: „Auf alle Blöcke anwenden“ setzt alle Blöcke dieser Art im Dokument auf die Vorlage. Blöcke mit
+  eigenen Einstellungen (z. B. engere Abstände) werden aufgelistet und nur nach Bestätigung je Einstellung geändert.
 * Weine: Herkunft & Langtext wahlweise vor dem Preis oder bis unter den Preis umbrechen.
 * Kontextmenüs (Rechtsklick) in Gliederung und Vorschau: einfügen, Umbrüche, verschieben, duplizieren,
   auf Standard zurücksetzen, als Vorlage speichern, zentrieren, entfernen.
