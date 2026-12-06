@@ -251,7 +251,9 @@ class SignagePanel extends HTMLElement {
     this.root.append(style, h("div", { class: "app" },
       h("header", null,
         h("button", { class: "menu", onclick: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) }, icon(I.menu)),
-        h("h1", null, "Restaurant Signage")),
+        h("h1", null, "Restaurant Signage"),
+        h("button", { class: "hbtn", title: "Speisekarten, Flyer und Aushänge zum Drucken gestalten – öffnet in einem eigenen Tab und aktualisiert sich live bei Produktänderungen",
+          onclick: () => window.open("/restaurant-signage-print", "signage-print") }, icon(I.print), h("span", null, "Druckkarten-Editor"))),
       this.updateBar, this.nav, this.main));
     try {
       await this.refresh();
@@ -625,13 +627,16 @@ class SignagePanel extends HTMLElement {
         h("div", { class: key === "price2" && !i.price2 ? "muted" : "" }, i[key] || i[key] === 0 ? this.formatPrice(i[key]) : "–"),
         { kind: "price", value: i[key], onSave: (v) => this.saveField("items", i.id, { [key]: v }) }),
       i[labelKey] ? h("div", { class: "muted", style: { fontSize: "11px", lineHeight: "1.2" } }, i[labelKey]) : null);
+    // geplante Preisänderung direkt in der jeweiligen Preisspalte
+    const schedIn = (i, k) => plannedPrices(i).filter((e) => num_(e[k]) !== null).map((e) => h("div", null, h("span", { class: "sched", style: { marginLeft: 0 }, title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
+      ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e[k])}`)));
     const COLS = [
       { k: "photo", l: "Foto", sort: (i) => (hasPhoto(i) ? 0 : 1),
         cell: (i) => { const m = this.mediaById(i.image_id); return m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" }); } },
       { k: "name", l: "Name", fixed: true, sort: (i) => i.name || "",
         cell: (i) => [
           this.inline(h("b", null, i.name), { value: i.name, onSave: (v) => this.saveField("items", i.id, { name: v }) }),
-          plannedPrices(i).map((e) => h("span", { class: "sched", title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
+          cols.includes("price") ? null : plannedPrices(i).map((e) => h("span", { class: "sched", title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
             ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`)),
           cols.includes("description") ? null : h("div", { class: "muted", style: { fontSize: "12px" } }, (i.description || "").slice(0, 80))] },
       { k: "description", l: "Beschreibung", sort: (i) => i.description || "", cell: (i) => h("div", { class: "muted", style: { fontSize: "13px", maxWidth: "320px" } }, i.description || "") },
@@ -646,8 +651,8 @@ class SignagePanel extends HTMLElement {
           options: [["", "– ohne –"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])],
           onSave: (v) => this.saveField("items", i.id, { category: v }) }) },
       { k: "type", l: "Typ", sort: (i) => this.itemType(i), cell: (i) => (this.itemType(i) === "drink" ? "Getränk" : "Speise") },
-      { k: "price", l: "Preis", nowrap: true, sort: (i) => num_(i.price), cell: (i) => priceCell(i, "price", "price_label") },
-      { k: "price2", l: "2. Preis", nowrap: true, sort: (i) => num_(i.price2), cell: (i) => priceCell(i, "price2", "price2_label") },
+      { k: "price", l: "Preis", nowrap: true, sort: (i) => num_(i.price), cell: (i) => [priceCell(i, "price", "price_label"), schedIn(i, "price")] },
+      { k: "price2", l: "2. Preis", nowrap: true, sort: (i) => num_(i.price2), cell: (i) => [priceCell(i, "price2", "price2_label"), schedIn(i, "price2")] },
       { k: "allergens", l: "Allergene", sort: (i) => { const a = parseAllergens(i.allergens); return a.codes.length || a.extra.length ? a.text : i.allergens_none ? "-" : null; },
         cell: (i) => {
           const a = parseAllergens(i.allergens);
@@ -705,26 +710,57 @@ class SignagePanel extends HTMLElement {
       if (sc) items = items.sort((a, b) => { const va = sc.sort(a), vb = sc.sort(b); const empty = (v) => v === null || v === undefined || v === ""; if (empty(va) || empty(vb)) return cmp(va, vb); return cmp(va, vb) * sortBy.dir; });
       countInfo.textContent = `${items.length} von ${this.data.items.length} Produkten`;
       const shown = COLS.filter((c) => cols.includes(c.k));
+      // Sortieren per Ziehen: in einer Kategorie und ohne Spaltensortierung; danach 10, 20, 30 … neu nummeriert
+      const canDrag = !!f.category && !sortBy.k;
+      const inCat = (i) => f.category === "__none" ? !i.category : i.category === f.category;
+      let dragId = null;
+      const moveItem = async (fromId, toId, after) => {
+        const arr = this.data.items.filter(inCat).sort(defaultOrder);
+        const from = arr.findIndex((x) => x.id === fromId);
+        if (from < 0 || fromId === toId) return;
+        const [m] = arr.splice(from, 1);
+        let to = toId === null ? (after ? arr.length : 0) : arr.findIndex((x) => x.id === toId) + (after ? 1 : 0);
+        arr.splice(Math.max(0, to), 0, m);
+        const changed = arr.map((x, n) => ({ x, sort: (n + 1) * 10 })).filter(({ x, sort }) => x.sort !== sort).map(({ x, sort }) => ({ id: x.id, sort }));
+        if (!changed.length) return;
+        try { await this.api("POST", "/c/items", changed); } catch (e) { this.toast(e.message, true); }
+        await this.refresh();
+      };
+      const dragRow = (tr, i) => {
+        if (!canDrag) return tr;
+        tr.classList.add("dragrow"); tr.draggable = true;
+        tr.addEventListener("dragstart", (e) => { dragId = i.id; e.dataTransfer.effectAllowed = "move"; tr.classList.add("dragging"); });
+        tr.addEventListener("dragend", () => tr.classList.remove("dragging"));
+        const below = (e) => e.clientY > tr.getBoundingClientRect().top + tr.offsetHeight / 2;
+        tr.addEventListener("dragover", (e) => { e.preventDefault(); const b = below(e); tr.classList.toggle("drop-above", !b); tr.classList.toggle("drop-below", b); });
+        tr.addEventListener("dragleave", () => tr.classList.remove("drop-above", "drop-below"));
+        tr.addEventListener("drop", (e) => { e.preventDefault(); const b = below(e); tr.classList.remove("drop-above", "drop-below"); if (dragId) moveItem(dragId, i.id, b); dragId = null; });
+        return tr;
+      };
       const th = (c) => h("th", { class: "sortable" + (sortBy.k === c.k ? " on" : ""), title: "Klicken zum Sortieren",
         onclick: () => {
           sortBy = sortBy.k !== c.k ? { k: c.k, dir: 1 } : sortBy.dir === 1 ? { k: c.k, dir: -1 } : { k: "", dir: 1 };
           lsSet("signage_item_sort", sortBy); renderList();
         } }, c.l, sortBy.k === c.k ? h("span", { class: "sarr" }, iconSvg(sortBy.dir === 1 ? I.up : I.down)) : null);
       listBox.appendChild(h("table", { class: "itemtab" },
-        h("tr", null, shown.map(th), h("th", { class: "colpick" }, iconBtn(COLS_ICON, "Spalten ein-/ausblenden", (e) => colPicker(e.currentTarget)))),
-        items.map((i) => withMenu(h("tr", { class: i.active === false ? "inactive" : "", ondblclick: () => this.editItem(i) },
+        h("tr", null, canDrag ? h("th", { style: { width: "1%" } }) : null, shown.map(th), h("th", { class: "colpick" }, iconBtn(COLS_ICON, "Spalten ein-/ausblenden", (e) => colPicker(e.currentTarget)))),
+        items.map((i) => withMenu(dragRow(h("tr", { class: i.active === false ? "inactive" : "", ondblclick: () => this.editItem(i) },
+          canDrag ? h("td", { class: "handle", title: "Ziehen zum Sortieren" }, iconSvg(I.drag)) : null,
           shown.map((c) => h("td", { style: c.nowrap ? { whiteSpace: "nowrap" } : null }, c.cell(i))),
           h("td", { style: { whiteSpace: "nowrap" } },
             iconBtn(I.edit, "Bearbeiten", () => this.editItem(i)),
             iconBtn(I.copy, "Duplizieren", () => this.editItem({ ...clone(i), id: undefined, name: i.name + " (Kopie)" })),
             iconBtn(I.download, "Plakat als PNG", () => this.exportItemPng(i)),
-            iconBtn(I.del, "Löschen", () => this.remove("items", i.id, i.name), "danger"))), () => {
+            iconBtn(I.del, "Löschen", () => this.remove("items", i.id, i.name), "danger"))), i), () => {
           const m = this.mediaById(i.image_id);
           return [
             ["Bearbeiten", () => this.editItem(i)],
             ["Duplizieren", () => this.editItem({ ...clone(i), id: undefined, name: i.name + " (Kopie)" })],
             [i.active === false ? "Aktivieren" : "Deaktivieren (ausverkauft)", async () => { await this.save("items", { id: i.id, active: i.active === false }); this.render(); }],
             ["Allergene setzen …", (e) => this.allergenPopover(null, i)],
+            canDrag ? "-" : null,
+            canDrag ? ["Ganz nach oben", () => moveItem(i.id, null, false)] : null,
+            canDrag ? ["Ganz nach unten", () => moveItem(i.id, null, true)] : null,
             "-",
             ["Plakat als PNG", () => this.exportItemPng(i)],
             m ? ["Foto bearbeiten / zuschneiden", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }] : null,
@@ -733,6 +769,7 @@ class SignagePanel extends HTMLElement {
           ];
         }))));
       if (!items.length) listBox.appendChild(h("p", { class: "muted" }, "Keine Produkte für diese Auswahl."));
+      else if (!canDrag) listBox.appendChild(h("p", { class: "muted", style: { fontSize: "12px" } }, f.category ? "Zum Sortieren per Ziehen die Spaltensortierung aufheben (Spaltenkopf klicken, bis kein Pfeil mehr steht)." : "Reihenfolge ändern: links eine Kategorie wählen, dann Produkte am Griff ziehen."));
     };
     const COLS_ICON = "M3 5v14h18V5H3m2 2h4v10H5V7m6 0h2v10h-2V7m4 0h4v10h-4V7z";
     const colPicker = (anchor) => {
@@ -812,18 +849,11 @@ class SignagePanel extends HTMLElement {
     ].flat().filter(Boolean));
 
     // ---------------------------------------------------------------- page
-    const ioMenu = this.dotsMenu(() => [
-      ["Exportieren als CSV (Excel, Trennzeichen ;)", () => this.exportCsv()],
-      ["Importieren aus CSV …", () => this.importCsv()],
-    ], "Import / Export");
     const tab = ["cats", "prices"].includes(this.itemsTab) ? this.itemsTab : "items";
     const tabBar = h("div", { class: "subtabs" },
       [["items", "Speisen & Getränke"], ["cats", "Kategorien"], ["prices", "Preise ändern"]].map(([k, l]) =>
         h("button", { class: tab === k ? "on" : "", onclick: () => { this.itemsTab = k; this.render(); } }, l)));
-    const head = h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Speisekarte"),
-      icoBtn(I.print, "Druckkarten-Editor", () => window.open("/restaurant-signage-print", "signage-print"), "",
-        "Speisekarten, Flyer und Aushänge zum Drucken gestalten – öffnet in einem eigenen Tab und aktualisiert sich live bei Produktänderungen"),
-      ioMenu);
+    const head = null;
     if (tab === "cats") return this.categoriesCard(head, tabBar);
     if (tab === "prices") return this.pricesCard(head, tabBar);
     const title = f.category ? (f.category === "__none" ? "Ohne Kategorie" : this.catName(f.category)) : f.type === "drink" ? "Getränke" : f.type === "food" ? "Speisen" : "Alle Produkte";
@@ -944,6 +974,8 @@ class SignagePanel extends HTMLElement {
 
   // ================================================================== PRICE VERSIONS
   pricesCard(head, tabBar) {
+    const plannedIn = (i, k) => plannedPrices(i, todayIso()).filter((e) => num_(e[k]) !== null).map((e) => h("div", null, h("span", { class: "sched", style: { marginLeft: 0 }, title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
+      ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e[k])}`)));
     const f = this.priceFilter = this.priceFilter || { q: "", type: "", category: "" };
     const edits = this.priceEdits = this.priceEdits || {}; // {item_id: {price, price2}} as typed
     const today = todayIso();
@@ -1010,17 +1042,17 @@ class SignagePanel extends HTMLElement {
         items.map((i) => {
           const cur = priceAt(i, today);
           return h("tr", { class: i.active === false ? "inactive" : "" },
-            h("td", null, h("b", null, i.name), plannedPrices(i, today).map((e) => h("span", { class: "sched", title: e.label || "" },
-              ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e.price)}${num_(e.price2) !== null ? " / " + this.formatPrice(e.price2) : ""}`))),
+            h("td", null, h("b", null, i.name)),
             h("td", null, this.catName(i.category)),
-            h("td", { style: { whiteSpace: "nowrap" } }, cur.price === null ? "–" : this.formatPrice(cur.price), i.price_label ? h("span", { class: "muted" }, ` ${i.price_label}`) : null),
+            h("td", { style: { whiteSpace: "nowrap" } }, cur.price === null ? "–" : this.formatPrice(cur.price), i.price_label ? h("span", { class: "muted" }, ` ${i.price_label}`) : null, plannedIn(i, "price")),
             ...cell(i, "price", cur.price),
-            h("td", { style: { whiteSpace: "nowrap" } }, cur.price2 === null ? h("span", { class: "muted" }, "–") : this.formatPrice(cur.price2), i.price2_label ? h("span", { class: "muted" }, ` ${i.price2_label}`) : null),
+            h("td", { style: { whiteSpace: "nowrap" } }, cur.price2 === null ? h("span", { class: "muted" }, "–") : this.formatPrice(cur.price2), i.price2_label ? h("span", { class: "muted" }, ` ${i.price2_label}`) : null, plannedIn(i, "price2")),
             ...cell(i, "price2", cur.price2));
         })));
     };
     draw();
     refreshState();
+    const planDates = [...new Set(this.data.items.flatMap((i) => plannedPrices(i, today).map((e) => e.valid_from)))].sort();
     const cats = [["", "Alle Kategorien"], ...[...this.data.categories].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.id, c.name])];
     return h("div", { class: "card" },
       head, tabBar,
@@ -1029,8 +1061,51 @@ class SignagePanel extends HTMLElement {
         sel(f, "type", [["", "Speisen und Getränke"], ["food", "Nur Speisen"], ["drink", "Nur Getränke"]], { onChange: draw }),
         sel(f, "category", cats, { onChange: draw }),
         btn("Eingaben verwerfen", () => { for (const k of Object.keys(edits)) delete edits[k]; this.render(); }),
+        planDates.length ? btn("Geplante Umstellung verschieben …", () => this.movePlannedDialog()) : null,
         saveBtn),
       info, listBox);
+  }
+
+  // alle Produkte mit einer geplanten Preisumstellung an Datum X auf ein anderes Datum verschieben
+  movePlannedDialog() {
+    const today = todayIso();
+    const byDate = new Map();
+    for (const i of this.data.items) for (const e of plannedPrices(i, today)) { if (!byDate.has(e.valid_from)) byDate.set(e.valid_from, []); byDate.get(e.valid_from).push(i); }
+    const dates = [...byDate.keys()].sort();
+    if (!dates.length) { this.toast("Keine geplanten Preisumstellungen"); return; }
+    const st = { from: dates[0], to: "" };
+    const info = h("div", { class: "muted", style: { fontSize: "13px", marginTop: "8px" } });
+    const upd = () => {
+      const its = byDate.get(st.from) || [];
+      const clash = st.to ? its.filter((i) => priceHist(i).some((e) => e.valid_from === st.to)) : [];
+      info.innerHTML = "";
+      info.append(`${its.length} Produkt(e): ${its.slice(0, 12).map((i) => i.name).join(", ")}${its.length > 12 ? " …" : ""}`,
+        st.to && st.to <= today ? h("div", { style: { color: "var(--err)", marginTop: "6px" } }, "Das neue Datum liegt nicht in der Zukunft – die Preise gelten dann sofort.") : "",
+        clash.length ? h("div", { style: { color: "var(--err)", marginTop: "6px" } }, `${clash.length} Produkt(e) haben am neuen Datum schon einen Preis – der wird durch den verschobenen ersetzt: ${clash.map((i) => i.name).join(", ")}`) : "");
+    };
+    const content = h("div", null,
+      h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
+        field("Geplante Umstellung am", sel(st, "from", dates.map((d) => [d, `${fmtDate(d)} (${byDate.get(d).length} Produkte)`]), { onChange: upd })),
+        field("Verschieben auf", text(st, "to", { type: "date", onChange: upd }))),
+      info);
+    upd();
+    modal(this.root, "Geplante Preisumstellung verschieben", content, [
+      ["Abbrechen", (c) => c()],
+      ["Verschieben", async (c) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(st.to)) { this.toast("Neues Datum wählen", true); return; }
+        if (st.to === st.from) { c(); return; }
+        const payload = (byDate.get(st.from) || []).map((i) => {
+          const it = clone(i);
+          const moved = priceHist(it).filter((e) => e.valid_from === st.from).map((e) => ({ ...e, valid_from: st.to }));
+          it.price_history = [...priceHist(it).filter((e) => e.valid_from !== st.from && e.valid_from !== st.to), ...moved].sort((a, b) => a.valid_from.localeCompare(b.valid_from));
+          syncPrice(it);
+          return { id: it.id, price_history: it.price_history, price: it.price, price2: it.price2 };
+        });
+        try { await this.api("POST", "/c/items", payload); } catch (e) { this.toast(e.message, true); return; }
+        c(); await this.refresh();
+        this.toast(`${payload.length} Produkt(e) von ${fmtDate(st.from)} auf ${fmtDate(st.to)} verschoben`);
+      }, "primary"],
+    ]);
   }
 
   applyPricesDialog() {
@@ -1244,31 +1319,62 @@ class SignagePanel extends HTMLElement {
     renderImg();
     if (it.active === undefined) it.active = true;
     const catOpts = [["", "– keine –"], ...this.data.categories.map((c) => [c.id, `${c.name} (${c.type === "drink" ? "Getränke" : "Speisen"})`])];
-    const content = h("div", { class: "grid2" },
-      h("div", null,
-        field("Name", text(it, "name")),
-        field("Beschreibung (kurz)", text(it, "description", { multiline: true, rows: 3 })),
-        field("Herkunft / Produzent", text(it, "origin", { placeholder: "z. B. Cantina Zeni, Gardaland, Veneto" })),
-        field("Langtext (Werbetext)", text(it, "long_description", { multiline: true, rows: 4, placeholder: "Ausführliche Beschreibung, z. B. für Weinempfehlungen" })),
-        this.englishBox(it, [
-          ["name", "Name (EN)", {}],
-          ["description", "Beschreibung (EN)", { multiline: true, rows: 3 }],
-          ["origin", "Herkunft (EN) – nur wenn abweichend", {}],
-          ["long_description", "Langtext (EN)", { multiline: true, rows: 4 }],
-          ["price_label", "Einheit (EN) – nur wenn abweichend", {}],
-          ["price2_label", "Einheit 2 (EN) – nur wenn abweichend", {}],
-        ]),
-        h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
-          field("Typ", sel(it, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
-          field("Kategorie", sel(it, "category", catOpts)),
-          field("Preis (aktuell)", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })),
-          field("Preis 2 (aktuell)", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })),
-          field("Tags", text(it, "tags", { placeholder: "vegan, scharf" })),
-          field("Badge", text(it, "badge", { placeholder: "NEU" })), field("Sortierung", num(it, "sort"))),
-        this.allergenField(it),
-        check(it, "active", "Aktiv (wird angezeigt)", { invert: false })),
-      h("div", null, h("div", { class: "field" }, h("span", { class: "lbl" }, "Foto")), imgBox),
-      h("div", { style: { gridColumn: "1 / -1" } }, h("h3", { class: "sec" }, "Preisverlauf"), this.priceHistoryBox(it)));
+    // Abschnitt 1: Texte Deutsch | Englisch nebeneinander – leere englische Felder bei befülltem deutschen Text orange
+    const enMarks = [];
+    const markEn = () => enMarks.forEach(([k, el]) => el.classList.toggle("en-miss", !!String(it[k] || "").trim() && !String(it[k + "_en"] || "").trim()));
+    const pair = (k, label, opts = {}, enHint = "") => {
+      const de = text(it, k, { ...opts, onChange: markEn });
+      const en = text(it, k + "_en", { ...opts, placeholder: enHint, onChange: markEn });
+      enMarks.push([k, en]);
+      return [field(label, de), field(label, en)];
+    };
+    const texts = h("div", { class: "ipair" },
+      h("div", { class: "iph" }, "Deutsch"), h("div", { class: "iph" }, "Englisch"),
+      ...pair("name", "Name"),
+      ...pair("description", "Beschreibung (kurz)", { multiline: true, rows: 3 }),
+      ...pair("origin", "Herkunft / Produzent", { placeholder: "z. B. Cantina Zeni, Gardaland, Veneto" }, "nur wenn abweichend"),
+      ...pair("long_description", "Langtext (Werbetext)", { multiline: true, rows: 4 }));
+    markEn();
+    // Tags mit Vorschlägen aus bereits verwendeten Tags (gegen Tippfehler)
+    const tagList = (v) => String(v || "").split(/[,;]/).map((t) => t.trim()).filter(Boolean);
+    const usedTags = (() => { const m = new Map(); for (const x of this.data.items) for (const t of tagList(x.tags)) { const k = t.toLowerCase(); m.set(k, { t: m.get(k)?.t || t, n: (m.get(k)?.n || 0) + 1 }); } return [...m.values()].sort((a, b) => b.n - a.n || a.t.localeCompare(b.t, "de")); })();
+    const tagSug = h("div", { class: "tagsug" });
+    const tagIn = text(it, "tags", { placeholder: "vegan, scharf", onChange: () => renderSug() });
+    const renderSug = () => {
+      tagSug.innerHTML = "";
+      const parts = String(it.tags || "").split(/[,;]/), frag = parts[parts.length - 1].trim().toLowerCase();
+      const have = new Set(tagList(it.tags).map((t) => t.toLowerCase()));
+      const cand = usedTags.filter(({ t }) => !have.has(t.toLowerCase()) || (frag && t.toLowerCase() === frag))
+        .filter(({ t }) => !frag || t.toLowerCase().includes(frag)).filter(({ t }) => t.toLowerCase() !== frag).slice(0, 14);
+      for (const { t, n } of cand) tagSug.appendChild(h("button", { type: "button", class: "tagchip", title: `${n}× verwendet`, onclick: () => {
+        const ps = String(it.tags || "").split(/[,;]/).map((x) => x.trim());
+        if (frag) ps.pop(); else if (ps.length && !ps[ps.length - 1]) ps.pop();
+        it.tags = [...ps.filter(Boolean), t].join(", ");
+        tagIn.value = it.tags; renderSug(); tagIn.focus();
+      } }, "+ " + t));
+      if (frag && !usedTags.some(({ t }) => t.toLowerCase() === frag) && usedTags.some(({ t }) => t.toLowerCase().startsWith(frag.slice(0, 3)))) tagSug.prepend(h("span", { class: "muted", style: { fontSize: "12px" } }, `„${frag}“ ist neu – Tippfehler?`));
+    };
+    renderSug();
+    const content = h("div", null,
+      h("h3", { class: "sec", style: { marginTop: 0 } }, "Texte"),
+      texts,
+      h("h3", { class: "sec" }, "Einordnung & Preise"),
+      h("div", { class: "grid2 icols" },
+        h("div", null,
+          h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
+            field("Typ", sel(it, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
+            field("Kategorie", sel(it, "category", catOpts))),
+          h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1fr", marginTop: "12px" } },
+            field("Preis (aktuell)", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })), field("Einheit (EN)", text(it, "price_label_en", { placeholder: "nur wenn abweichend" })),
+            field("Preis 2 (aktuell)", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })), field("Einheit 2 (EN)", text(it, "price2_label_en", { placeholder: "nur wenn abweichend" })))),
+        h("div", null, h("div", { class: "field" }, h("span", { class: "lbl" }, "Foto")), imgBox)),
+      h("h3", { class: "sec" }, "Weitere Angaben"),
+      h("div", { class: "grid2", style: { gridTemplateColumns: "2fr 1fr 1fr" } },
+        field("Tags", h("div", { class: "tagwrap" }, tagIn, tagSug)),
+        field("Badge", text(it, "badge", { placeholder: "NEU" })), field("Sortierung", num(it, "sort"))),
+      this.allergenField(it),
+      check(it, "active", "Aktiv (wird angezeigt)", { invert: false }),
+      h("h3", { class: "sec" }, "Preisverlauf"), this.priceHistoryBox(it));
     if (it.active === undefined) it.active = true;
     const orig = { price: num_(item.price), price2: num_(item.price2) };
     modal(this.root, it.id ? "Produkt bearbeiten" : "Neues Produkt", content, [
@@ -3281,6 +3387,11 @@ class SignagePanel extends HTMLElement {
     const importInput = h("input", { type: "file", accept: ".zip,.json" });
     const exOpts = { originals: false };
     const exim = h("div", null,
+      sec("Speisekarte als Tabelle (CSV)"),
+      h("p", { class: "muted" }, "Produkte, Preise und Texte zum Bearbeiten in Excel – Trennzeichen Semikolon."),
+      h("div", { class: "row" },
+        btn("Exportieren als CSV", () => this.exportCsv()),
+        btn("Importieren aus CSV …", () => this.importCsv())),
       sec("Export"),
       h("div", { class: "row" },
         btn("Komplett-Export als Datei nach /share", () => this.exportToShare(exOpts), "primary"),

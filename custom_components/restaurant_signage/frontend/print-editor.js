@@ -209,6 +209,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pt .u{min-width:12mm}
 .pt .nm.b{font-weight:700}
 .pt .ds{margin-left:1.6mm}
+.pt .ds.bl{display:block;margin-left:0}
 .tag{display:inline-block;font-size:.72em;color:var(--green);border:.25mm solid currentColor;border-radius:1mm;padding:0 .9mm;margin-left:1.6mm;line-height:1.35;vertical-align:.08em;text-transform:lowercase;font-weight:400}
 .wine{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
 .wine .o,.wine .l{grid-column:1}
@@ -536,7 +537,7 @@ function startEditor(host, getHass) {
   const SID = "pd__settings";
   let SET = { id: SID, kind: "settings", templates: {} };
   const TPL_TYPES = ["dishes", "list", "wine", "hl", "rec", "note", "head"];
-  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
+  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "dpos", "ds", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
   const tplOf = (t) => (SET.templates || {})[t] || {};
   // Vorlage auf einen (neuen) Block anwenden; Inhalt (Kategorie, Produkte, Text) bleibt
   function applyTpl(b, resetFirst) {
@@ -702,10 +703,20 @@ function startEditor(host, getHass) {
     const d = tr(it, "description");
     return /^(alkoholfrei|alcohol-free|non-alcoholic)$/i.test(d) && isAlcFree(it) ? "" : d;
   }
+  // Beschreibung in Preislisten: eigene Schrift je Block (leer = Textstil „Beschreibungen“)
+  function dsStyle(b) {
+    const o = b.ds || {}, st0 = [];
+    if (o.size) st0.push(`font-size:${o.size}pt`);
+    if (o.color) st0.push(`color:${colorOf(o.color)}`);
+    if (o.bold) st0.push("font-weight:700");
+    if (o.italic) st0.push("font-style:italic");
+    if (o.indent != null && o.indent !== "") st0.push(`margin-left:${o.indent}mm`);
+    return st0.length ? ` style="${st0.join(";")}"` : "";
+  }
   function nameCell(b, it, descUsed) {
     const tag = showTag(b, it) ? `<span class="tag">${S.lang === "en" ? "alcohol-free" : "alkoholfrei"}</span>` : "";
     const d = descUsed ? "" : descOf(b, it);
-    return `<span class="nm${b.bold ? " b" : ""}">${esc(itemName(b, it))}${tag}${d ? `<span class="ds">${esc(d)}</span>` : ""}</span>`;
+    return `<span class="nm${b.bold ? " b" : ""}">${esc(itemName(b, it))}${tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
   }
   function priceTable(b, its) {
     const segs = [[]];
@@ -1237,6 +1248,13 @@ function startEditor(host, getHass) {
       h += `<label class="f"><span>Breite</span><select data-k="b.half"><option value="">Volle Breite</option><option value="L"${b.half === "L" ? " selected" : ""}>Halbe Breite – linke Spalte</option><option value="R"${b.half === "R" ? " selected" : ""}>Halbe Breite – rechte Spalte</option></select></label>`;
       if (b.t === "dishes" || b.t === "wine") h += `<label class="f"><span>${b.t === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span><select data-k="b.flow"><option value="">Vor dem Preis</option><option value="full"${b.flow === "full" ? " selected" : ""}>Bis unter den Preis</option></select></label>`;
       if (b.t !== "wine") h += `<label class="f"><span>Produktbeschreibungen</span><select data-k="b.desc"><option value="">Anzeigen</option><option value="no"${b.desc === "no" ? " selected" : ""}>Ausblenden</option></select></label>`;
+      if (b.t === "list" && b.desc !== "no") {
+        const o = b.ds || {}, cv = o.color || "", custom = cv && !ROLES[cv];
+        h += `<h4>Beschreibung</h4><label class="f"><span>Position</span><select data-k="b.dpos"><option value="">Unter dem Produktnamen</option><option value="inline"${b.dpos === "inline" ? " selected" : ""}>Neben dem Produktnamen</option></select></label>
+          <div class="f2"><label class="f"><span>Größe (pt)</span><input type="number" step="0.1" min="0" data-k="b.ds.size" value="${o.size ?? ""}" placeholder="${doc().styles.desc.size}"></label><label class="f"><span>Einzug links (mm)</span><input type="number" step="0.1" data-k="b.ds.indent" value="${o.indent ?? ""}" placeholder="0"></label></div>
+          <div class="f"><span>Farbe</span><div class="colrow"><select data-k="b.ds.color"><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-dscol value="${swatch(cv || doc().styles.desc.color)}" title="Eigene Farbe wählen"></div></div>
+          <div class="btns" style="margin:4px 0 8px"><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.bold"${o.bold ? " checked" : ""}>Fett</label><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.italic"${o.italic ? " checked" : ""}>Kursiv</label></div>`;
+      }
       if (b.t === "list") {
         h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span><select data-k="b.tag"><option value="">Automatisch (nicht in alkoholfreien Kategorien)</option><option value="always"${b.tag === "always" ? " selected" : ""}>Immer</option><option value="never"${b.tag === "never" ? " selected" : ""}>Nie</option></select></label>`;
         h += `<label class="chk"><input type="checkbox" data-k="b.bold"${b.bold ? " checked" : ""}>Produktnamen fett</label>`;
@@ -1391,7 +1409,7 @@ function startEditor(host, getHass) {
         const k = inp.dataset.k;
         let v = inp.type === "checkbox" ? inp.checked : inp.value;
         if (inp.hasAttribute("data-color") && v === "custom") v = inp.parentElement.querySelector("input[type=color]").value;
-        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? (b && b.t === "hl" && k.startsWith("b.") ? "" : 0) : +v;
+        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? ((b && b.t === "hl" && k.startsWith("b.")) || k.startsWith("b.ds.") ? "" : 0) : +v;
         const [scope, ...rest] = k.split("."), path = rest.join(".");
         if (k === "src") { if (v === "ids") { b.ids = blockItems(b).filter((i) => !i.gap).map((i) => i.id); delete b.exclude; delete b.range; } else delete b.ids; }
         else if (scope === "r") {
@@ -1404,6 +1422,7 @@ function startEditor(host, getHass) {
           else setPath(b, path, v);
           if (b.title && !b.title.de && !b.title.en) delete b.title;
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
+          if (b.ds && !Object.keys(b.ds).length) delete b.ds;
         }
         else if (scope === "e") { if (path.startsWith("text")) e.text[path.split(".")[1]] = v; else if (path === "ls" || path === "upper") e[path] = v; else setPath(e, path, v); }
         else if (scope === "d") { if (["rules", "folds"].includes(path)) d[path] = v; else setPath(d, path, v); if (path === "cols") d.cols = Math.max(1, Math.min(8, Math.round(v) || 1)); }
@@ -1446,6 +1465,8 @@ function startEditor(host, getHass) {
       if (!Object.keys(o.im).length) delete o.im;
       save(); renderPages(); renderOutline();
     }));
+    const dsc = root.querySelector("[data-dscol]");
+    if (dsc) dsc.addEventListener("change", () => { b.ds = { ...(b.ds || {}), color: dsc.value }; save(); renderPages(); inspector(); });
     const colorInput = (k) => root.querySelector(`input[type=color][data-k="${k}"]`);
     const applyColor = (k, hex) => { const c = colorInput(k); if (c) { c.value = hex; c.dispatchEvent(new Event("input")); } };
     root.querySelectorAll("[data-hex]").forEach((t) => {

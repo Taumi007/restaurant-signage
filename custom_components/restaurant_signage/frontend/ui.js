@@ -358,6 +358,10 @@ export const STYLE = `
 .app{display:flex;flex-direction:column;height:100%}
 header{display:flex;align-items:center;gap:12px;padding:0 16px;height:56px;background:var(--app-header-background-color,var(--acc));color:var(--app-header-text-color,#fff);flex-shrink:0}
 header h1{font-size:20px;font-weight:400;margin:0;flex:1}
+header .hbtn{display:flex;align-items:center;gap:7px;font:inherit;font-size:14px;color:inherit;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+header .hbtn:hover{background:rgba(255,255,255,.24)}
+header .hbtn svg{width:18px;height:18px;fill:currentColor}
+@media (max-width:600px){header .hbtn span{display:none}}
 header .menu{background:none;border:0;color:inherit;cursor:pointer;padding:6px;display:none}
 .update-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;background:color-mix(in srgb,var(--acc) 14%,var(--card));border-bottom:1px solid var(--line);font-size:14px;flex-shrink:0}
 .update-bar.restart{background:color-mix(in srgb,var(--err) 14%,var(--card))}
@@ -374,6 +378,15 @@ main{flex:1;overflow:auto;padding:16px}
 .grow{flex:1}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
 .grid2{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.ipair{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.ipair .iph{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--acc);border-bottom:1px solid var(--line);padding-bottom:4px}
+.ipair .en-miss{border-color:#e08a00!important;background:rgba(224,138,0,.08)}
+.icols{grid-template-columns:minmax(0,3fr) minmax(220px,2fr)}
+.tagwrap{display:flex;flex-direction:column;min-width:0}.tagwrap > input{width:100%;box-sizing:border-box}
+.tagsug{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.tagchip{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;padding:1px 9px;cursor:pointer}
+.tagchip:hover{border-color:var(--acc);color:var(--acc)}
+@media (max-width:700px){.ipair,.icols{grid-template-columns:1fr}.ipair .iph:nth-child(2){display:none}}
 .field{display:flex;flex-direction:column;gap:4px;font-size:13px;min-width:0}
 .field .lbl{color:var(--muted);font-size:12px}
 .field small{color:var(--muted)}

@@ -42,7 +42,7 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 
 | Bereich | Was geht |
 |---|---|
-| Speisen & Getränke | Name, Beschreibung, Typ, Kategorie, 2 Preise mit Einheit (z. B. 1/8 l / 1/4 l), Allergene, Tags, Badge, aktiv/ausverkauft, Sortierung, Foto. Filter nach Typ, Kategorie, aktiv und mit/ohne Foto. CSV-Import/-Export (Excel-kompatibel, `;`) |
+| Speisen & Getränke | Name, Beschreibung, Typ, Kategorie, 2 Preise mit Einheit (z. B. 1/8 l / 1/4 l), Allergene, Tags, Badge, aktiv/ausverkauft, Sortierung, Foto. Filter nach Typ, Kategorie, aktiv und mit/ohne Foto. **Reihenfolge per Ziehen** am Griff (in einer Kategorie, ohne Spaltensortierung; wird automatisch 10, 20, 30 … nummeriert). Produkt-Dialog: Deutsch und Englisch nebeneinander (fehlende Übersetzung orange), Typ/Kategorie/Preise neben dem Foto, Tag-Vorschläge aus bereits verwendeten Tags. CSV-Import/-Export (Excel-kompatibel, `;`) unter Einstellungen → Export / Import |
 | Speisekarte-Ansicht | Navigation links: Typ (Speisen / Getränke) mit aufklappbaren Kategorien. Kombinierbare Häkchen-Filter für Tags, Badges, Allergene (inkl. „keine (geprüft)“ und „nicht gesetzt“) und Foto – innerhalb einer Gruppe „oder“, zwischen Gruppen „und“. Tabellenspalten ein-/ausblendbar (Foto, Beschreibung, Herkunft, Langtext, Kategorie, Typ, Preis, 2. Preis, Allergene, Tags, Badge, Sortierung, Aktiv), Sortierung per Klick auf die Spaltenüberschrift; beides wird im Browser gemerkt |
 | Herkunft & Langtext | Zusätzlich zur kurzen Beschreibung: **Herkunft / Produzent** (`{origin}`, z. B. „Cantina Zeni, Gardaland, Veneto“) und **Langtext** (`{long_description}`, ausführlicher Werbetext, z. B. Weinbeschreibung). Ebenen-Bedingungen „Nur mit Herkunft“, „Nur mit Langtext“, „Nur ohne Langtext“; Layout-Einstellung **„Nur für Produkte mit“** Langtext/Herkunft (z. B. ein Layout „Weinempfehlung“, das nur für Produkte mit Langtext verwendet wird). Auch in CSV-Export/-Import |
 | Zweisprachig (Englisch) | Produkte: Name, Beschreibung, Herkunft, Langtext, Einheiten auch auf Englisch (`{name_en}`, `{description_en}`, `{origin_en}`, `{long_description_en}`, `{price_label_en}`, `{price2_label_en}`) – leer = deutscher Text. Im Produkt-Editor aufklappbarer Bereich „Englisch“, Filter „Englisch: übersetzt / Übersetzung fehlt“, Spalten „Name (EN)“, „Beschreibung (EN)“, CSV. Kategorien: Untertitel (`{category_subtitle}`, z. B. „Antipaste“, „ca. 300 g“, „2 cl“) sowie Name/Untertitel/Beschreibung auf Englisch (`{category_en}`, `{category_subtitle_en}`, `{category_description_en}`) |
@@ -94,6 +94,8 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
   „Neue Preise übernehmen …“ → **sofort** oder **ab Stichtag** (gilt ab 00:00 Uhr), optional mit Bezeichnung.
 * Geplante Änderungen sind mit ⏱ markiert und im Produkt unter „Preisverlauf“ bearbeit- oder verwerfbar.
 * Das Produkt bleibt dasselbe – Präsentationen, Fotos und Events müssen nicht angepasst werden.
+* Geplante Preise stehen in der Liste direkt in der Spalte Preis bzw. 2. Preis („ab 01.01.: 18,90 €“).
+* *Preise ändern → Geplante Umstellung verschieben …*: alle Produkte einer vorgemerkten Umstellung auf ein anderes Datum schieben.
 * Direkte Preisänderungen (Produkt-Dialog, Inline-Bearbeitung, CSV, Dienst `set_item`) landen als Eintrag „ab heute“ im Verlauf.
 
 ### Druckkarten-Editor (Speisekarte, Flyer, Aushang)
@@ -130,6 +132,7 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
   Drucken kommt ein Hinweis, der sich übergehen lässt.
 * Gerichte mit Beschreibung: Beschreibung vor dem Preis umbrechen (Standard) oder bis unter den Preis laufen lassen.
 * Freie Elemente lassen sich horizontal und vertikal zentrieren.
+* Preislisten: Beschreibung unter dem Produktnamen (oder daneben); Größe, Farbe, fett, kursiv und Einzug links je Block.
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
   (angelehnt an das Signage-Layout „Antonio (Foto links)“) – nur Produkte wählen, der Rest kommt vom Produkt.
   Foto links/rechts/abwechselnd (links oder rechts zuerst), Höhe je Produkt, Farben, Schriftgrößen einzeln,
