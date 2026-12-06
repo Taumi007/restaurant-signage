@@ -207,11 +207,12 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .dish.flow .d{grid-column:1 / -1}
 .pt{display:grid;column-gap:4mm;align-items:baseline;margin-bottom:2mm}
 .pt:last-child{margin-bottom:0}
-.pt .hd{text-align:right;min-width:var(--pw)}
+.pt .hd{text-align:right}
+.pt .p{min-width:0}
 .page .pf{font-size:.78em;font-weight:400}
 .pt[data-vl]{position:relative}
 .pt > i.vl{position:absolute;width:0;border-left:var(--vlw) var(--vls) var(--vlc);pointer-events:none;transform:translateX(-50%)}
-.pt .u{min-width:12mm;text-align:right}
+.pt .u{text-align:right}
 .pt .nm.b{font-weight:700}
 .pt .ds{margin-left:1.6mm}
 .pt .ds.bl{display:block;margin-left:0}
@@ -868,7 +869,7 @@ function startEditor(host, getHass) {
       if (!c.textContent.trim()) continue;
       // nur Textknoten messen – Block-Elemente (z. B. Beschreibung darunter) wären sonst so breit wie die Spalte
       const tw = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
-      for (let t = tw.nextNode(); t; t = tw.nextNode()) if (t.data.trim() && !t.parentElement.closest(".pf")) { rg.selectNodeContents(t); for (const r of rg.getClientRects()) {
+      for (let t = tw.nextNode(); t; t = tw.nextNode()) if (t.data.trim()) { rg.selectNodeContents(t); for (const r of rg.getClientRects()) {
         if (!r.width) continue;
         ink[col].l = Math.min(ink[col].l, (r.left - pr.left) / sc - bl);
         ink[col].r = Math.max(ink[col].r, (r.right - pr.left) / sc - bl);

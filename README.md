@@ -218,6 +218,7 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
   Ausrichtung; Blöcke gleicher Art alle Gestaltungs-Einstellungen, andere Art die Abstände. Layout-Editor: gleiche
   Elementart alle Gestaltungs-Eigenschaften (nicht Position, Größe, Inhalt), Produktlisten auch die Spalten-Schriften;
   andere Art nur Deckkraft und Schatten.
+* Preislisten: Preis- und Größenspalten sind nur so breit wie nötig – mehr Platz für Namen und Kennzeichnungen.
 * **Preis „ab“**: Checkbox im Produkt – die Speisekarte zeigt „ab 4,00“ (EN „from 4.00“). Für Signage-Layouts gibt es die
   Platzhalter {price_from} („ab“) und {price_from_en} („from“), z. B. „{price_from} {price}“.
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
