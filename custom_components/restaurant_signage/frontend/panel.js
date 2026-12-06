@@ -189,11 +189,28 @@ class SignagePanel extends HTMLElement {
   }
 
   async remove(coll, id, label) {
-    if (!(await confirmBox(this.root, `„${label}“ wirklich löschen?`))) return false;
-    await this.api("DELETE", `/c/${coll}/${id}`);
+    if (!(await confirmBox(this.root, `„${label}“ löschen? Es bleibt 30 Tage im Papierkorb (Einstellungen → Papierkorb) und kann wiederhergestellt werden.`))) return false;
+    const r = await this.api("DELETE", `/c/${coll}/${id}`);
     await this.refresh();
-    this.toast("Gelöscht");
+    this.undoToast(`„${label}“ gelöscht`, r && r.trash_id);
     return true;
+  }
+
+  // toast with "Rückgängig" (restores from the trash)
+  undoToast(msg, trashId) {
+    const t = h("div", { class: "toast undo" }, h("span", null, msg),
+      trashId ? h("button", { onclick: async () => { t.remove(); await this.restoreTrash(trashId); } }, "Rückgängig") : null);
+    this.root.appendChild(t);
+    setTimeout(() => t.remove(), 9000);
+  }
+
+  async restoreTrash(id) {
+    try {
+      const r = await this.api("POST", "/action", { action: "trash_restore", id });
+      await this.refresh();
+      this.toast("Wiederhergestellt");
+      return r;
+    } catch (e) { this.toast(e.message, true); return null; }
   }
 
   async action(body) {
@@ -255,10 +272,20 @@ class SignagePanel extends HTMLElement {
         h("button", { class: "menu", onclick: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) }, icon(I.menu)),
         h("span", { class: "appico", title: "Restaurant Signage" }, icon("M21 3H3c-1.11 0-2 .89-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5c0-1.11-.9-2-2-2m0 14H3V5h18M16 11l-7 4V7")),
         this.titleEl, this.nav, this.navSel,
+        h("button", { class: "hbtn sbtn", title: "Suchen in Produkten, Layouts, Präsentationen, Events … (Strg+K)", onclick: () => this.openSearch() },
+          icon(I.search), h("span", null, "Suchen")),
         h("button", { class: "hbtn", title: "Speisekarten, Flyer und Aushänge zum Drucken gestalten – öffnet in einem eigenen Tab und aktualisiert sich live bei Produktänderungen",
           onclick: () => window.open("/restaurant-signage-print", "signage-print") }, icon(I.print), h("span", null, "Druckkarten-Editor"))),
       this.updateBar, this.main));
     this.header = this.root.querySelector("header");
+    if (!this._keyK) {
+      this._keyK = (e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key && e.key.toLowerCase() === "k" && this.isConnected && this.offsetParent !== null) {
+          e.preventDefault(); e.stopPropagation(); this.openSearch();
+        }
+      };
+      window.addEventListener("keydown", this._keyK, true);
+    }
     new ResizeObserver(() => this.fitHeader()).observe(this.header);
     try {
       await this.refresh();
@@ -303,7 +330,88 @@ class SignagePanel extends HTMLElement {
     }
   }
 
-  disconnectedCallback() { clearInterval(this._poll); }
+  disconnectedCallback() {
+    clearInterval(this._poll);
+    if (this._keyK) { window.removeEventListener("keydown", this._keyK, true); this._keyK = null; }
+  }
+
+  connectedCallback() {
+    if (this.header && !this._keyK) {
+      this._keyK = (e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key && e.key.toLowerCase() === "k" && this.isConnected && this.offsetParent !== null) {
+          e.preventDefault(); e.stopPropagation(); this.openSearch();
+        }
+      };
+      window.addEventListener("keydown", this._keyK, true);
+    }
+  }
+
+  // ================================================================== global search (Strg+K)
+  searchEntries() {
+    const D = this.data;
+    const cat = (id) => (D.categories.find((c) => c.id === id) || {}).name || "";
+    const go = (tab, fn) => {
+      if (this.tab !== tab) { this.setTab(tab); if (this.tab !== tab) return; }
+      if (fn) setTimeout(fn, 30);
+    };
+    const E = [];
+    const add = (kind, title, sub, extra, run) => E.push({ kind, title: title || "–", sub: sub || "", hay: [kind, title, sub, extra].join(" "), run });
+    for (const i of D.items) add("Produkt", i.name, [cat(i.category), i.price != null && i.price !== "" ? this.formatPrice(i.price) : "", i.active === false ? "inaktiv" : ""].filter(Boolean).join(" · "),
+      [i.name_en, i.description, i.description_en, i.tags, i.origin, i.badge].join(" "), () => go("items", () => this.editItem(i)));
+    for (const c of D.categories) add("Kategorie", c.name, c.type === "drink" ? "Getränke" : "Speisen", [c.name_en, c.subtitle].join(" "),
+      () => { this.itemsTab = "items"; this.itemFilter.category = c.id; this.itemFilter.type = ""; if (this.tab === "items") this.render(); else go("items"); });
+    for (const l of D.layouts) add("Layout", l.name, [l.purpose === "overlay" ? "Overlay" : "", `${l.width}×${l.height}`, l.enabled === false ? "inaktiv" : ""].filter(Boolean).join(" · "),
+      (l.tags || []).join(" "), () => go("layouts", () => this.openLayout(l)));
+    for (const p of D.presentations) add("Präsentation", p.name, `${(p.slides || []).length} Einträge`, "",
+      () => { this.presId = p.id; if (this.tab === "presentations") this.render(); else go("presentations"); });
+    for (const e of D.events) add("Event", e.title, [e.date_from, e.time_from && `${e.time_from}–${e.time_to || ""}`, e.enabled === false ? "inaktiv" : ""].filter(Boolean).join(" · "),
+      [e.description, (e.tags || []).join?.(" ")].join(" "), () => go("calendar", () => this.editEvent(clone(e))));
+    for (const m of D.media) add("Medium", m.name, m.kind === "font" ? "Schrift" : m.width ? `${m.width}×${m.height}` : "", m.tags || "", () => go("media", () => this.editMediaMeta(m)));
+    for (const d of D.displays) add("Fernseher", d.name, `${d.width}×${d.height}`, "", () => go("displays", () => this.editDisplay(clone(d))));
+    for (const g of D.groups) add("Gruppe", g.name, "TV-Gruppe", "", () => go("displays", () => this.editGroup(clone(g))));
+    for (const d of D.print_docs || []) if (d.id !== "pd__settings") add("Druckdokument", d.name, "öffnet den Druckkarten-Editor", "", () => window.open("/restaurant-signage-print", "signage-print"));
+    for (const [k, l] of TABS) add("Bereich", l, "", "", () => go(k));
+    for (const [k, l] of [["general", "Allgemein"], ["pres", "Präsentationen"], ["colors", "Farben"], ["cams", "Kameras"], ["notify", "Benachrichtigungen"],
+      ["exim", "Export / Import / Sicherung"], ["trash", "Papierkorb"], ["ha", "Home Assistant"]])
+      add("Einstellungen", l, "", k === "exim" ? "Backup CSV" : k === "general" ? "Übersetzung KI" : "", () => { this.settingsTab = k; if (this.tab === "settings") this.render(); else go("settings"); });
+    return E;
+  }
+
+  openSearch() {
+    if (!this.data || this.root.querySelector(".search-back")) return;
+    const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const entries = this.searchEntries().map((e) => ({ ...e, nt: norm(e.title), nh: norm(e.hay) }));
+    const input = h("input", { type: "search", placeholder: "Suchen … (Produkt, Layout, Präsentation, Event, Fernseher, Einstellung)" });
+    const list = h("div", { class: "search-list" });
+    let hits = [], cur = 0;
+    const close = () => back.remove();
+    const run = (e) => { close(); e.run(); };
+    const draw = () => {
+      const q = norm(input.value).trim(), words = q.split(/\s+/).filter(Boolean);
+      hits = !words.length ? [] : entries.filter((e) => words.every((w) => e.nh.includes(w)))
+        .map((e) => ({ e, sc: (e.nt.startsWith(q) ? 0 : e.nt.includes(q) ? 1 : words.every((w) => e.nt.includes(w)) ? 2 : 3) * 1000 + e.nt.length }))
+        .sort((a, b) => a.sc - b.sc).slice(0, 40).map((x) => x.e);
+      cur = Math.min(cur, Math.max(0, hits.length - 1));
+      list.innerHTML = "";
+      if (words.length && !hits.length) list.appendChild(h("div", { class: "muted", style: { padding: "12px" } }, "Nichts gefunden."));
+      if (!words.length) list.appendChild(h("div", { class: "muted", style: { padding: "12px", fontSize: "13px" } }, "Tippen zum Suchen · ↑/↓ wählen · Enter öffnen · Esc schließen"));
+      hits.forEach((e, i) => list.appendChild(h("button", { class: "search-hit" + (i === cur ? " on" : ""), onmousemove: () => { if (cur !== i) { cur = i; mark(); } }, onclick: () => run(e) },
+        h("span", { class: "pill" }, e.kind), h("span", { class: "grow st" }, e.title), h("span", { class: "muted ss" }, e.sub))));
+    };
+    const mark = () => [...list.children].forEach((c, i) => c.classList.toggle("on", i === cur));
+    input.addEventListener("input", () => { cur = 0; draw(); });
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown") { ev.preventDefault(); cur = Math.min(cur + 1, hits.length - 1); mark(); list.children[cur]?.scrollIntoView({ block: "nearest" }); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); cur = Math.max(cur - 1, 0); mark(); list.children[cur]?.scrollIntoView({ block: "nearest" }); }
+      else if (ev.key === "Enter") { ev.preventDefault(); if (hits[cur]) run(hits[cur]); }
+      else if (ev.key === "Escape") { ev.preventDefault(); close(); }
+    });
+    const back = h("div", { class: "search-back", onmousedown: (ev) => { if (ev.target === back) close(); } },
+      h("div", { class: "search-box" }, h("div", { class: "search-in" }, icon(I.search), input), list));
+    this.root.appendChild(back);
+    draw();
+    input.focus();
+  }
 
   setTab(t) {
     if (!this.confirmLeave()) return;
@@ -880,6 +988,7 @@ class SignagePanel extends HTMLElement {
         h("span", { class: "grow" }),
         h("span", { style: { minWidth: "220px" } }, text(f, "q", { placeholder: "Suchen…", onChange: renderList })),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive"], ["no", "Nur inaktive (ausverkauft)"]], { onChange: renderList }),
+        icoBtn(I.globe, "Englisch (KI) …", () => this.translateDialog(), "", "Fehlende englische Texte per KI vorschlagen lassen und prüfen"),
         btn("+ Produkt", () => this.editItem({ type: f.type || (f.category && (this.data.categories.find((c) => c.id === f.category) || {}).type) || "food", active: true, category: f.category === "__none" ? "" : f.category || "" }), "primary")),
       listBox);
     renderList();
@@ -1339,14 +1448,32 @@ class SignagePanel extends HTMLElement {
     // Abschnitt 1: Texte Deutsch | Englisch nebeneinander – leere englische Felder bei befülltem deutschen Text orange
     const enMarks = [];
     const markEn = () => enMarks.forEach(([k, el]) => el.classList.toggle("en-miss", !!String(it[k] || "").trim() && !String(it[k + "_en"] || "").trim()));
+    const enEls = {};
     const pair = (k, label, opts = {}, enHint = "") => {
       const de = text(it, k, { ...opts, onChange: markEn });
       const en = text(it, k + "_en", { ...opts, placeholder: enHint, onChange: markEn });
       enMarks.push([k, en]);
+      enEls[k] = en;
       return [field(label, de), field(label, en)];
     };
+    const aiBtn = h("button", { type: "button", class: "linkbtn", title: "Leere englische Felder per KI ausfüllen (vor dem Speichern prüfen)", onclick: async () => {
+      aiBtn.disabled = true; aiBtn.lastChild.textContent = "KI übersetzt …";
+      try {
+        const r = await this.aiTranslate({ items: [{ ...it, id: it.id || "new" }], ids: [it.id || "new"], categories: false });
+        let n = 0;
+        for (const x of r.suggestions) {
+          if (String(it[x.field + "_en"] || "").trim()) continue;
+          it[x.field + "_en"] = x.en;
+          if (enEls[x.field]) enEls[x.field].value = x.en;
+          n++;
+        }
+        markEn();
+        this.toast(n ? `${n} Feld(er) vorgeschlagen – bitte prüfen` : "Nichts zu übersetzen");
+      } catch (e) { this.toast(e.message, true); }
+      aiBtn.disabled = false; aiBtn.lastChild.textContent = "Per KI vorschlagen";
+    } }, ii(I.globe), h("span", null, "Per KI vorschlagen"));
     const texts = h("div", { class: "ipair" },
-      h("div", { class: "iph" }, "Deutsch"), h("div", { class: "iph" }, "Englisch"),
+      h("div", { class: "iph" }, "Deutsch"), h("div", { class: "iph" }, "Englisch", aiBtn),
       ...pair("name", "Name"),
       ...pair("description", "Beschreibung (kurz)", { multiline: true, rows: 3 }),
       ...pair("origin", "Herkunft / Produzent", { placeholder: "z. B. Cantina Zeni, Gardaland, Veneto" }, "nur wenn abweichend"),
@@ -1382,8 +1509,8 @@ class SignagePanel extends HTMLElement {
             field("Typ", sel(it, "type", [["food", "Speisen"], ["drink", "Getränke"]])),
             field("Kategorie", sel(it, "category", catOpts))),
           h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1fr", marginTop: "12px" } },
-            field("Preis (aktuell)", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })), field("Einheit (EN)", text(it, "price_label_en", { placeholder: "nur wenn abweichend" })),
-            field("Preis 2 (aktuell)", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })), field("Einheit 2 (EN)", text(it, "price2_label_en", { placeholder: "nur wenn abweichend" })))),
+            field("Preis (aktuell)", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })), field("Einheit (EN)", enEls.price_label = text(it, "price_label_en", { placeholder: "nur wenn abweichend" })),
+            field("Preis 2 (aktuell)", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })), field("Einheit 2 (EN)", enEls.price2_label = text(it, "price2_label_en", { placeholder: "nur wenn abweichend" })))),
         h("div", null, h("div", { class: "field" }, h("span", { class: "lbl" }, "Foto")), imgBox)),
       h("h3", { class: "sec" }, "Weitere Angaben"),
       h("div", { class: "grid2", style: { gridTemplateColumns: "2fr 1fr 1fr" } },
@@ -3289,6 +3416,7 @@ class SignagePanel extends HTMLElement {
       body.cameras = body.cameras.filter((c) => c.entity_id);
       body.palette = body.palette.filter((p) => p.color);
       body.notify_targets = body.notify_targets.filter((t) => t.service);
+      body.backup_every = Number(body.backup_every) || 7;
       for (const r of body.notify_rules) if (r.opts && r.opts.actions) r.opts.actions = r.opts.actions.filter((x) => x.title);
       await this.api("PUT", "/settings", body);
       dirty = false;
@@ -3318,6 +3446,8 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "multicheck", style: { flexDirection: "column", alignItems: "flex-start", gap: "8px", marginTop: "10px" } },
         check(s, "blank_when_off", "Bildschirm schwarz, wenn Gruppe „aus“ (falls der TV selbst nicht abschaltbar ist)"),
         check(s, "send_url_on_power_on", "Beim Einschalten URL-Skript ausführen")),
+      sec("Übersetzung (KI)"),
+      this.aiSettings(s),
       sec("Bilder"),
       h("div", { class: "grid2" },
         field("Max. lange Kante (px)", num(s, "image_max_long_edge")),
@@ -3408,6 +3538,7 @@ class SignagePanel extends HTMLElement {
     const importInput = h("input", { type: "file", accept: ".zip,.json" });
     const exOpts = { originals: false };
     const exim = h("div", null,
+      this.backupSettings(s, mark, sec),
       sec("Speisekarte als Tabelle (CSV)"),
       h("p", { class: "muted" }, "Produkte, Preise und Texte zum Bearbeiten in Excel – Trennzeichen Semikolon."),
       h("div", { class: "row" },
@@ -3437,6 +3568,9 @@ class SignagePanel extends HTMLElement {
     // ---------------------------------------------------------- Benachrichtigungen
     const notify = this.notifySettings(s, mark, sec);
 
+    // ---------------------------------------------------------- Papierkorb
+    const trash = this.trashSettings(sec);
+
     // ---------------------------------------------------------- Home Assistant
     const ha = h("div", null,
       sec("Entitäten"),
@@ -3447,7 +3581,7 @@ class SignagePanel extends HTMLElement {
 
     // ---------------------------------------------------------- tabs
     const TABS = [["general", "Allgemein", general], ["pres", "Präsentationen", pres], ["colors", "Farben", colors],
-      ["cams", "Kameras", cams], ["notify", "Benachrichtigungen", notify], ["exim", "Export / Import", exim], ["ha", "Home Assistant", ha]];
+      ["cams", "Kameras", cams], ["notify", "Benachrichtigungen", notify], ["exim", "Export / Import / Sicherung", exim], ["trash", "Papierkorb", trash], ["ha", "Home Assistant", ha]];
     if (!TABS.some(([k]) => k === this.settingsTab)) this.settingsTab = "general";
     const body = h("div");
     const tabBar = h("div", { class: "subtabs" });
@@ -3456,13 +3590,175 @@ class SignagePanel extends HTMLElement {
       for (const [k, label] of TABS) tabBar.appendChild(h("button", { class: this.settingsTab === k ? "on" : "", onclick: () => { this.settingsTab = k; show(); } }, label));
       body.innerHTML = "";
       body.appendChild(TABS.find(([k]) => k === this.settingsTab)[2]);
-      saveBtn.style.visibility = this.settingsTab === "exim" ? "hidden" : "";
+      saveBtn.style.visibility = this.settingsTab === "trash" ? "hidden" : "";
     };
     for (const [, , el] of TABS) watch(el);
     show();
     return h("div", { class: "card" },
       h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Einstellungen"), saveBtn),
       tabBar, body);
+  }
+
+  // ================================================================== AI translation
+  aiSettings(s) {
+    const dl = h("datalist", { id: "dl-ai-task" });
+    const status = h("small", { class: "muted" }, "Prüfe …");
+    this.api("POST", "/action", { action: "translate_info" }).then((r) => {
+      for (const e of r.entities || []) dl.appendChild(h("option", { value: e }, this._hass.states[e]?.attributes?.friendly_name || e));
+      status.textContent = r.available ? `KI verfügbar${(r.entities || []).length ? ` (${r.entities.length} AI-Task-Entität(en))` : ""} · ${r.missing} Textfelder ohne Englisch`
+        : "Keine KI eingerichtet – in Home Assistant eine Integration mit „AI Task“ hinzufügen (z. B. OpenAI, Google Gemini, Anthropic, Ollama).";
+    }).catch(() => { status.textContent = ""; });
+    return h("div", null, dl,
+      h("div", { class: "grid2" },
+        field("AI-Task-Entität", text(s, "ai_task_entity", { placeholder: "leer = Standard von Home Assistant", list: "dl-ai-task" }),
+          "Für „Englisch per KI vorschlagen“ (Speisekarte und Produkt-Dialog). Die Vorschläge werden vor dem Speichern angezeigt.")),
+      status);
+  }
+
+  async aiTranslate(body) {
+    return this.api("POST", "/action", { action: "translate", ...body });
+  }
+
+  // dialog: suggestions for all missing English texts (or those of the shown category)
+  translateDialog() {
+    const f = this.itemFilter || {};
+    const catItems = f.category && f.category !== "__none" ? this.data.items.filter((i) => i.category === f.category).map((i) => i.id) : null;
+    const st = { scope: catItems ? "cat" : "all", cats: true };
+    const box = h("div");
+    const info = h("p", { class: "muted" });
+    const ids = () => (st.scope === "cat" ? catItems : null);
+    const loadInfo = () => this.api("POST", "/action", { action: "translate_info", ids: ids(), categories: st.cats }).then((r) => {
+      info.textContent = r.available ? `${r.missing} Textfelder ohne englische Übersetzung.` : "Keine KI eingerichtet – in Home Assistant eine Integration mit „AI Task“ hinzufügen (z. B. OpenAI, Google Gemini, Anthropic, Ollama).";
+      runBtn.disabled = !r.available || !r.missing;
+    }).catch((e) => { info.textContent = e.message; });
+    const runBtn = btn("Vorschläge holen", async () => {
+      runBtn.disabled = true;
+      box.innerHTML = "";
+      box.appendChild(h("p", null, "Die KI übersetzt … das kann bis zu einer Minute dauern."));
+      try {
+        const r = await this.aiTranslate({ ids: ids(), categories: st.cats });
+        showResult(r);
+      } catch (e) { box.innerHTML = ""; box.appendChild(h("p", { style: { color: "var(--err)" } }, e.message)); }
+      runBtn.disabled = false;
+    }, "primary");
+    const showResult = (r) => {
+      box.innerHTML = "";
+      const rows = r.suggestions.map((sg) => ({ ...sg, on: true }));
+      if (!rows.length) { box.appendChild(h("p", null, "Keine Vorschläge.")); return; }
+      const table = h("table", { class: "trtab trai" },
+        h("tr", null, h("th"), h("th", null, "Produkt / Kategorie"), h("th", null, "Feld"), h("th", null, "Deutsch"), h("th", null, "Englisch (Vorschlag)")),
+        rows.map((x) => h("tr", null,
+          h("td", null, h("input", { type: "checkbox", checked: true, onchange: (e) => { x.on = e.target.checked; upd(); } })),
+          h("td", null, x.obj), h("td", { class: "muted" }, x.label), h("td", { class: "muted de" }, x.de),
+          h("td", null, h(x.de.length > 60 ? "textarea" : "input", { value: x.en, rows: 3, oninput: (e) => { x.en = e.target.value; } }, x.de.length > 60 ? x.en : null)))));
+      const apply = btn("", async () => {
+        const by = { items: new Map(), categories: new Map() };
+        for (const x of rows.filter((y) => y.on && y.en.trim())) {
+          const m = by[x.coll];
+          if (!m.has(x.id)) m.set(x.id, { id: x.id });
+          m.get(x.id)[x.field + "_en"] = x.en.trim();
+        }
+        try {
+          for (const coll of ["items", "categories"]) if (by[coll].size) await this.api("POST", `/c/${coll}`, [...by[coll].values()]);
+          dlg.close(); await this.refresh();
+          this.toast(`${rows.filter((y) => y.on).length} Übersetzungen übernommen${r.remaining ? ` – noch ${r.remaining} offen, Dialog erneut öffnen` : ""}`);
+        } catch (e) { this.toast(e.message, true); }
+      }, "primary");
+      const upd = () => { apply.textContent = `Übernehmen (${rows.filter((y) => y.on).length})`; };
+      upd();
+      box.append(...[
+        r.remaining ? h("p", { class: "muted" }, `${r.checked} Felder übersetzt, ${r.remaining} weitere beim nächsten Durchgang.`) : null,
+        h("div", { class: "row", style: { marginBottom: "8px" } },
+          btn("Alle anhaken", () => { rows.forEach((x) => (x.on = true)); table.querySelectorAll("input[type=checkbox]").forEach((c) => (c.checked = true)); upd(); }, "small"),
+          btn("Keine", () => { rows.forEach((x) => (x.on = false)); table.querySelectorAll("input[type=checkbox]").forEach((c) => (c.checked = false)); upd(); }, "small"),
+          h("span", { class: "grow" }), apply),
+        h("div", { class: "trwrap" }, table)].filter(Boolean));
+    };
+    const content = h("div", null,
+      h("p", null, "Die KI schlägt englische Texte für Felder ohne Übersetzung vor. Italienische Namen bleiben, deutsche werden übersetzt. Du prüfst und änderst die Vorschläge vor dem Übernehmen."),
+      h("div", { class: "row" },
+        catItems ? sel(st, "scope", [["cat", `Nur Kategorie „${this.catName(f.category)}“`], ["all", "Alle Produkte"]], { onChange: loadInfo }) : null,
+        check(st, "cats", "Kategorien mit übersetzen", { onChange: loadInfo }), runBtn),
+      info, box);
+    const dlg = modal(this.root, "Englisch per KI vorschlagen", content, [], { wide: true });
+    loadInfo();
+  }
+
+  // ================================================================== automatic backup (settings tab "Export / Import")
+  backupSettings(s, mark, sec) {
+    const stBox = h("div", { class: "muted", style: { fontSize: "13px", margin: "8px 0" } }, "…");
+    const fmtTs = (t) => t ? new Date(t * 1000).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" }) : "–";
+    const load = () => this.api("POST", "/action", { action: "backup_info" }).then((r) => {
+      const b = r.state || {};
+      stBox.innerHTML = "";
+      stBox.append(
+        h("div", null, "Letzte Sicherung: ", h("b", null, fmtTs(b.last_ok)), b.last_bytes ? ` (${fmtBytes(b.last_bytes)})` : ""),
+        b.last_error ? h("div", { style: { color: "var(--err)" } }, `Letzter Fehler (${fmtTs(b.last_try)}): ${b.last_error}`) : null,
+        r.files.length ? h("div", null, `${r.files.length} Sicherung(en) im Ordner, neueste: ${r.files[0].name}`) : h("div", null, "Noch keine automatische Sicherung im Ordner."));
+    }).catch(() => { stBox.textContent = ""; });
+    load();
+    s.backup_every = String(s.backup_every ?? 7);
+    return h("div", null,
+      sec("Automatische Sicherung"),
+      h("p", { class: "muted" }, "Komplett-Export als ZIP in einen Ordner auf dem Home-Assistant-Rechner (z. B. per SMB im Ordner „share“ abholen). Ältere Sicherungen werden automatisch entfernt."),
+      check(s, "backup_enabled", "Automatisch sichern", { onChange: mark }),
+      h("div", { class: "grid2", style: { marginTop: "8px" } },
+        field("Wie oft", sel(s, "backup_every", [["1", "Täglich"], ["7", "Wöchentlich"], ["30", "Monatlich"]], { onChange: mark })),
+        field("Uhrzeit", text(s, "backup_time", { type: "time" })),
+        field("Ordner", text(s, "backup_dir", { placeholder: "/share/signage-backups" }), "Erlaubt: /share/…, /media/…, www/…"),
+        field("Anzahl behalten", num(s, "backup_keep", { min: 1 }))),
+      h("div", { class: "multicheck", style: { flexDirection: "column", alignItems: "flex-start", gap: "8px", marginTop: "10px" } },
+        check(s, "backup_media", "Bilder und Schriften einschließen", { onChange: mark }),
+        check(s, "backup_originals", "Auch Originalfotos (deutlich größer)", { onChange: mark }),
+        check(s, "backup_notify", "Bei Fehler benachrichtigen (an alle Empfänger aus „Benachrichtigungen“)", { onChange: mark })),
+      stBox,
+      h("div", { class: "row" }, btn("Jetzt sichern", async () => {
+        if (this.dirtyCheck && this.dirtyCheck()) { this.toast("Bitte zuerst speichern", true); return; }
+        this.toast("Sicherung läuft …");
+        try { const r = await this.api("POST", "/action", { action: "backup_now" }); this.toast(`Gesichert: ${r.path} (${fmtBytes(r.bytes || 0)})`); }
+        catch (e) { this.toast(e.message, true); }
+        load();
+      })));
+  }
+
+  // ================================================================== trash (settings tab)
+  trashSettings(sec) {
+    const LBL = { items: "Produkt", categories: "Kategorie", layouts: "Layout", presentations: "Präsentation", events: "Event", media: "Medium",
+      fonts: "Schrift", displays: "Fernseher", groups: "Gruppe", print_docs: "Druckdokument" };
+    const box = h("div");
+    const draw = () => {
+      box.innerHTML = "";
+      const list = [...(this.data.trash || [])].sort((a, b) => b.deleted_at - a.deleted_at);
+      if (!list.length) { box.appendChild(h("p", { class: "muted" }, "Der Papierkorb ist leer.")); return; }
+      const act = async (body, msg) => {
+        try { await this.api("POST", "/action", body); await this.refresh(false); draw(); this.toast(msg); } catch (e) { this.toast(e.message, true); }
+      };
+      box.append(
+        h("div", { class: "row", style: { marginBottom: "8px" } }, h("span", { class: "grow muted" }, `${list.length} Einträge`),
+          btn("Papierkorb leeren", async () => {
+            if (await confirmBox(this.root, `Alle ${list.length} Einträge endgültig löschen? Bilder und Schriften werden dabei auch von der Festplatte entfernt.`)) act({ action: "trash_delete", all: true }, "Papierkorb geleert");
+          }, "small danger")),
+        h("table", { class: "trtab" },
+          h("tr", null, h("th", null, "Art"), h("th", null, "Name"), h("th", null, "Gelöscht"), h("th", null, "Bleibt noch"), h("th")),
+          list.map((t) => {
+            const o = t.obj || {}, days = Math.max(0, Math.ceil(30 - (Date.now() / 1000 - t.deleted_at) / 86400));
+            return h("tr", null,
+              h("td", null, h("span", { class: "pill" }, LBL[t.coll] || t.coll)),
+              h("td", null, o.name || o.title || o.id),
+              h("td", { class: "muted" }, new Date(t.deleted_at * 1000).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" })),
+              h("td", { class: "muted" }, `${days} Tag(e)`),
+              h("td", { style: { whiteSpace: "nowrap", textAlign: "right" } },
+                btn("Wiederherstellen", async () => { if (await this.restoreTrash(t.id)) draw(); }, "small"),
+                iconBtn(I.del, "Endgültig löschen", async () => {
+                  if (await confirmBox(this.root, `„${o.name || o.title || o.id}“ endgültig löschen?`)) act({ action: "trash_delete", ids: [t.id] }, "Endgültig gelöscht");
+                }, "danger")));
+          })));
+    };
+    draw();
+    return h("div", null,
+      sec("Papierkorb"),
+      h("p", { class: "muted" }, "Gelöschte Produkte, Kategorien, Layouts, Präsentationen, Events, Medien, Fernseher und Druckdokumente bleiben 30 Tage hier und werden danach automatisch endgültig gelöscht."),
+      box);
   }
 
   // ================================================================== NOTIFICATIONS (settings tab)

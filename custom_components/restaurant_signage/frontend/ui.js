@@ -273,6 +273,7 @@ export const I = {
   clock: "M12 20a8 8 0 100-16 8 8 0 000 16m0-18a10 10 0 110 20 10 10 0 010-20m.5 5v5.25l4.5 2.67-.75 1.23L11 13V7h1.5z",
   lock: "M12 17a2 2 0 100-4 2 2 0 000 4m6-9a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V10a2 2 0 012-2h1V6a5 5 0 0110 0v2h1m-6-5a3 3 0 00-3 3v2h6V6a3 3 0 00-3-3z",
   cog: "M12 15.5A3.5 3.5 0 018.5 12 3.5 3.5 0 0112 8.5a3.5 3.5 0 013.5 3.5 3.5 3.5 0 01-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0014 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66z",
+  search: "M9.5 3A6.5 6.5 0 0116 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 019.5 16 6.5 6.5 0 013 9.5 6.5 6.5 0 019.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z",
   star: "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
   menu: "M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2z",
   chev: "M8.59 16.58L13.17 12 8.59 7.41 10 6l6 6-6 6z",
@@ -533,6 +534,29 @@ tr.inactive td{opacity:.45}
 .modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#323232;color:#fff;padding:12px 20px;border-radius:6px;z-index:200;font-size:14px}
 .toast.err{background:var(--err)}
+.toast.undo{display:flex;gap:18px;align-items:center}
+.toast.undo button{background:none;border:0;color:#9fe0b4;font:inherit;font-weight:600;cursor:pointer;text-transform:uppercase;padding:0}
+.search-back{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:150;display:flex;justify-content:center;align-items:flex-start;padding:10vh 16px 0}
+.search-box{background:var(--card-background-color,#fff);color:var(--primary-text-color,#222);width:min(680px,100%);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35);overflow:hidden}
+.search-in{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.search-in svg{width:22px;height:22px;fill:currentColor;opacity:.6;flex:none}
+.search-in input{flex:1;border:0;outline:0;background:none;font:inherit;font-size:17px;color:inherit;padding:6px 0}
+.search-list{max-height:60vh;overflow:auto;padding:4px}
+.search-hit{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;border-radius:8px;padding:8px 10px;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.search-hit.on{background:rgba(127,127,127,.16)}
+.search-hit .st{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-hit .ss{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.search-hit .pill{flex:none;min-width:84px;text-align:center}
+.trwrap{max-height:55vh;overflow:auto}
+.trtab{width:100%;border-collapse:collapse;font-size:14px}
+.trtab th{text-align:left;font-weight:500;color:var(--muted);padding:6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card-background-color,#fff)}
+.trtab td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+.trtab td.de{max-width:280px}
+.trai td:first-child,.trai th:first-child{width:28px}
+.trtab td input,.trtab td textarea{width:100%;box-sizing:border-box;min-width:220px}
+.linkbtn{background:none;border:0;color:var(--acc);font:inherit;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin-left:10px;padding:0}
+.linkbtn svg{width:15px;height:15px;fill:currentColor}
+.linkbtn:disabled{opacity:.5;cursor:wait}
 .media-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
 .media-card{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card);position:relative}
 .media-card img{width:100%;height:120px;object-fit:contain;background:repeating-conic-gradient(#8882 0 25%,transparent 0 50%) 0 0/16px 16px;display:block}

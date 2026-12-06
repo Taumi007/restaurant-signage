@@ -106,19 +106,10 @@ class CollectionItemView(HomeAssistantView):
         obj = sig.store.get(coll, obj_id)
         if obj is None:
             return self.json_message("not found", HTTPStatus.NOT_FOUND)
-        if coll == "media":
-            await request.app["hass"].async_add_executor_job(
-                media_util.remove_files, sig.media_dir, [obj.get("optimized"), *obj.get("history", [])]
-            )
-            await request.app["hass"].async_add_executor_job(
-                media_util.remove_files, sig.original_dir, [obj.get("original")]
-            )
-        if coll == "fonts":
-            await request.app["hass"].async_add_executor_job(
-                media_util.remove_files, sig.font_dir, [obj.get("file")]
-            )
+        # files stay until the trash entry expires or is deleted for good
         sig.store.delete(coll, obj_id)
-        return self.json({"deleted": obj_id})
+        trash = sig.data.get("trash") or []
+        return self.json({"deleted": obj_id, "trash_id": trash[-1]["id"] if trash else None})
 
 
 class SettingsView(HomeAssistantView):
@@ -252,6 +243,43 @@ class ActionView(HomeAssistantView):
             if target is not None:
                 target["select_override"] = body.get("value") or "auto"
                 sig.store.save()
+        elif action == "translate":
+            from . import translate
+
+            try:
+                # "items": unsaved product(s) from the edit dialog instead of the stored ones
+                data = {**sig.data, "items": body["items"]} if isinstance(body.get("items"), list) else sig.data
+                res = await translate.async_suggest(
+                    sig.hass, data, body.get("entity_id") or sig.data["settings"].get("ai_task_entity") or None,
+                    body.get("ids"), bool(body.get("categories", True)))
+            except Exception as err:  # noqa: BLE001
+                return self.json_message(f"Übersetzung fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+            return self.json(res)
+        elif action == "translate_info":
+            from . import translate
+
+            return self.json({"entities": translate.ai_entities(sig.hass),
+                              "available": sig.hass.services.has_service("ai_task", "generate_data"),
+                              "missing": len(translate.collect(sig.data, body.get("ids"), bool(body.get("categories", True))))})
+        elif action == "backup_now":
+            try:
+                res = await sig.backup.async_run()
+            except Exception as err:  # noqa: BLE001
+                return self.json_message(f"Sicherung fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+            return self.json({"ok": True, **res})
+        elif action == "backup_info":
+            return self.json({"state": sig.data["runtime"].get("backup") or {}, "files": await sig.backup.async_list(),
+                              "running": sig.backup.running})
+        elif action == "trash_restore":
+            try:
+                entry = sig.store.restore(body.get("id", ""))
+            except ValueError as err:
+                return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
+            return self.json({"ok": True, "coll": entry["coll"], "obj_id": entry["obj"].get("id")})
+        elif action == "trash_delete":
+            ids = body.get("ids")
+            count = await sig.async_purge_trash(None if body.get("all") else list(ids or []))
+            return self.json({"ok": True, "deleted": count})
         elif action == "notify_test":
             rule = body.get("rule") or {}
             fields = sig.notifier.sample_fields(rule)

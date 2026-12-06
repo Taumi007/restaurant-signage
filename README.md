@@ -100,7 +100,7 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 
 ### Titelleiste
 
-Die Hauptreiter stehen direkt in der Titelleiste neben dem App-Icon, rechts der Knopf „Druckkarten-Editor“. Bei wenig
+Die Hauptreiter stehen direkt in der Titelleiste neben dem App-Icon, rechts die Knöpfe „Suchen“ und „Druckkarten-Editor“. Bei wenig
 Platz fällt zuerst der Name „Restaurant Signage“ weg, dann die Beschriftung des Druck-Knopfs; auf schmalen Geräten
 werden die Reiter zur Auswahlliste.
 
@@ -125,6 +125,38 @@ Anlass nur einmal raus; nach einem Neustart wird eine fällige Nachricht noch bi
 bei Lautlos und ignoriert die Ruhezeit), Android-Kanal, Tag (ersetzt die vorige Nachricht derselben Regel), Gruppe,
 Link beim Antippen, Bild, Icon, Farbe, automatisch entfernen nach x Sekunden, sticky, nicht wegwischbar und bis zu drei
 Aktions-Buttons mit Link.
+
+### Suche (Strg+K)
+
+Knopf „Suchen“ in der Titelleiste oder Strg+K (Mac: ⌘K): findet Produkte (auch über englischen Namen, Beschreibung,
+Tags, Herkunft), Kategorien, Layouts, Präsentationen, Events, Medien, Fernseher, Gruppen, Druckdokumente und
+Einstellungsseiten. Pfeiltasten wählen, Enter öffnet direkt den Bearbeiten-Dialog bzw. die Seite.
+
+### Papierkorb
+
+Gelöschte Produkte, Kategorien, Layouts, Präsentationen, Events, Medien, Schriften, Fernseher, Gruppen und Druckdokumente
+landen 30 Tage im Papierkorb (Einstellungen → Papierkorb) und lassen sich dort wiederherstellen. Direkt nach dem Löschen
+gibt es „Rückgängig“ in der Meldung unten. Bild- und Schriftdateien werden erst beim endgültigen Löschen entfernt.
+
+### Englisch per KI vorschlagen
+
+Braucht in Home Assistant eine Integration mit **AI Task** (z. B. OpenAI, Google Gemini, Anthropic, Ollama); welche
+Entität, lässt sich unter Einstellungen → Allgemein → Übersetzung (KI) festlegen (leer = Standard von HA).
+
+* Speisekarte → „Englisch (KI) …“: Vorschläge für alle Felder ohne Übersetzung (oder nur die gewählte Kategorie, auf
+  Wunsch mit Kategorien) als Liste zum Prüfen, Ändern und Abhaken – gespeichert wird erst mit „Übernehmen“.
+  Pro Durchgang bis zu 160 Felder.
+* Produkt-Dialog → „Per KI vorschlagen“ neben „Englisch“: füllt nur leere englische Felder dieses Produkts.
+
+Italienische Namen bleiben, deutsche Texte werden übersetzt; Herkunft, Einheiten und Kategorie-Untertitel werden nur
+übernommen, wenn die Übersetzung abweicht (Regeln wie in `docs/speisekarte-regeln.md`).
+
+### Automatische Sicherung
+
+Einstellungen → Export / Import / Sicherung: täglich, wöchentlich oder monatlich zur gewählten Uhrzeit ein Komplett-Export
+(`signage-auto-JJJJMMTT-HHMMSS.zip`) in einen Ordner (Standard `/share/signage-backups`), die letzten N bleiben erhalten.
+Wahlweise mit Bildern/Schriften und Originalfotos. Schlägt eine Sicherung fehl, gibt es eine Benachrichtigung an alle
+Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neuen Versuch. „Jetzt sichern“ startet sofort.
 
 ### Druckkarten-Editor (Speisekarte, Flyer, Aushang)
 

@@ -137,20 +137,9 @@ def ws_upsert(hass, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_delete(hass, connection, msg) -> None:
-    """Delete objects (media files are removed from disk as well)."""
-    from . import media as media_util
-
+    """Delete objects; they go to the trash (restorable for 30 days, media files are kept until then)."""
     sig = _sig(hass)
-    deleted = []
-    for obj_id in msg["ids"]:
-        obj = sig.store.get(msg["collection"], obj_id)
-        if obj is None:
-            continue
-        if msg["collection"] == "media":
-            await hass.async_add_executor_job(media_util.remove_files, sig.media_dir, [obj.get("optimized")])
-            await hass.async_add_executor_job(media_util.remove_files, sig.original_dir, [obj.get("original")])
-        sig.data[msg["collection"]] = [o for o in sig.data[msg["collection"]] if o.get("id") != obj_id]
-        deleted.append(obj_id)
+    deleted = [obj_id for obj_id in msg["ids"] if sig.store.delete(msg["collection"], obj_id, save=False)]
     sig.store.save()
     connection.send_result(msg["id"], {"deleted": deleted})
 

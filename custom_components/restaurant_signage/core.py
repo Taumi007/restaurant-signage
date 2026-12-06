@@ -43,6 +43,9 @@ class Signage:
         from .notify import Notifier
 
         self.notifier = Notifier(hass, self)
+        from .backup import Backup
+
+        self.backup = Backup(self)
 
     # ------------------------------------------------------------------ setup
     async def async_setup(self) -> None:
@@ -236,6 +239,22 @@ class Signage:
             "bytes": res["bytes"], "edit": {}, "tags": tags,
         }, save=save)
 
+    # ------------------------------------------------------------------ trash
+    async def async_purge_trash(self, trash_ids: list[str] | None = None, older_than: float | None = None) -> int:
+        """Delete trash entries for good, including their media/font files."""
+        from . import media as media_util
+
+        gone = self.store.trash_take(trash_ids, older_than)
+        for entry in gone:
+            obj = entry.get("obj") or {}
+            if entry.get("coll") == "media":
+                await self.hass.async_add_executor_job(
+                    media_util.remove_files, self.media_dir, [obj.get("optimized"), *obj.get("history", [])])
+                await self.hass.async_add_executor_job(media_util.remove_files, self.original_dir, [obj.get("original")])
+            elif entry.get("coll") == "fonts":
+                await self.hass.async_add_executor_job(media_util.remove_files, self.font_dir, [obj.get("file")])
+        return len(gone)
+
     # ------------------------------------------------------------------ actions
     @callback
     def reload_players(self, group_id: str | None = None) -> None:
@@ -366,6 +385,13 @@ class Signage:
             from . import prices
             if any([prices.sync(i, now.date()) for i in self.data["items"]]):
                 self.store.save()
+            from .const import TRASH_DAYS
+            try:
+                await self.async_purge_trash(older_than=time.time() - TRASH_DAYS * 86400)
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Papierkorb leeren")
+        if self.backup.due(now):
+            self.hass.async_create_background_task(self.backup.async_tick(now), "restaurant_signage_backup")
         try:
             await self.notifier.async_tick(now)
         except Exception:  # noqa: BLE001

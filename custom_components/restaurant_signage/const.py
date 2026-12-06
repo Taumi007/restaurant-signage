@@ -1,7 +1,7 @@
 """Constants for Restaurant Signage."""
 
 DOMAIN = "restaurant_signage"
-VERSION = "1.28.0"
+VERSION = "1.29.0b1"
 
 STORAGE_KEY = f"{DOMAIN}.data"
 STORAGE_VERSION = 1
@@ -30,6 +30,8 @@ COLLECTIONS = (
     "fonts",
     "print_docs",
 )
+TRASH_DAYS = 30  # deleted objects stay restorable this long
+
 # changes to these collections do not bump the data version (players and the print editor ignore them)
 QUIET_COLLECTIONS = ("print_docs",)
 

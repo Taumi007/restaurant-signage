@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import secrets
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -62,6 +63,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "palette": [],  # [{name, color}] global colour favourites
     "notify_targets": [],  # [{id, name, service}] notify service or notify entity
     "notify_rules": [],  # see notify.py
+    "ai_task_entity": "",  # AI Task entity for translation suggestions ("" = HA default)
+    "backup_enabled": False,  # automatic backups, see backup.py
+    "backup_every": 7,
+    "backup_time": "03:30",
+    "backup_dir": "/share/signage-backups",
+    "backup_keep": 8,
+    "backup_media": True,
+    "backup_originals": False,
+    "backup_notify": True,
 }
 
 
@@ -266,6 +276,8 @@ class SignageStore:
             if not isinstance(data.get(coll), list):
                 data[coll] = []
         data.setdefault("runtime", {}).setdefault("power", {})
+        if not isinstance(data.get("trash"), list):
+            data["trash"] = []
         for disp in data["displays"]:
             disp.setdefault("token", new_token())
             disp.setdefault("select_override", "auto")
@@ -387,12 +399,43 @@ class SignageStore:
         return item
 
     @callback
-    def delete(self, name: str, obj_id: str) -> bool:
-        """Delete an object."""
+    def delete(self, name: str, obj_id: str, save: bool = True, trash: bool = True) -> bool:
+        """Delete an object; it goes to the trash (restorable for TRASH_DAYS days, files are kept until then)."""
         coll = self.data[name]
-        before = len(coll)
+        obj = next((o for o in coll if o.get("id") == obj_id), None)
+        if obj is None:
+            return False
         self.data[name] = [o for o in coll if o.get("id") != obj_id]
-        changed = len(self.data[name]) != before
-        if changed:
+        if trash:
+            self.data.setdefault("trash", []).append(
+                {"id": new_id(), "coll": name, "obj": obj, "deleted_at": time.time()})
+        if save:
             self.save(bump=name not in QUIET_COLLECTIONS)
-        return changed
+        return True
+
+    @callback
+    def restore(self, trash_id: str) -> dict[str, Any]:
+        """Put a deleted object back (an object with the same id must not exist again)."""
+        entry = next((t for t in self.data.get("trash", []) if t.get("id") == trash_id), None)
+        if entry is None:
+            raise ValueError("Nicht mehr im Papierkorb")
+        name, obj = entry["coll"], entry["obj"]
+        if name not in COLLECTIONS:
+            raise ValueError("Unbekannter Bereich")
+        if any(o.get("id") == obj.get("id") for o in self.data[name]):
+            raise ValueError("Ein Objekt mit dieser ID existiert bereits")
+        self.data[name].append(obj)
+        self.data["trash"] = [t for t in self.data["trash"] if t.get("id") != trash_id]
+        self.save(bump=name not in QUIET_COLLECTIONS)
+        return entry
+
+    def trash_take(self, trash_ids: list[str] | None = None, older_than: float | None = None) -> list[dict[str, Any]]:
+        """Remove entries from the trash for good and return them (the caller deletes their files)."""
+        keep, gone = [], []
+        for t in self.data.get("trash", []):
+            hit = (trash_ids is None or t.get("id") in trash_ids) and (older_than is None or t.get("deleted_at", 0) < older_than)
+            (gone if hit else keep).append(t)
+        if gone:
+            self.data["trash"] = keep
+            self.save(bump=False)
+        return gone
