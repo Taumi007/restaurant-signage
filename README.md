@@ -160,7 +160,8 @@ Aktions-Buttons mit Link.
   Drucken kommt ein Hinweis, der sich übergehen lässt.
 * Gerichte mit Beschreibung: Beschreibung vor dem Preis umbrechen (Standard) oder bis unter den Preis laufen lassen.
 * Freie Elemente lassen sich horizontal und vertikal zentrieren.
-* Preislisten: Beschreibung unter dem Produktnamen (oder daneben); Größe, Farbe, fett, kursiv und Einzug links je Block.
+* Preislisten: Beschreibung unter dem Produktnamen (oder daneben); Größe, Farbe, fett, kursiv, Großbuchstaben, Einzug links,
+  Abstand zum Namen und Zeilenhöhe je Block – auch als Vorgabe in der Block-Vorlage.
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
   (angelehnt an das Signage-Layout „Antonio (Foto links)“) – nur Produkte wählen, der Rest kommt vom Produkt.
   Foto links/rechts/abwechselnd (links oder rechts zuerst), Höhe je Produkt, Farben, Schriftgrößen einzeln,

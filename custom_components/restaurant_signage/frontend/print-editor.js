@@ -712,6 +712,9 @@ function startEditor(host, getHass) {
     if (o.bold) st0.push("font-weight:700");
     if (o.italic) st0.push("font-style:italic");
     if (o.indent != null && o.indent !== "") st0.push(`margin-left:${o.indent}mm`);
+    if (o.top != null && o.top !== "" && b.dpos !== "inline") st0.push(`margin-top:${o.top}mm`);
+    if (o.lh) st0.push(`line-height:${o.lh}`);
+    if (o.upper) st0.push("text-transform:uppercase");
     return st0.length ? ` style="${st0.join(";")}"` : "";
   }
   function nameCell(b, it, descUsed) {
@@ -1259,8 +1262,9 @@ function startEditor(host, getHass) {
         const o = b.ds || {}, cv = o.color || "", custom = cv && !ROLES[cv];
         h += `<h4>Beschreibung</h4><label class="f"><span>Position</span><select data-k="b.dpos"><option value="">Unter dem Produktnamen</option><option value="inline"${b.dpos === "inline" ? " selected" : ""}>Neben dem Produktnamen</option></select></label>
           <div class="f2"><label class="f"><span>Größe (pt)</span><input type="number" step="0.1" min="0" data-k="b.ds.size" value="${o.size ?? ""}" placeholder="${doc().styles.desc.size}"></label><label class="f"><span>Einzug links (mm)</span><input type="number" step="0.1" data-k="b.ds.indent" value="${o.indent ?? ""}" placeholder="0"></label></div>
+          <div class="f2"><label class="f"><span>Abstand zum Namen (mm)</span><input type="number" step="0.1" data-k="b.ds.top" value="${o.top ?? ""}" placeholder="0"></label><label class="f"><span>Zeilenhöhe</span><input type="number" step="0.05" min="0.8" data-k="b.ds.lh" value="${o.lh ?? ""}" placeholder="wie Dokument"></label></div>
           <div class="f"><span>Farbe</span><div class="colrow"><select data-k="b.ds.color"><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-dscol value="${swatch(cv || doc().styles.desc.color)}" title="Eigene Farbe wählen"></div></div>
-          <div class="btns" style="margin:4px 0 8px"><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.bold"${o.bold ? " checked" : ""}>Fett</label><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.italic"${o.italic ? " checked" : ""}>Kursiv</label></div>`;
+          <div class="btns" style="margin:4px 0 8px"><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.bold"${o.bold ? " checked" : ""}>Fett</label><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.italic"${o.italic ? " checked" : ""}>Kursiv</label><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.upper"${o.upper ? " checked" : ""}>Großbuchstaben</label></div>`;
       }
       if (b.t === "list") {
         h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span><select data-k="b.tag"><option value="">Automatisch (nicht in alkoholfreien Kategorien)</option><option value="always"${b.tag === "always" ? " selected" : ""}>Immer</option><option value="never"${b.tag === "never" ? " selected" : ""}>Nie</option></select></label>`;
@@ -1608,6 +1612,15 @@ function startEditor(host, getHass) {
       if (cur === "hl") h += hlOpts("t", tp, (k) => `data-th="${k}"`);
       if (cur === "dishes" || cur === "list") h += `<label class="f"><span>Produktbeschreibungen</span>${sel("desc", [["", "Anzeigen"], ["no", "Ausblenden"]], tp.desc)}</label>`;
       if (cur === "list") h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span>${sel("tag", [["", "Automatisch"], ["always", "Immer"], ["never", "Nie"]], tp.tag)}</label><label class="chk"><input type="checkbox" data-t="bold"${tp.bold ? " checked" : ""}>Produktnamen fett</label>`;
+      if (cur === "list" && tp.desc !== "no") {
+        const o = tp.ds || {}, cv = o.color || "", custom = cv && !ROLES[cv], ph = doc().styles.desc;
+        const nf = (k, l, st, p) => `<label class="f"><span>${l}</span><input type="number" step="${st}" data-tds="${k}" value="${o[k] ?? ""}" placeholder="${p}"></label>`;
+        h += `<h4>Beschreibung</h4><label class="f"><span>Position</span>${sel("dpos", [["", "Unter dem Produktnamen"], ["inline", "Neben dem Produktnamen"]], tp.dpos)}</label>
+          <div class="f2">${nf("size", "Größe (pt)", 0.1, ph.size)}${nf("indent", "Einzug links (mm)", 0.1, 0)}</div>
+          <div class="f2">${nf("top", "Abstand zum Namen (mm)", 0.1, 0)}${nf("lh", "Zeilenhöhe", 0.05, "wie Dokument")}</div>
+          <div class="f"><span>Farbe</span><div class="colrow"><select data-tds="color"><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-tdscol value="${swatch(cv || ph.color)}" title="Eigene Farbe wählen"></div></div>
+          <div class="btns" style="margin:4px 0 8px">${["bold:Fett", "italic:Kursiv", "upper:Großbuchstaben"].map((x) => { const [k, l] = x.split(":"); return `<label class="chk" style="margin:0"><input type="checkbox" data-tds="${k}"${o[k] ? " checked" : ""}>${l}</label>`; }).join("")}</div>`;
+      }
       if (["dishes", "list", "wine"].includes(cur)) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span>${sel("sub", [["", "Automatisch"], ["yes", "Anzeigen"], ["no", "Ausblenden"]], tp.sub)}</label><label class="f"><span>Position</span>${sel("subPos", [["", "Automatisch"], ["below", "Zeile darunter"]], tp.subPos)}</label></div>`;
       if (["rec", "note", "head"].includes(cur)) h += `<label class="f"><span>Standardtext DE</span><input type="text" data-tx="de" value="${esc(tp.text?.de || "")}" placeholder="${esc(sampleBlock(cur, {}).text.de)}"></label><label class="f"><span>Standardtext EN</span><input type="text" data-tx="en" value="${esc(tp.text?.en || "")}"></label>`;
       if (cur !== "hl") h += `<label class="f"><span>Breite</span>${sel("half", [["", "Volle Breite"], ["L", "Halbe Breite – links"], ["R", "Halbe Breite – rechts"]], tp.half)}</label>`;
@@ -1623,6 +1636,7 @@ function startEditor(host, getHass) {
       M.querySelectorAll("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
         const k = inp.dataset.t, v = inp.type === "checkbox" ? inp.checked : inp.value;
         if (v === "" || v === false) delete tp[k]; else tp[k] = v;
+        if (k === "desc") { form(); return; }
         preview(); L.querySelector(`[data-tt="${cur}"]`).classList.add("on");
       }));
       M.querySelectorAll("[data-th]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" || inp.type === "checkbox" ? "change" : "input", () => {
@@ -1639,6 +1653,20 @@ function startEditor(host, getHass) {
         if (!Object.keys(tp.im).length) delete tp.im;
         preview();
       }));
+      const setDs = (k, v) => {
+        tp.ds = { ...(tp.ds || {}) };
+        if (v === "" || v === false || v == null) delete tp.ds[k]; else tp.ds[k] = v;
+        if (!Object.keys(tp.ds).length) delete tp.ds;
+        preview();
+      };
+      M.querySelectorAll("[data-tds]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" || inp.type === "checkbox" ? "change" : "input", () => {
+        const k = inp.dataset.tds;
+        if (inp.type === "checkbox") return setDs(k, inp.checked);
+        if (inp.type === "number") { const raw = inp.value.trim().replace(",", "."); if (raw !== "" && isNaN(+raw)) return; return setDs(k, raw === "" ? null : +raw); }
+        setDs(k, inp.value);
+      }));
+      const tdc = M.querySelector("[data-tdscol]");
+      if (tdc) tdc.addEventListener("change", () => { setDs("color", tdc.value); form(); });
       M.querySelectorAll("[data-tx]").forEach((inp) => inp.addEventListener("input", () => {
         tp.text = { ...(tp.text || {}), [inp.dataset.tx]: inp.value };
         if (!tp.text.de && !tp.text.en) delete tp.text;
