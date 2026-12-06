@@ -254,8 +254,24 @@ async def _act_backup_now(view, sig, body: dict):
 
 
 async def _act_backup_info(view, sig, body: dict):
-    return view.json({"state": sig.data["runtime"].get("backup") or {}, "files": await sig.backup.async_list(),
+    return view.json({"state": sig.data["runtime"].get("backup") or {}, **await sig.backup.async_list(),
                       "running": sig.backup.running})
+
+
+async def _act_backup_standalone(view, sig, body: dict):
+    try:
+        res = await sig.backup.async_standalone(str(body.get("name") or ""))
+    except Exception as err:  # noqa: BLE001
+        return view.json_message(f"Vollständige ZIP fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+    return view.json({"ok": True, **res})
+
+
+async def _act_backup_restore(view, sig, body: dict):
+    try:
+        await sig.backup.async_restore(str(body.get("name") or ""))
+    except Exception as err:  # noqa: BLE001
+        return view.json_message(f"Wiederherstellung fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+    return view.json({"ok": True})
 
 
 async def _act_trash_restore(view, sig, body: dict):
@@ -318,6 +334,8 @@ ACTIONS = {
     "translate_info": _act_translate_info,
     "backup_now": _act_backup_now,
     "backup_info": _act_backup_info,
+    "backup_standalone": _act_backup_standalone,
+    "backup_restore": _act_backup_restore,
     "trash_restore": _act_trash_restore,
     "trash_delete": _act_trash_delete,
     "notify_test": _act_notify_test,
@@ -422,10 +440,19 @@ class ExportView(HomeAssistantView):
         })
 
 
-def _extract_zip(sig: Signage, zf: zipfile.ZipFile) -> dict[str, Any]:
-    """Read data.json and stream media/originals/fonts to disk (file by file, low memory)."""
+def _extract_zip(sig: Signage, zf: zipfile.ZipFile, pools: list[str]) -> dict[str, Any]:
+    """Read data.json and stream media/originals/fonts to disk (file by file, low memory).
+
+    Incremental automatic backups (manifest.json) take their files from the shared media folder (pools).
+    """
+    from .backup import read_manifest, restore_media
+
     data = json.loads(zf.read("data.json").decode("utf-8"))
     targets = {"media": sig.media_dir, "originals": sig.original_dir, "fonts": sig.font_dir}
+    manifest = read_manifest(zf)
+    if manifest is not None:
+        restore_media(manifest, pools, targets)
+        return data
     for directory in targets.values():
         os.makedirs(directory, exist_ok=True)
     for info in zf.infolist():
@@ -444,7 +471,7 @@ def _read_import(sig: Signage, content: bytes) -> dict[str, Any]:
     if content[:2] != b"PK":
         return json.loads(content.decode("utf-8"))
     with zipfile.ZipFile(io.BytesIO(content)) as zf:
-        return _extract_zip(sig, zf)
+        return _extract_zip(sig, zf, sig.backup.pools())
 
 
 def read_import_file(sig: Signage, path: str) -> dict[str, Any]:
@@ -455,7 +482,7 @@ def read_import_file(sig: Signage, path: str) -> dict[str, Any]:
         with open(path, encoding="utf-8") as fh:
             return json.load(fh)
     with zipfile.ZipFile(path) as zf:
-        return _extract_zip(sig, zf)
+        return _extract_zip(sig, zf, sig.backup.pools(path))
 
 
 async def async_import_file(hass: HomeAssistant, sig: Signage, path: str) -> None:
