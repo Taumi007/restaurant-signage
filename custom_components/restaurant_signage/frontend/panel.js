@@ -5,6 +5,7 @@ import {
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening, englishItemFields, categoryFields } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
+import { num_, priceHist, priceEntryAt, plannedPrices as plannedAt, formatPrice, PRICE_FROM } from "./prices.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
 
 const API = "/api/restaurant_signage";
@@ -108,16 +109,7 @@ class SignagePanel extends HTMLElement {
   }
   catName(id) { return (this.data.categories.find((c) => c.id === id) || {}).name || ""; }
 
-  formatPrice(v) {
-    const s = this.data.settings;
-    if (v === null || v === undefined || v === "") return "";
-    const n = Number(String(v).replace(",", "."));
-    if (isNaN(n)) return String(v);
-    let t = n.toFixed(Number(s.decimals ?? 2));
-    if ((s.decimal_separator || ",") === ",") t = t.replace(".", ",");
-    if (!s.currency) return t;
-    return s.currency_position === "before" ? `${s.currency} ${t}` : `${t} ${s.currency}`;
-  }
+  formatPrice(v) { return formatPrice(v, this.data.settings); }
 
   // same rules as the server (engine.py): list special days of the window if one lies within the lead time
   specialDayFields() {
@@ -173,7 +165,7 @@ class SignagePanel extends HTMLElement {
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
       price_regular: "", price2_regular: "", on_sale: false,
       price_label: item.price_label || "", price2: this.formatPrice(item.price2), price2_label: item.price2_label || "",
-      price_from: item.price_from ? "ab" : "", price_from_en: item.price_from ? "from" : "",
+      price_from: item.price_from ? PRICE_FROM.de : "", price_from_en: item.price_from ? PRICE_FROM.en : "",
       allergens: parseAllergens(item.allergens).text, tags: item.tags || "", badge: item.badge || "",
       image: img ? (thumbs ? this.thumbUrl(img) : this.mediaUrl(img)) : "", restaurant: this.data.settings.restaurant_name || "",
       highlighted: false, highlight_label: "",
@@ -750,7 +742,7 @@ class SignagePanel extends HTMLElement {
     // ---------------------------------------------------------------- columns (remembered on this PC)
     const priceCell = (i, key, labelKey) => h("div", null,
       this.inline(
-        h("div", { class: key === "price2" && !i.price2 ? "muted" : "" }, i[key] || i[key] === 0 ? (i.price_from ? "ab " : "") + this.formatPrice(i[key]) : "–"),
+        h("div", { class: key === "price2" && !i.price2 ? "muted" : "" }, i[key] || i[key] === 0 ? (i.price_from ? PRICE_FROM.de + " " : "") + this.formatPrice(i[key]) : "–"),
         { kind: "price", value: i[key], onSave: (v) => this.saveField("items", i.id, { [key]: v }) }),
       i[labelKey] ? h("div", { class: "muted", style: { fontSize: "11px", lineHeight: "1.2" } }, i[labelKey]) : null);
     // geplante Preisänderung direkt in der jeweiligen Preisspalte
@@ -3989,16 +3981,13 @@ function iconSvg(path) {
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", path); s.appendChild(p);
   return s;
 }
-// ---------------------------------------------------------------- price versions (mirror of prices.py)
-const num_ = (v) => (v === null || v === undefined || v === "" ? null : Number(String(v).replace(",", ".")));
+// ---------------------------------------------------------------- price versions (shared rules: prices.js / prices.py)
 function todayIso() { return isoDate(new Date()); }
-function priceHist(it) { return [...(it.price_history || [])].filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(String(e.valid_from))).sort((a, b) => String(a.valid_from).localeCompare(String(b.valid_from))); }
 function priceAt(it, iso) {
-  let cur = null;
-  for (const e of priceHist(it)) if (e.valid_from <= iso) cur = e;
+  const cur = priceEntryAt(it, iso);
   return cur ? { price: num_(cur.price), price2: num_(cur.price2), entry: cur } : { price: num_(it.price), price2: num_(it.price2), entry: null };
 }
-function plannedPrices(it, iso = todayIso()) { return priceHist(it).filter((e) => e.valid_from > iso); }
+const plannedPrices = (it, iso = todayIso()) => plannedAt(it, iso);
 function setPriceEntry(it, entry) {
   it.price_history = [...priceHist(it).filter((e) => e.valid_from !== entry.valid_from), entry].sort((a, b) => a.valid_from.localeCompare(b.valid_from));
 }

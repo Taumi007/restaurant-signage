@@ -2,6 +2,7 @@
 // Eigenes HA-Panel ohne Seitenleisten-Eintrag, läuft in einem iframe (embed_iframe) -> eigenes Dokument:
 // globale Styles, @page und window.print() betreffen nur die Karte. Daten live über restaurant_signage/subscribe.
 import { loadFonts } from "./render.js";
+import { priceEntryAt, formatNumber, PRICE_FROM } from "./prices.js";
 
 const MEDIA_URL = "/restaurant_signage_media";
 const API = "/api/restaurant_signage";
@@ -430,20 +431,13 @@ function startEditor(host, getHass) {
   const missingEn = (o, k) => S.lang === "en" && o && o[k] && !o[k + "_en"];
   function priceAt(it) {
     if (!it) return { p: null, p2: null };
-    const h = (it.price_history || []).filter((e) => e.valid_from <= S.date).sort((a, b) => a.valid_from.localeCompare(b.valid_from));
-    const e = h[h.length - 1];
+    const e = priceEntryAt(it, S.date);
     return e ? { p: e.price, p2: e.price2 } : { p: it.price, p2: it.price2 };
   }
   const changedAt = (it) => { const t = today(); return (it.price_history || []).some((e) => e.valid_from > t && e.valid_from <= S.date); };
-  function fmt(v) {
-    if (v == null || v === "") return "";
-    const n = Number(String(v).replace(",", "."));
-    if (isNaN(n)) return String(v);
-    const t = n.toFixed(Number(DATA.settings.decimals ?? 2));
-    return (DATA.settings.decimal_separator || ",") === "," ? t.replace(".", ",") : t;
-  }
+  const fmt = (v) => formatNumber(v, DATA.settings);
   // Preis mit „ab“/„from“, wenn am Produkt „Preis ab“ gesetzt ist
-  const fp = (it, v) => v == null || v === "" ? "" : (it && it.price_from ? `<span class="pf">${S.lang === "en" ? "from" : "ab"}</span> ` : "") + fmt(v);
+  const fp = (it, v) => v == null || v === "" ? "" : (it && it.price_from ? `<span class="pf">${PRICE_FROM[S.lang] || PRICE_FROM.de}</span> ` : "") + fmt(v);
   const fmtN = (v) => String(+(+v).toFixed(2)).replace(".", ",");
   const fmtDate = (d) => d.split("-").reverse().join(".");
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -548,7 +542,68 @@ function startEditor(host, getHass) {
   const SID = "pd__settings";
   let SET = { id: SID, kind: "settings", templates: {} };
   const TPL_TYPES = ["dishes", "list", "wine", "hl", "rec", "note", "head"];
-  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "dpos", "ds", "sg", "sl", "hdB", "hdA", "hc", "vl", "mg", "ca", "cwMin", "cwMax", "cg", "sp", "dwrap", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
+  // Darstellungs-Optionen eines Blocks (gleich für Seitenleiste, Vorlagen und Format übertragen).
+  // num = Zahl (leer = Standard), str = Auswahl/Text (leer = Standard), bool = Standard aus, on = Standard an
+  const OPTS = {
+    box: { "*": "num" }, im: { "*": "num" }, desc: "str", flow: "str", sub: "str", subPos: "str", bold: "bool", tag: "str", bottom: "bool", half: "str",
+    dpos: "str", ds: { size: "num", indent: "num", top: "num", lh: "num", color: "str", bold: "bool", italic: "bool", upper: "bool" },
+    sg: "num", sl: "num", hdB: "num", hdA: "num", hc: "str",
+    vl: { on: "on", mode: "str", color: "str", w: "num", style: "str", from: "str", ot: "num", ub: "num", dx: "num" },
+    mg: "on", ca: "on", cwMin: "num", cwMax: "num", cg: "num", sp: "num", dwrap: "on",
+    rh: "num", bg: "str", ac: "str", side: "str", iw: "num", fs: "num", fsC: "num", fsD: "num", fsP: "num", noCat: "bool", gap: "num",
+  };
+  const TPL_KEYS = Object.keys(OPTS);
+  const optType = (path) => path.split(".").reduce((t, k) => (t && typeof t === "object" ? t[k] || t["*"] : undefined), OPTS);
+  // Wert setzen; undefined = Eintrag entfernen, leere Unterobjekte (ds, vl, box, im) verschwinden mit
+  function setOpt(obj, path, v) {
+    const ks = path.split("."), last = ks.pop(), chain = [];
+    let o = obj;
+    for (const k of ks) { o[k] = { ...(o[k] || {}) }; chain.push([o, k]); o = o[k]; }
+    if (v === undefined) delete o[last]; else o[last] = v;
+    for (const [par, k] of chain.reverse()) if (!Object.keys(par[k]).length) delete par[k];
+  }
+  // Eingabefeld -> gespeicherter Wert (null = ungültige Eingabe, nichts ändern)
+  function optVal(type, inp) {
+    if (type === "bool") return inp.checked || undefined;
+    if (type === "on") return inp.checked ? undefined : false;
+    const raw = inp.value.trim();
+    if (type === "num") { const r = raw.replace(",", "."); return r === "" ? undefined : isNaN(+r) ? null : +r; }
+    return raw === "" ? undefined : raw;
+  }
+  // Felder mit data-o="scope:pfad" (bzw. data-ocol für die Farbwähler) an scopes[scope] binden.
+  // after(neuZeichnen): neu zeichnen nach Auswahlfeldern und Farbwahl (abhängige Felder), sonst nur Vorschau
+  function bindOpts(root, scopes, after) {
+    root.querySelectorAll("[data-o]").forEach((inp) => {
+      const [sc, path] = inp.dataset.o.split(":"), type = optType(path), re = inp.tagName === "SELECT";
+      inp.addEventListener(re || inp.type === "checkbox" ? "change" : "input", () => {
+        let v = optVal(type, inp);
+        if (v === null) return;
+        if (sc === "d" && path.startsWith("box.") && v === 0) v = undefined; // Dokument-Standard 0 = kein Eintrag
+        setOpt(scopes[sc], path, v);
+        after(re);
+      });
+    });
+    root.querySelectorAll("[data-ocol]").forEach((inp) => inp.addEventListener("change", () => {
+      const [sc, path] = inp.dataset.ocol.split(":");
+      setOpt(scopes[sc], path, inp.value);
+      after(true);
+    }));
+  }
+  const oAttr = (sc, k) => `data-o="${sc}:${k}"`;
+  const oSel = (sc, k, opts, v) => `<select ${oAttr(sc, k)}>${opts.map(([o, l]) => `<option value="${o}"${(v ?? "") === o ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+  const oChk = (sc, k, label, on) => `<label class="chk"><input type="checkbox" ${oAttr(sc, k)}${on ? " checked" : ""}>${label}</label>`;
+  const HALF = [["", "Volle Breite"], ["L", "Halbe Breite – linke Spalte"], ["R", "Halbe Breite – rechte Spalte"]];
+  // Beschreibung in Preislisten (Block und Vorlage)
+  function dsFields(o, sc) {
+    const s = o.ds || {}, cv = s.color || "", custom = cv && !ROLES[cv], ph = doc().styles.desc;
+    const nf = (k, l, st, p, mn) => `<label class="f"><span>${l}</span><input type="number" step="${st}"${mn != null ? ` min="${mn}"` : ""} ${oAttr(sc, "ds." + k)} value="${s[k] ?? ""}" placeholder="${p}"></label>`;
+    return `<h4>Beschreibung</h4><label class="f"><span>Position</span>${oSel(sc, "dpos", [["", "Unter dem Produktnamen"], ["inline", "Neben dem Produktnamen"]], o.dpos)}</label>
+      ${o.dpos === "inline" ? oChk(sc, "dwrap", "Passt sie nicht in die Zeile: unter den Namen setzen", o.dwrap !== false) : ""}
+      <div class="f2">${nf("size", "Größe (pt)", 0.1, ph.size, 0)}${nf("indent", "Einzug links (mm)", 0.1, 0)}</div>
+      <div class="f2">${nf("top", "Abstand zum Namen (mm)", 0.1, 0)}${nf("lh", "Zeilenhöhe", 0.05, "wie Dokument", 0.8)}</div>
+      <div class="f"><span>Farbe</span><div class="colrow"><select ${oAttr(sc, "ds.color")}><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-ocol="${sc}:ds.color" value="${swatch(cv || ph.color)}" title="Eigene Farbe wählen"></div></div>
+      <div class="btns" style="margin:4px 0 8px">${[["bold", "Fett"], ["italic", "Kursiv"], ["upper", "Großbuchstaben"]].map(([k, l]) => `<label class="chk" style="margin:0"><input type="checkbox" ${oAttr(sc, "ds." + k)}${s[k] ? " checked" : ""}>${l}</label>`).join("")}</div>`;
+  }
   const tplOf = (t) => (SET.templates || {})[t] || {};
   // Vorlage auf einen (neuen) Block anwenden; Inhalt (Kategorie, Produkte, Text) bleibt
   function applyTpl(b, resetFirst) {
@@ -738,8 +793,9 @@ function startEditor(host, getHass) {
   const VL0 = { on: true, mode: "prices", color: "green", w: 0.4, style: "solid", from: "head", ot: 0, ub: 0 };
   const HC0 = "green"; // Standardfarbe der Spaltenköpfe
   const vlOf = (b) => ({ ...VL0, ...Object.fromEntries(Object.entries(b.vl || {}).filter(([, v]) => v !== "" && v != null)) });
-  // Felder „Bereiche & Spaltenlinien“ (Block-Seitenleiste: attr = data-k="b.x", Vorlage: data-tpt="x")
-  function ptFields(o, attr, sc) {
+  // Felder „Tabellen & Spaltenlinien“ (sc = "b" Block, "t" Vorlage)
+  function ptFields(o, sc) {
+    const attr = (k) => oAttr(sc, k);
     const v = vlOf(o), raw = o.vl || {}, cv = raw.color || "", custom = cv && !ROLES[cv], st = doc().styles.unit;
     const hc = o.hc || "", hcCustom = hc && hc !== "style" && !ROLES[hc];
     const n = (k, val, ph, step = 0.1) => `<input type="number" step="${step}" ${attr(k)} value="${val ?? ""}" placeholder="${ph}">`;
@@ -754,7 +810,7 @@ function startEditor(host, getHass) {
       <div class="f2"><label class="f"><span>Zwischen Tabellen (mm)</span>${n("sg", o.sg, "automatisch")}</label><label class="f"><span>Nach der letzten (mm)</span>${n("sl", o.sl, "automatisch")}</label></div>
       <p class="hint" style="margin-top:-4px">Gemessen von der letzten Produktzeile bis zur nächsten Tabelle bzw. zum nächsten Inhalt.</p>
       <div class="f2"><label class="f"><span>Köpfe: vor (mm)</span>${n("hdB", o.hdB, st.before || 0)}</label><label class="f"><span>Köpfe: nach (mm)</span>${n("hdA", o.hdA, st.after || 0)}</label></div>
-      <div class="f"><span>Farbe Spaltenköpfe</span><div class="colrow"><select ${attr("hc")}><option value="">Akzent (Standard)</option><option value="style"${hc === "style" ? " selected" : ""}>Wie Textstil</option>${Object.entries(ROLES).filter(([r]) => r !== HC0).map(([r, [nm]]) => `<option value="${r}"${r === hc ? " selected" : ""}>${nm}</option>`).join("")}${hcCustom ? `<option value="${esc(hc)}" selected>Eigene: ${esc(hc)}</option>` : ""}</select><input type="color" data-hccol="${sc}" value="${swatch(hc && hc !== "style" ? hc : HC0)}" title="Eigene Farbe wählen"></div></div>
+      <div class="f"><span>Farbe Spaltenköpfe</span><div class="colrow"><select ${attr("hc")}><option value="">Akzent (Standard)</option><option value="style"${hc === "style" ? " selected" : ""}>Wie Textstil</option>${Object.entries(ROLES).filter(([r]) => r !== HC0).map(([r, [nm]]) => `<option value="${r}"${r === hc ? " selected" : ""}>${nm}</option>`).join("")}${hcCustom ? `<option value="${esc(hc)}" selected>Eigene: ${esc(hc)}</option>` : ""}</select><input type="color" data-ocol="${sc}:hc" value="${swatch(hc && hc !== "style" ? hc : HC0)}" title="Eigene Farbe wählen"></div></div>
       <h4>Linien zwischen den Spalten</h4>
       <label class="chk"><input type="checkbox" ${attr("vl.on")}${v.on ? " checked" : ""}>Linie anzeigen</label>
       <label class="f"><span>Wo</span><select ${attr("vl.mode")}><option value="prices"${v.mode !== "all" ? " selected" : ""}>Nur zwischen Preisspalten (zwei Größen)</option><option value="all"${v.mode === "all" ? " selected" : ""}>Zwischen allen Spalten</option></select></label>
@@ -763,7 +819,7 @@ function startEditor(host, getHass) {
       <label class="f"><span>Versatz horizontal +/− (mm)</span>${n("vl.dx", raw.dx, 0)}</label>
       <div class="f2"><label class="f"><span>Länge oben +/− (mm)</span>${n("vl.ot", raw.ot, 0)}</label><label class="f"><span>Länge unten +/− (mm)</span>${n("vl.ub", raw.ub, 0)}</label></div>
       <p class="hint" style="margin-top:-4px">Positiv verlängert, negativ kürzt die Linie.</p>
-      <div class="f"><span>Farbe</span><div class="colrow"><select ${attr("vl.color")}><option value="">Akzent (Standard)</option>${Object.entries(ROLES).filter(([r]) => r !== VL0.color).map(([r, [nm]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${nm}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-vlcol="${sc}" value="${swatch(v.color)}" title="Eigene Farbe wählen"></div></div>`;
+      <div class="f"><span>Farbe</span><div class="colrow"><select ${attr("vl.color")}><option value="">Akzent (Standard)</option>${Object.entries(ROLES).filter(([r]) => r !== VL0.color).map(([r, [nm]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${nm}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-ocol="${sc}:vl.color" value="${swatch(v.color)}" title="Eigene Farbe wählen"></div></div>`;
   }
   // Größe vergleichbar machen: Groß/klein egal, Leerzeichen egal, Komma = Punkt, "0,30" = "0,3", Liter/Ltr = l
   const normU = (l) => String(l || "").toLowerCase().replace(/\s+/g, "").replace(/,/g, ".")
@@ -1432,28 +1488,20 @@ function startEditor(host, getHass) {
         <label class="f"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>
         <div class="btns"><button class="btn sm" data-act="addGap">Abstand einfügen</button></div>`;
       }
-      if (cat?.subtitle && !(b.title && (b.title.de || b.title.en))) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span><select data-k="b.sub"><option value="">Automatisch</option><option value="yes"${b.sub === "yes" ? " selected" : ""}>Anzeigen</option><option value="no"${b.sub === "no" ? " selected" : ""}>Ausblenden</option></select></label>
-        <label class="f"><span>Position</span><select data-k="b.subPos"><option value="">Automatisch</option><option value="below"${b.subPos === "below" ? " selected" : ""}>Zeile darunter</option></select></label></div>
+      if (cat?.subtitle && !(b.title && (b.title.de || b.title.en))) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span><select data-o="b:sub"><option value="">Automatisch</option><option value="yes"${b.sub === "yes" ? " selected" : ""}>Anzeigen</option><option value="no"${b.sub === "no" ? " selected" : ""}>Ausblenden</option></select></label>
+        <label class="f"><span>Position</span><select data-o="b:subPos"><option value="">Automatisch</option><option value="below"${b.subPos === "below" ? " selected" : ""}>Zeile darunter</option></select></label></div>
         <p class="hint" style="margin-top:-4px">„${esc(cat.subtitle)}“ – automatisch: kurze Zusätze in der Überschrift, längere Infotexte in der Zeile darunter, weg wenn gleich der Größe.</p>`;
       h += `<label class="f"><span>Wort am Namensanfang weglassen</span><input type="text" data-k="b.strip" placeholder="z. B. Spaghetti" value="${esc(b.strip || "")}"></label>`;
-      h += `<label class="f"><span>Breite</span><select data-k="b.half"><option value="">Volle Breite</option><option value="L"${b.half === "L" ? " selected" : ""}>Halbe Breite – linke Spalte</option><option value="R"${b.half === "R" ? " selected" : ""}>Halbe Breite – rechte Spalte</option></select></label>`;
-      if (b.t === "dishes" || b.t === "wine") h += `<label class="f"><span>${b.t === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span><select data-k="b.flow"><option value="">Vor dem Preis</option><option value="full"${b.flow === "full" ? " selected" : ""}>Bis unter den Preis</option></select></label>`;
-      if (b.t !== "wine") h += `<label class="f"><span>Produktbeschreibungen</span><select data-k="b.desc"><option value="">Anzeigen</option><option value="no"${b.desc === "no" ? " selected" : ""}>Ausblenden</option></select></label>`;
-      if (b.t === "list" && b.desc !== "no") {
-        const o = b.ds || {}, cv = o.color || "", custom = cv && !ROLES[cv];
-        h += `<h4>Beschreibung</h4><label class="f"><span>Position</span><select data-k="b.dpos"><option value="">Unter dem Produktnamen</option><option value="inline"${b.dpos === "inline" ? " selected" : ""}>Neben dem Produktnamen</option></select></label>
-          ${b.dpos === "inline" ? `<label class="chk"><input type="checkbox" data-k="b.dwrap"${b.dwrap !== false ? " checked" : ""}>Passt sie nicht in die Zeile: unter den Namen setzen</label>` : ""}
-          <div class="f2"><label class="f"><span>Größe (pt)</span><input type="number" step="0.1" min="0" data-k="b.ds.size" value="${o.size ?? ""}" placeholder="${doc().styles.desc.size}"></label><label class="f"><span>Einzug links (mm)</span><input type="number" step="0.1" data-k="b.ds.indent" value="${o.indent ?? ""}" placeholder="0"></label></div>
-          <div class="f2"><label class="f"><span>Abstand zum Namen (mm)</span><input type="number" step="0.1" data-k="b.ds.top" value="${o.top ?? ""}" placeholder="0"></label><label class="f"><span>Zeilenhöhe</span><input type="number" step="0.05" min="0.8" data-k="b.ds.lh" value="${o.lh ?? ""}" placeholder="wie Dokument"></label></div>
-          <div class="f"><span>Farbe</span><div class="colrow"><select data-k="b.ds.color"><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-dscol value="${swatch(cv || doc().styles.desc.color)}" title="Eigene Farbe wählen"></div></div>
-          <div class="btns" style="margin:4px 0 8px"><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.bold"${o.bold ? " checked" : ""}>Fett</label><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.italic"${o.italic ? " checked" : ""}>Kursiv</label><label class="chk" style="margin:0"><input type="checkbox" data-k="b.ds.upper"${o.upper ? " checked" : ""}>Großbuchstaben</label></div>`;
-      }
-      if (b.t === "list") h += ptFields(b, (k) => `data-k="b.${k}"`, "b");
+      h += `<label class="f"><span>Breite</span>${oSel("b", "half", HALF, b.half)}</label>`;
+      if (b.t === "dishes" || b.t === "wine") h += `<label class="f"><span>${b.t === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span><select data-o="b:flow"><option value="">Vor dem Preis</option><option value="full"${b.flow === "full" ? " selected" : ""}>Bis unter den Preis</option></select></label>`;
+      if (b.t !== "wine") h += `<label class="f"><span>Produktbeschreibungen</span><select data-o="b:desc"><option value="">Anzeigen</option><option value="no"${b.desc === "no" ? " selected" : ""}>Ausblenden</option></select></label>`;
+      if (b.t === "list" && b.desc !== "no") h += dsFields(b, "b");
+      if (b.t === "list") h += ptFields(b, "b");
       if (b.t === "list") {
-        h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span><select data-k="b.tag"><option value="">Automatisch (nicht in alkoholfreien Kategorien)</option><option value="always"${b.tag === "always" ? " selected" : ""}>Immer</option><option value="never"${b.tag === "never" ? " selected" : ""}>Nie</option></select></label>`;
-        h += `<label class="chk"><input type="checkbox" data-k="b.bold"${b.bold ? " checked" : ""}>Produktnamen fett</label>`;
+        h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span><select data-o="b:tag"><option value="">Automatisch (nicht in alkoholfreien Kategorien)</option><option value="always"${b.tag === "always" ? " selected" : ""}>Immer</option><option value="never"${b.tag === "never" ? " selected" : ""}>Nie</option></select></label>`;
+        h += oChk("b", "bold", "Produktnamen fett", b.bold);
       }
-      h += `<label class="chk"><input type="checkbox" data-k="b.bottom"${b.bottom ? " checked" : ""}>Am Spalten-/Seitenende ausrichten</label>`;
+      h += oChk("b", "bottom", "Am Spalten-/Seitenende ausrichten", b.bottom);
       h += imBlock("b", b.im || {}, doc().im || {});
       h += `<p class="hint">Preise kommen live aus den Produkten (Stand ${fmtDate(S.date)}). Texte ändert man am Produkt in der Signage, nicht in der Karte.</p>`;
     } else if (b.t === "hl") {
@@ -1461,8 +1509,8 @@ function startEditor(host, getHass) {
     } else {
       h += `<label class="f"><span>Text DE</span><textarea rows="2" data-k="b.text.de">${esc(b.text?.de || "")}</textarea></label><label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="2" data-k="b.text.en">${esc(b.text?.en || "")}</textarea></label>`;
       if (b.t === "rec") h += `<label class="f"><span>Preis von Produkt</span><select data-k="b.item">${itemOptions(b.item, "Kein Preis")}</select></label>`;
-      h += `<label class="f"><span>Breite</span><select data-k="b.half"><option value="">Volle Breite</option><option value="L"${b.half === "L" ? " selected" : ""}>Halbe Breite – linke Spalte</option><option value="R"${b.half === "R" ? " selected" : ""}>Halbe Breite – rechte Spalte</option></select></label>`;
-      h += `<label class="chk"><input type="checkbox" data-k="b.bottom"${b.bottom ? " checked" : ""}>Am Spalten-/Seitenende ausrichten</label>`;
+      h += `<label class="f"><span>Breite</span>${oSel("b", "half", HALF, b.half)}</label>`;
+      h += oChk("b", "bottom", "Am Spalten-/Seitenende ausrichten", b.bottom);
     }
     if (!["free", "header", "break"].includes(b.t)) {
       const dflt = doc().box || {}, own = b.box && Object.keys(b.box).length;
@@ -1474,7 +1522,7 @@ function startEditor(host, getHass) {
   }
   function imBlock(scope, v, dflt) {
     const ph = (k) => dflt[k] != null ? String(dflt[k]) : "Textstil";
-    const f = (k, n) => `<label class="f"><span>${n}</span><input type="number" step="0.1" min="0" data-im="${scope}:${k}" value="${v[k] ?? ""}" placeholder="${k === "g" && dflt[k] == null ? "0" : ph(k)}"></label>`;
+    const f = (k, n) => `<label class="f"><span>${n}</span><input type="number" step="0.1" min="0" data-o="${scope}:im.${k}" value="${v[k] ?? ""}" placeholder="${k === "g" && dflt[k] == null ? "0" : ph(k)}"></label>`;
     return `<h4>Abstand je Produkt (mm)</h4><div class="f3">${f("t", "Vor")}${f("b", "Nach")}${f("g", "Zwischen")}</div>
       <p class="hint" style="margin-top:-4px">„Vor“/„Nach“: fester Abstand über und unter jedem Produkt – gleich, ob es eine Beschreibung hat oder nicht. „Zwischen“: zusätzlicher leerer Bereich nur zwischen zwei Produkten (nicht vor dem ersten, nicht nach dem letzten). ${scope === "d" ? "Gilt für Gerichte, Preislisten und Weine; leer = Abstände aus den Textstilen." : "Leer = Standard aus „Dokument“ bzw. Textstile."}</p>`;
   }
@@ -1489,12 +1537,13 @@ function startEditor(host, getHass) {
     }).join("") || `<span class="hint">Noch kein Produkt</span>`}</div></div>
       <label class="f"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>`;
     h += `<div class="f2"><label class="f"><span>Kategoriezeile DE</span><input type="text" data-k="b.cl.de" value="${esc(b.cl?.de || "")}" placeholder="leer = Kategorie des Produkts"></label><label class="f"><span>Kategoriezeile EN</span><input type="text" data-k="b.cl.en" value="${esc(b.cl?.en || "")}"></label></div>`;
-    h += hlOpts("b", b, (k, v) => `data-k="b.${k}"`);
-    h += `<label class="chk"><input type="checkbox" data-k="b.bottom"${b.bottom ? " checked" : ""}>Am Spalten-/Seitenende ausrichten</label>`;
+    h += hlOpts("b", b);
+    h += oChk("b", "bottom", "Am Spalten-/Seitenende ausrichten", b.bottom);
     return h;
   }
   // gemeinsame Felder für Block und Vorlage
-  function hlOpts(scope, o, attr) {
+  function hlOpts(sc, o) {
+    const attr = (k) => oAttr(sc, k);
     const v = (k) => o[k] ?? "";
     const sel = (k, opts) => { const cv = String(o[k] ?? HL[k]) === "alt" ? "altL" : String(o[k] ?? HL[k]); return `<select ${attr(k)}>${opts.map(([x, l]) => `<option value="${x}"${cv === x ? " selected" : ""}>${l}</option>`).join("")}</select>`; };
     const nm = (k, step) => `<input type="number" step="${step}" min="0" ${attr(k)} value="${v(k)}" placeholder="${HL[k]}">`;
@@ -1603,7 +1652,7 @@ function startEditor(host, getHass) {
         const k = inp.dataset.k;
         let v = inp.type === "checkbox" ? inp.checked : inp.value;
         if (inp.hasAttribute("data-color") && v === "custom") v = inp.parentElement.querySelector("input[type=color]").value;
-        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? ((b && b.t === "hl" && k.startsWith("b.")) || k.startsWith("b.ds.") || k.startsWith("b.vl.") || ["b.sg", "b.sl", "b.hdB", "b.hdA", "b.cwMin", "b.cwMax", "b.cg", "b.sp"].includes(k) ? "" : 0) : +v;
+        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? 0 : +v;
         const [scope, ...rest] = k.split("."), path = rest.join(".");
         if (k === "src") { if (v === "ids") { b.ids = blockItems(b).filter((i) => !i.gap).map((i) => i.id); delete b.exclude; delete b.range; } else delete b.ids; }
         else if (scope === "r") {
@@ -1613,14 +1662,9 @@ function startEditor(host, getHass) {
         else if (scope === "b") {
           if (path === "t" || path === "k") b[path] = v;
           else if (path === "cat") { b.cat = v; delete b.exclude; delete b.range; }
-          else if (path === "vl.on") { b.vl = { ...(b.vl || {}) }; if (v) delete b.vl.on; else b.vl.on = false; }
-          else if (path === "mg" || path === "ca" || path === "dwrap") { if (v) delete b[path]; else b[path] = false; }
           else setPath(b, path, v);
           if (b.title && !b.title.de && !b.title.en) delete b.title;
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
-          if (b.ds && !Object.keys(b.ds).length) delete b.ds;
-          for (const x of ["sg", "sl", "hdB", "hdA", "hc", "cwMin", "cwMax", "cg", "sp"]) if (b[x] === "") delete b[x];
-          if (b.vl) { for (const [x, y] of Object.entries(b.vl)) if (y === "") delete b.vl[x]; if (!Object.keys(b.vl).length) delete b.vl; }
         }
         else if (scope === "e") { if (path.startsWith("text")) e.text[path.split(".")[1]] = v; else if (path === "ls" || path === "upper") e[path] = v; else setPath(e, path, v); }
         else if (scope === "d") { if (["rules", "folds"].includes(path)) d[path] = v; else setPath(d, path, v); if (path === "cols") d.cols = Math.max(1, Math.min(8, Math.round(v) || 1)); }
@@ -1645,30 +1689,7 @@ function startEditor(host, getHass) {
         if (evn === "change" && inp.tagName === "SELECT" && (scope === "b" || scope === "d" || ((scope === "s" || scope === "e") && inp.hasAttribute("data-color")))) inspector();
       });
     });
-    root.querySelectorAll("[data-box]").forEach((inp) => inp.addEventListener("input", () => {
-      const [sc, k] = inp.dataset.box.split(":"), raw = inp.value.trim().replace(",", "."), v = raw === "" ? null : +raw;
-      if (raw !== "" && isNaN(v)) return;
-      const tgt = sc === "d" ? (d.box = d.box || {}) : (b.box = b.box || {});
-      if (v === null || (sc === "d" && v === 0)) delete tgt[k]; else tgt[k] = v;
-      if (sc === "d" && !Object.keys(d.box).length) delete d.box;
-      if (sc === "b" && !Object.keys(b.box).length) delete b.box;
-      save(); renderPages(); renderOutline();
-    }));
-    root.querySelectorAll("[data-im]").forEach((inp) => inp.addEventListener("input", () => {
-      const [sc, k] = inp.dataset.im.split(":"), raw = inp.value.trim().replace(",", "."), v = raw === "" ? null : +raw;
-      if (raw !== "" && isNaN(v)) return;
-      const o = sc === "d" ? d : b;
-      o.im = o.im || {};
-      if (v === null) delete o.im[k]; else o.im[k] = v;
-      if (!Object.keys(o.im).length) delete o.im;
-      save(); renderPages(); renderOutline();
-    }));
-    const vlc = root.querySelector('[data-vlcol="b"]');
-    if (vlc) vlc.addEventListener("change", () => { b.vl = { ...(b.vl || {}), color: vlc.value }; save(); renderPages(); inspector(); });
-    const hcc = root.querySelector('[data-hccol="b"]');
-    if (hcc) hcc.addEventListener("change", () => { b.hc = hcc.value; save(); renderPages(); inspector(); });
-    const dsc = root.querySelector("[data-dscol]");
-    if (dsc) dsc.addEventListener("change", () => { b.ds = { ...(b.ds || {}), color: dsc.value }; save(); renderPages(); inspector(); });
+    bindOpts(root, { b, d }, (re) => { save(); renderPages(); renderOutline(); if (re) inspector(); });
     const colorInput = (k) => root.querySelector(`input[type=color][data-k="${k}"]`);
     const applyColor = (k, hex) => { const c = colorInput(k); if (c) { c.value = hex; c.dispatchEvent(new Event("input")); } };
     root.querySelectorAll("[data-hex]").forEach((t) => {
@@ -1796,7 +1817,7 @@ function startEditor(host, getHass) {
       const up = () => { sp.classList.remove("drag"); sp.removeEventListener("pointermove", mv); sp.removeEventListener("pointerup", up); try { localStorage.setItem("signage-print-tplcols", JSON.stringify(cw)); } catch (e) { /* egal */ } preview(); };
       sp.addEventListener("pointermove", mv); sp.addEventListener("pointerup", up);
     }));
-    const sel = (k, opts, v) => `<select data-t="${k}">${opts.map(([o, l]) => `<option value="${o}"${(v ?? "") === o ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    const sel = (k, opts, v) => oSel("t", k, opts, v);
     const preview = () => {
       const tp = work[cur] || {}, d = doc();
       catBar();
@@ -1810,98 +1831,35 @@ function startEditor(host, getHass) {
       drawVLines(PV);
       drawGuides(PV);
     };
+    const list = () => {
+      L.innerHTML = TPL_TYPES.map((t) => `<button class="row${t === cur ? " on" : ""}" data-tt="${t}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg><span class="t">${TYPES[t].n}</span>${Object.keys(work[t] || {}).length ? `<span class="m">angepasst</span>` : ""}</button>`).join("");
+      L.querySelectorAll("[data-tt]").forEach((bt) => { bt.onclick = () => { cur = bt.dataset.tt; form(); }; });
+    };
     const form = () => {
       const tp = work[cur] || (work[cur] = {});
-      L.innerHTML = TPL_TYPES.map((t) => `<button class="row${t === cur ? " on" : ""}" data-tt="${t}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg><span class="t">${TYPES[t].n}</span>${Object.keys(work[t] || {}).length ? `<span class="m">angepasst</span>` : ""}</button>`).join("");
+      list();
       let h = `<h3 style="margin-top:0">${TYPES[cur].n}</h3><p class="hint">So wird ein neu eingefügter Block dieser Art angelegt. Bestehende Blöcke ändern sich nicht – dort „Auf Standard zurücksetzen“.</p>`;
       if (cur === "dishes" || cur === "wine") h += `<label class="f"><span>${cur === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span>${sel("flow", [["", "Vor dem Preis"], ["full", "Bis unter den Preis"]], tp.flow)}</label>`;
-      if (cur === "hl") h += hlOpts("t", tp, (k) => `data-th="${k}"`);
+      if (cur === "hl") h += hlOpts("t", tp);
       if (cur === "dishes" || cur === "list") h += `<label class="f"><span>Produktbeschreibungen</span>${sel("desc", [["", "Anzeigen"], ["no", "Ausblenden"]], tp.desc)}</label>`;
-      if (cur === "list") h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span>${sel("tag", [["", "Automatisch"], ["always", "Immer"], ["never", "Nie"]], tp.tag)}</label><label class="chk"><input type="checkbox" data-t="bold"${tp.bold ? " checked" : ""}>Produktnamen fett</label>`;
-      if (cur === "list" && tp.desc !== "no") {
-        const o = tp.ds || {}, cv = o.color || "", custom = cv && !ROLES[cv], ph = doc().styles.desc;
-        const nf = (k, l, st, p) => `<label class="f"><span>${l}</span><input type="number" step="${st}" data-tds="${k}" value="${o[k] ?? ""}" placeholder="${p}"></label>`;
-        h += `<h4>Beschreibung</h4><label class="f"><span>Position</span>${sel("dpos", [["", "Unter dem Produktnamen"], ["inline", "Neben dem Produktnamen"]], tp.dpos)}</label>
-          ${tp.dpos === "inline" ? `<label class="chk"><input type="checkbox" data-tpt="dwrap"${tp.dwrap !== false ? " checked" : ""}>Passt sie nicht in die Zeile: unter den Namen setzen</label>` : ""}
-          <div class="f2">${nf("size", "Größe (pt)", 0.1, ph.size)}${nf("indent", "Einzug links (mm)", 0.1, 0)}</div>
-          <div class="f2">${nf("top", "Abstand zum Namen (mm)", 0.1, 0)}${nf("lh", "Zeilenhöhe", 0.05, "wie Dokument")}</div>
-          <div class="f"><span>Farbe</span><div class="colrow"><select data-tds="color"><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-tdscol value="${swatch(cv || ph.color)}" title="Eigene Farbe wählen"></div></div>
-          <div class="btns" style="margin:4px 0 8px">${["bold:Fett", "italic:Kursiv", "upper:Großbuchstaben"].map((x) => { const [k, l] = x.split(":"); return `<label class="chk" style="margin:0"><input type="checkbox" data-tds="${k}"${o[k] ? " checked" : ""}>${l}</label>`; }).join("")}</div>`;
-      }
-      if (cur === "list") h += ptFields(tp, (k) => `data-tpt="${k}"`, "t");
+      if (cur === "list") h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span>${sel("tag", [["", "Automatisch"], ["always", "Immer"], ["never", "Nie"]], tp.tag)}</label>${oChk("t", "bold", "Produktnamen fett", tp.bold)}`;
+      if (cur === "list" && tp.desc !== "no") h += dsFields(tp, "t");
+      if (cur === "list") h += ptFields(tp, "t");
       if (["dishes", "list", "wine"].includes(cur)) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span>${sel("sub", [["", "Automatisch"], ["yes", "Anzeigen"], ["no", "Ausblenden"]], tp.sub)}</label><label class="f"><span>Position</span>${sel("subPos", [["", "Automatisch"], ["below", "Zeile darunter"]], tp.subPos)}</label></div>`;
       if (["rec", "note", "head"].includes(cur)) h += `<label class="f"><span>Standardtext DE</span><input type="text" data-tx="de" value="${esc(tp.text?.de || "")}" placeholder="${esc(sampleBlock(cur, {}).text.de)}"></label><label class="f"><span>Standardtext EN</span><input type="text" data-tx="en" value="${esc(tp.text?.en || "")}"></label>`;
-      if (cur !== "hl") h += `<label class="f"><span>Breite</span>${sel("half", [["", "Volle Breite"], ["L", "Halbe Breite – links"], ["R", "Halbe Breite – rechts"]], tp.half)}</label>`;
+      if (cur !== "hl") h += `<label class="f"><span>Breite</span>${sel("half", HALF, tp.half)}</label>`;
       if (["dishes", "list", "wine"].includes(cur)) h += imBlock("t", tp.im || {}, doc().im || {});
-      h += `<label class="chk"><input type="checkbox" data-t="bottom"${tp.bottom ? " checked" : ""}>Am Spalten-/Seitenende ausrichten</label>`;
+      h += oChk("t", "bottom", "Am Spalten-/Seitenende ausrichten", tp.bottom);
       const dflt = doc().box || {};
       h += `<h4>Abstände (mm)</h4>` + boxFields("t", tp.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
       h += `<p class="hint">Leer = Block-Abstände des Dokuments. Textgrößen und Abstände der Texte selbst: Reiter „Textstile“.</p>`;
       const nAll = doc().blocks.filter((x) => x.t === cur).length;
       h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset><svg class="i s"><use href="#i-reset"/></svg>Vorlage leeren</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
       M.innerHTML = h;
-      L.querySelectorAll("[data-tt]").forEach((bt) => { bt.onclick = () => { cur = bt.dataset.tt; form(); }; });
-      M.querySelectorAll("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
-        const k = inp.dataset.t, v = inp.type === "checkbox" ? inp.checked : inp.value;
-        if (v === "" || v === false) delete tp[k]; else tp[k] = v;
-        if (k === "desc" || k === "dpos") { form(); return; }
-        preview(); L.querySelector(`[data-tt="${cur}"]`).classList.add("on");
-      }));
-      M.querySelectorAll("[data-th]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" || inp.type === "checkbox" ? "change" : "input", () => {
-        const k = inp.dataset.th, raw = inp.value.trim();
-        if (inp.type === "checkbox") { if (inp.checked) tp[k] = true; else delete tp[k]; }
-        else if (raw === "") delete tp[k]; else tp[k] = inp.type === "number" ? +raw.replace(",", ".") : raw;
-        preview();
-      }));
-      M.querySelectorAll("[data-im]").forEach((inp) => inp.addEventListener("input", () => {
-        const k = inp.dataset.im.split(":")[1], raw = inp.value.trim().replace(",", ".");
-        if (raw !== "" && isNaN(+raw)) return;
-        tp.im = tp.im || {};
-        if (raw === "") delete tp.im[k]; else tp.im[k] = +raw;
-        if (!Object.keys(tp.im).length) delete tp.im;
-        preview();
-      }));
-      const setDs = (k, v) => {
-        tp.ds = { ...(tp.ds || {}) };
-        if (v === "" || v === false || v == null) delete tp.ds[k]; else tp.ds[k] = v;
-        if (!Object.keys(tp.ds).length) delete tp.ds;
-        preview();
-      };
-      M.querySelectorAll("[data-tds]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" || inp.type === "checkbox" ? "change" : "input", () => {
-        const k = inp.dataset.tds;
-        if (inp.type === "checkbox") return setDs(k, inp.checked);
-        if (inp.type === "number") { const raw = inp.value.trim().replace(",", "."); if (raw !== "" && isNaN(+raw)) return; return setDs(k, raw === "" ? null : +raw); }
-        setDs(k, inp.value);
-      }));
-      M.querySelectorAll("[data-tpt]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" || inp.type === "checkbox" ? "change" : "input", () => {
-        const k = inp.dataset.tpt;
-        let v = inp.type === "checkbox" ? inp.checked : inp.value.trim();
-        if (inp.type === "number") { v = v.replace(",", "."); if (v !== "" && isNaN(+v)) return; v = v === "" ? "" : +v; }
-        if (k.startsWith("vl.")) {
-          const kk = k.slice(3);
-          tp.vl = { ...(tp.vl || {}) };
-          if (v === "" || (kk === "on" && v === true)) delete tp.vl[kk]; else tp.vl[kk] = v;
-          if (!Object.keys(tp.vl).length) delete tp.vl;
-        } else if (v === "" || (inp.type === "checkbox" && v === true)) delete tp[k]; else tp[k] = v;
-        preview();
-      }));
-      const tvc = M.querySelector('[data-vlcol="t"]');
-      if (tvc) tvc.addEventListener("change", () => { tp.vl = { ...(tp.vl || {}), color: tvc.value }; form(); });
-      const thc = M.querySelector('[data-hccol="t"]');
-      if (thc) thc.addEventListener("change", () => { tp.hc = thc.value; form(); });
-      const tdc = M.querySelector("[data-tdscol]");
-      if (tdc) tdc.addEventListener("change", () => { setDs("color", tdc.value); form(); });
+      bindOpts(M, { t: tp }, (re) => { if (re) form(); else { preview(); list(); } });
       M.querySelectorAll("[data-tx]").forEach((inp) => inp.addEventListener("input", () => {
         tp.text = { ...(tp.text || {}), [inp.dataset.tx]: inp.value };
         if (!tp.text.de && !tp.text.en) delete tp.text;
-        preview();
-      }));
-      M.querySelectorAll("[data-box]").forEach((inp) => inp.addEventListener("input", () => {
-        const k = inp.dataset.box.split(":")[1], raw = inp.value.trim().replace(",", "."), v = raw === "" ? null : +raw;
-        if (raw !== "" && isNaN(v)) return;
-        tp.box = tp.box || {};
-        if (v === null) delete tp.box[k]; else tp.box[k] = v;
-        if (!Object.keys(tp.box).length) delete tp.box;
         preview();
       }));
       M.querySelector("[data-treset]").onclick = () => { work[cur] = {}; form(); };
@@ -2058,7 +2016,7 @@ function startEditor(host, getHass) {
 
   /* ---------- Block hinzufügen ---------- */
   function boxFields(scope, vals, ph) {
-    const inp = (k) => `<input type="number" step="0.1" data-box="${scope}:${k}" value="${vals[k] ?? ""}"${ph[k] !== undefined ? ` placeholder="${ph[k]}"` : ""}>`;
+    const inp = (k) => `<input type="number" step="0.1" data-o="${scope}:box.${k}" value="${vals[k] ?? ""}"${ph[k] !== undefined ? ` placeholder="${ph[k]}"` : ""}>`;
     const row = (t, ks) => `<div class="hint" style="margin:6px 0 2px">${t}</div><div class="f4">${ks.map(([k, n]) => `<label class="f"><span>${n}</span>${inp(k)}</label>`).join("")}</div>`;
     return row("Außenabstand (margin)", BOX.slice(0, 4)) + row("Innenabstand (padding)", BOX.slice(4));
   }
