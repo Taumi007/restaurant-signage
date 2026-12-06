@@ -1206,6 +1206,8 @@ function startEditor(host, getHass) {
       <label class="f"><span>Art</span><select data-k="b.k"><option value="page"${b.k === "page" ? " selected" : ""}>Neue Seite</option><option value="col"${b.k === "col" ? " selected" : ""}>Neue Spalte</option></select></label>` + delBtn();
     if (LISTS.includes(b.t)) {
       const cat = catById[b.cat];
+      h += `<div class="f2"><label class="f"><span>Überschrift DE</span><input type="text" data-k="b.title.de" placeholder="${esc(cat?.name || "")}" value="${esc(b.title?.de || "")}"></label>
+            <label class="f"><span>Überschrift EN</span><input type="text" data-k="b.title.en" placeholder="${esc(cat?.name_en || "")}" value="${esc(b.title?.en || "")}"></label></div>`;
       h += `<label class="f"><span>Darstellung</span><select data-k="b.t">${LISTS.map((t) => `<option value="${t}"${t === b.t ? " selected" : ""}>${TYPES[t].n}</option>`).join("")}</select></label>`;
       h += `<label class="f"><span>Produkte</span><select data-k="src"><option value="cat"${!b.ids ? " selected" : ""}>Alle aus Kategorie (automatisch, auch neue)</option><option value="ids"${b.ids ? " selected" : ""}>Eigene Auswahl</option></select></label>`;
       if (!b.ids) {
@@ -1226,8 +1228,6 @@ function startEditor(host, getHass) {
         <label class="f"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>
         <div class="btns"><button class="btn sm" data-act="addGap">Abstand einfügen</button></div>`;
       }
-      h += `<div class="f2"><label class="f"><span>Überschrift DE</span><input type="text" data-k="b.title.de" placeholder="${esc(cat?.name || "")}" value="${esc(b.title?.de || "")}"></label>
-            <label class="f"><span>Überschrift EN</span><input type="text" data-k="b.title.en" placeholder="${esc(cat?.name_en || "")}" value="${esc(b.title?.en || "")}"></label></div>`;
       if (cat?.subtitle && !(b.title && (b.title.de || b.title.en))) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span><select data-k="b.sub"><option value="">Automatisch</option><option value="yes"${b.sub === "yes" ? " selected" : ""}>Anzeigen</option><option value="no"${b.sub === "no" ? " selected" : ""}>Ausblenden</option></select></label>
         <label class="f"><span>Position</span><select data-k="b.subPos"><option value="">Automatisch</option><option value="below"${b.subPos === "below" ? " selected" : ""}>Zeile darunter</option></select></label></div>
         <p class="hint" style="margin-top:-4px">„${esc(cat.subtitle)}“ – automatisch: kurze Zusätze in der Überschrift, längere Infotexte in der Zeile darunter, weg wenn gleich der Größe.</p>`;
@@ -1266,7 +1266,8 @@ function startEditor(host, getHass) {
   }
   function hlFields(b) {
     const ids = b.ids || [];
-    let h = `<p class="hint" style="margin-top:-4px">Ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis – wie das Signage-Layout „Antonio (Foto links)“. Foto und Texte kommen vom Produkt.</p>`;
+    let h = `<div class="f2"><label class="f"><span>Überschrift DE (optional)</span><input type="text" data-k="b.title.de" value="${esc(b.title?.de || "")}" placeholder="z. B. Unsere Empfehlung"></label><label class="f"><span>Überschrift EN</span><input type="text" data-k="b.title.en" value="${esc(b.title?.en || "")}"></label></div>`;
+    h += `<p class="hint" style="margin-top:-4px">Ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis – wie das Signage-Layout „Antonio (Foto links)“. Foto und Texte kommen vom Produkt.</p>`;
     h += `<div class="f"><span>Produkte (Reihenfolge wie hier)</span><div class="plist">${ids.map((id, n) => {
       const it = byId[id];
       return `<div class="pr">${it ? esc(it.name) + (active(it) ? "" : ` <span class="badge warn">inaktiv</span>`) + (mediaById[it.image_id] ? "" : ` <span class="badge warn">ohne Foto</span>`) : `<span class="badge err">gelöscht</span>`}
@@ -1274,7 +1275,6 @@ function startEditor(host, getHass) {
     }).join("") || `<span class="hint">Noch kein Produkt</span>`}</div></div>
       <label class="f"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>`;
     h += `<div class="f2"><label class="f"><span>Kategoriezeile DE</span><input type="text" data-k="b.cl.de" value="${esc(b.cl?.de || "")}" placeholder="leer = Kategorie des Produkts"></label><label class="f"><span>Kategoriezeile EN</span><input type="text" data-k="b.cl.en" value="${esc(b.cl?.en || "")}"></label></div>`;
-    h += `<div class="f2"><label class="f"><span>Überschrift DE (optional)</span><input type="text" data-k="b.title.de" value="${esc(b.title?.de || "")}" placeholder="z. B. Unsere Empfehlung"></label><label class="f"><span>Überschrift EN</span><input type="text" data-k="b.title.en" value="${esc(b.title?.en || "")}"></label></div>`;
     h += hlOpts("b", b, (k, v) => `data-k="b.${k}"`);
     h += `<label class="chk"><input type="checkbox" data-k="b.bottom"${b.bottom ? " checked" : ""}>Am Spalten-/Seitenende ausrichten</label>`;
     return h;
