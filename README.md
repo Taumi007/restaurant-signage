@@ -201,10 +201,12 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
 * Freie Elemente lassen sich horizontal und vertikal zentrieren.
 * Preislisten: Beschreibung unter dem Produktnamen (oder daneben); Größe, Farbe, fett, kursiv, Großbuchstaben, Einzug links,
   Abstand zum Namen und Zeilenhöhe je Block – auch als Vorgabe in der Block-Vorlage.
-* Preislisten – Bereiche & Spalten: Abstand zwischen Bereichen (Gruppen mit eigenen Spaltenköpfen, z. B. „0,3 l | 0,5 l“),
-  Abstand vor/nach den Spaltenköpfen (Standard aus dem Textstil „Größen / Spaltenköpfe“) und eine senkrechte Linie
-  zwischen den Spalten – nur zwischen zwei Preisspalten oder zwischen allen Spalten, Farbe, Dicke und Art
-  (durchgezogen, gestrichelt, gepunktet) einstellbar, abschaltbar. Je Block und als Vorgabe in der Block-Vorlage.
+* Preislisten – Tabellen & Spalten: Abstand zwischen den Tabellen (Gruppen mit eigenen Spaltenköpfen, z. B. „0,33 l | 0,5 l“,
+  gemessen von der letzten Produktzeile) und nach der letzten Tabelle, Abstand vor/nach den Spaltenköpfen (Standard aus dem
+  Textstil „Größen / Spaltenköpfe“), Farbe der Spaltenköpfe (Standard Akzent). Größen und Spaltenköpfe stehen rechtsbündig.
+  Senkrechte Linie mittig zwischen den Spalten – nur zwischen zwei Preisspalten oder zwischen allen Spalten; Farbe (Standard
+  Akzent), Dicke, Art, Länge (ab Spaltenkopf oder erster Produktzeile, oben/unten verlängern oder kürzen), abschaltbar.
+  Je Block und als Vorgabe in der Block-Vorlage.
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
   (angelehnt an das Signage-Layout „Antonio (Foto links)“) – nur Produkte wählen, der Rest kommt vom Produkt.
   Foto links/rechts/abwechselnd (links oder rechts zuerst), Höhe je Produkt, Farben, Schriftgrößen einzeln,

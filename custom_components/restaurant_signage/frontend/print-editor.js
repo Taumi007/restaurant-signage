@@ -207,8 +207,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pt:last-child{margin-bottom:0}
 .pt .hd{text-align:right;min-width:var(--pw)}
 .pt[data-vl]{position:relative}
-.pt > i.vl{position:absolute;top:var(--vlt,0);bottom:0;width:0;border-left:var(--vlw) var(--vls) var(--vlc);pointer-events:none;transform:translateX(-50%)}
-.pt .u{min-width:12mm}
+.pt > i.vl{position:absolute;width:0;border-left:var(--vlw) var(--vls) var(--vlc);pointer-events:none;transform:translateX(-50%)}
+.pt .u{min-width:12mm;text-align:right}
 .pt .nm.b{font-weight:700}
 .pt .ds{margin-left:1.6mm}
 .pt .ds.bl{display:block;margin-left:0}
@@ -540,7 +540,7 @@ function startEditor(host, getHass) {
   const SID = "pd__settings";
   let SET = { id: SID, kind: "settings", templates: {} };
   const TPL_TYPES = ["dishes", "list", "wine", "hl", "rec", "note", "head"];
-  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "dpos", "ds", "sg", "hdB", "hdA", "vl", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
+  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "dpos", "ds", "sg", "sl", "hdB", "hdA", "hc", "vl", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
   const tplOf = (t) => (SET.templates || {})[t] || {};
   // Vorlage auf einen (neuen) Block anwenden; Inhalt (Kategorie, Produkte, Text) bleibt
   function applyTpl(b, resetFirst) {
@@ -724,22 +724,29 @@ function startEditor(host, getHass) {
     const d = descUsed ? "" : descOf(b, it);
     return `<span class="nm${b.bold ? " b" : ""}">${esc(itemName(b, it))}${tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
   }
-  // Spaltenlinien der Preisliste: Standard an, nur zwischen Preisspalten, grau, 0,4 pt
-  const VL0 = { on: true, mode: "prices", color: "muted", w: 0.4, style: "solid" };
+  // Spaltenlinien der Preisliste: Standard an, nur zwischen Preisspalten, Akzentfarbe, 0,4 pt, vom Spaltenkopf bis zur letzten Zeile
+  const VL0 = { on: true, mode: "prices", color: "green", w: 0.4, style: "solid", from: "head", ot: 0, ub: 0 };
+  const HC0 = "green"; // Standardfarbe der Spaltenköpfe
   const vlOf = (b) => ({ ...VL0, ...Object.fromEntries(Object.entries(b.vl || {}).filter(([, v]) => v !== "" && v != null)) });
   // Felder „Bereiche & Spaltenlinien“ (Block-Seitenleiste: attr = data-k="b.x", Vorlage: data-tpt="x")
   function ptFields(o, attr, sc) {
     const v = vlOf(o), raw = o.vl || {}, cv = raw.color || "", custom = cv && !ROLES[cv], st = doc().styles.unit;
+    const hc = o.hc || "", hcCustom = hc && hc !== "style" && !ROLES[hc];
     const n = (k, val, ph, step = 0.1) => `<input type="number" step="${step}" ${attr(k)} value="${val ?? ""}" placeholder="${ph}">`;
-    return `<h4>Bereiche & Spaltenköpfe</h4>
-      <p class="hint" style="margin-top:0">Bereiche = Gruppen mit eigenen Spaltenköpfen (z. B. 0,3 l | 0,5 l).</p>
-      <label class="f"><span>Abstand zwischen Bereichen (mm)</span>${n("sg", o.sg, "automatisch")}</label>
-      <div class="f2"><label class="f"><span>Köpfe: Abstand vor (mm)</span>${n("hdB", o.hdB, st.before || 0)}</label><label class="f"><span>Köpfe: Abstand nach (mm)</span>${n("hdA", o.hdA, st.after || 0)}</label></div>
+    return `<h4>Tabellen & Spaltenköpfe</h4>
+      <p class="hint" style="margin-top:0">Eine Tabelle = Gruppe mit eigenen Spaltenköpfen (z. B. 0,33 l | 0,5 l). Abstände in mm, leer = automatisch.</p>
+      <div class="f2"><label class="f"><span>Zwischen Tabellen (mm)</span>${n("sg", o.sg, "automatisch")}</label><label class="f"><span>Nach letzter Tabelle (mm)</span>${n("sl", o.sl, "automatisch")}</label></div>
+      <p class="hint" style="margin-top:-4px">Gemessen von der letzten Produktzeile bis zur nächsten Tabelle bzw. zum nächsten Inhalt.</p>
+      <div class="f2"><label class="f"><span>Köpfe: vor (mm)</span>${n("hdB", o.hdB, st.before || 0)}</label><label class="f"><span>Köpfe: nach (mm)</span>${n("hdA", o.hdA, st.after || 0)}</label></div>
+      <div class="f"><span>Farbe Spaltenköpfe</span><div class="colrow"><select ${attr("hc")}><option value="">Akzent (Standard)</option><option value="style"${hc === "style" ? " selected" : ""}>Wie Textstil</option>${Object.entries(ROLES).filter(([r]) => r !== HC0).map(([r, [nm]]) => `<option value="${r}"${r === hc ? " selected" : ""}>${nm}</option>`).join("")}${hcCustom ? `<option value="${esc(hc)}" selected>Eigene: ${esc(hc)}</option>` : ""}</select><input type="color" data-hccol="${sc}" value="${swatch(hc && hc !== "style" ? hc : HC0)}" title="Eigene Farbe wählen"></div></div>
       <h4>Linien zwischen den Spalten</h4>
       <label class="chk"><input type="checkbox" ${attr("vl.on")}${v.on ? " checked" : ""}>Linie anzeigen</label>
       <label class="f"><span>Wo</span><select ${attr("vl.mode")}><option value="prices"${v.mode !== "all" ? " selected" : ""}>Nur zwischen Preisspalten (zwei Größen)</option><option value="all"${v.mode === "all" ? " selected" : ""}>Zwischen allen Spalten</option></select></label>
       <div class="f2"><label class="f"><span>Dicke (pt)</span>${n("vl.w", raw.w, VL0.w, 0.05)}</label><label class="f"><span>Art</span><select ${attr("vl.style")}>${[["solid", "Durchgezogen"], ["dashed", "Gestrichelt"], ["dotted", "Gepunktet"]].map(([k, l]) => `<option value="${k}"${v.style === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
-      <div class="f"><span>Farbe</span><div class="colrow"><select ${attr("vl.color")}><option value="">Grau (Standard)</option>${Object.entries(ROLES).map(([r, [nm]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${nm}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-vlcol="${sc}" value="${swatch(v.color)}" title="Eigene Farbe wählen"></div></div>`;
+      <label class="f"><span>Länge ab</span><select ${attr("vl.from")}><option value="head"${v.from !== "items" ? " selected" : ""}>Spaltenkopf</option><option value="items"${v.from === "items" ? " selected" : ""}>Erster Produktzeile (ohne Köpfe)</option></select></label>
+      <div class="f2"><label class="f"><span>Länge oben +/− (mm)</span>${n("vl.ot", raw.ot, 0)}</label><label class="f"><span>Länge unten +/− (mm)</span>${n("vl.ub", raw.ub, 0)}</label></div>
+      <p class="hint" style="margin-top:-4px">Positiv verlängert, negativ kürzt die Linie.</p>
+      <div class="f"><span>Farbe</span><div class="colrow"><select ${attr("vl.color")}><option value="">Akzent (Standard)</option>${Object.entries(ROLES).filter(([r]) => r !== VL0.color).map(([r, [nm]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${nm}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-vlcol="${sc}" value="${swatch(v.color)}" title="Eigene Farbe wählen"></div></div>`;
   }
   function priceTable(b, its) {
     const segs = [[]];
@@ -782,35 +789,66 @@ function startEditor(host, getHass) {
     }
     parts.forEach((x, i) => {
       const st0 = [`grid-template-columns:${x.cols}`];
-      if (num0(b.sg)) st0.push("margin-bottom:0!important", i ? `margin-top:${+b.sg}mm!important` : "margin-top:0!important");
+      const last = i === parts.length - 1;
+      if (num0(b.sg)) { if (i) st0.push(`margin-top:${+b.sg}mm!important`, "padding-top:0!important"); else st0.push("margin-top:0!important"); if (!last) st0.push("margin-bottom:0!important"); }
+      if (last && num0(b.sl)) st0.push(`margin-bottom:${+b.sl}mm!important`);
+      const hc = b.hc || HC0;
+      if (hc !== "style") st0.push(`--hdc:${colorOf(hc)}`);
       if (num0(b.hdB)) st0.push(`--hdb:${+b.hdB}mm`);
       if (num0(b.hdA)) st0.push(`--hda:${+b.hdA}mm`);
       let attrs = "";
       if (vl.on && (vl.mode === "all" || x.pb)) {
         st0.push(`--vlc:${colorOf(vl.color)}`, `--vlw:${+vl.w || 0.4}pt`, `--vls:${vl.style || "solid"}`);
-        attrs = ` data-vl="${vl.mode === "all" ? "all" : x.pb}"`;
+        attrs = ` data-vl="${vl.mode === "all" ? "all" : x.pb}" data-vf="${vl.from === "items" ? "items" : "head"}" data-vo="${+vl.ot || 0}" data-vu="${+vl.ub || 0}"`;
       }
       out += `<div class="pt"${attrs} style="${st0.join(";")}">${x.inner}</div>`;
     });
     return out;
   }
-  // Spaltenlinien: aus den tatsächlichen Spaltenbreiten des Rasters, mittig in der Spaltenlücke, über die ganze Höhe
+  // Spaltenlinien: mittig zwischen dem sichtbaren Inhalt zweier Spalten (rechter Rand der linken, linker Rand der rechten),
+  // senkrecht vom Spaltenkopf (oder der ersten Produktzeile) bis zur letzten Zeile, plus Über-/Unterlänge in mm
   function drawVLines(scope) {
+    const MM = 96 / 25.4;
     (scope || document.getElementById("pages")).querySelectorAll(".pt[data-vl]").forEach((pt) => {
       pt.querySelectorAll(":scope > i.vl").forEach((x) => x.remove());
       const cs = getComputedStyle(pt);
       const tracks = cs.gridTemplateColumns.split(" ").map(parseFloat).filter((v) => !isNaN(v));
+      if (tracks.length < 2) return;
       const gap = parseFloat(cs.columnGap) || 0, pl = parseFloat(cs.paddingLeft) || 0;
+      const starts = []; { let x = pl; tracks.forEach((w) => { starts.push(x); x += w + gap; }); }
+      const pr = pt.getBoundingClientRect(), sc = pr.width / (pt.offsetWidth || 1) || 1;
+      const bl = parseFloat(cs.borderLeftWidth) || 0;
+      const ink = tracks.map(() => ({ l: Infinity, r: -Infinity }));
+      let top = Infinity, top1 = Infinity, bot = -Infinity;
+      const rg = document.createRange();
+      for (const c of pt.children) {
+        if (c.tagName === "I") continue;
+        const col = Math.max(0, starts.findIndex((x, i) => c.offsetLeft < (starts[i + 1] ?? Infinity) - 0.5));
+        const head = c.classList.contains("hd") || c.classList.contains("h0");
+        if (head) top = Math.min(top, c.offsetTop); else { top1 = Math.min(top1, c.offsetTop); bot = Math.max(bot, c.offsetTop + c.offsetHeight); }
+        if (!c.textContent.trim()) continue;
+        // nur Textknoten messen – Block-Elemente (z. B. Beschreibung darunter) wären sonst so breit wie die Spalte
+        const tw = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+        for (let t = tw.nextNode(); t; t = tw.nextNode()) if (t.data.trim()) { rg.selectNodeContents(t); for (const r of rg.getClientRects()) {
+          if (!r.width) continue;
+          ink[col].l = Math.min(ink[col].l, (r.left - pr.left) / sc - bl);
+          ink[col].r = Math.max(ink[col].r, (r.right - pr.left) / sc - bl);
+        } }
+      }
+      if (!isFinite(top1)) return;
+      const y0 = (pt.dataset.vf === "items" || !isFinite(top) ? top1 : Math.min(top, top1)) - (+pt.dataset.vo || 0) * MM;
+      const y1 = bot + (+pt.dataset.vu || 0) * MM;
       const mode = pt.dataset.vl;
-      let x = pl, html = "";
-      tracks.forEach((w, i) => {
-        x += w;
-        if (i < tracks.length - 1 && (mode === "all" || +mode === i + 1)) html += `<i class="vl" style="left:${(x + gap / 2).toFixed(2)}px"></i>`;
-        x += gap;
-      });
+      let html = "";
+      for (let i = 0; i < tracks.length - 1; i++) {
+        if (!(mode === "all" || +mode === i + 1)) continue;
+        const a = isFinite(ink[i].r) ? ink[i].r : starts[i] + tracks[i], z = isFinite(ink[i + 1].l) ? ink[i + 1].l : starts[i + 1];
+        html += `<i class="vl" style="left:${((a + z) / 2).toFixed(2)}px;top:${y0.toFixed(2)}px;height:${Math.max(0, y1 - y0).toFixed(2)}px"></i>`;
+      }
       pt.insertAdjacentHTML("beforeend", html);
     });
   }
+
   function renderBlock(b) {
     const its = blockItems(b);
     const [ht, info] = LISTS.includes(b.t) ? catHead(b) : ["", ""];
@@ -928,13 +966,14 @@ function startEditor(host, getHass) {
 .page .dish .d{margin:${s.desc.before}mm 0 ${s.desc.after}mm}
 .page .pt{row-gap:${Math.round((+s.item.before + +s.item.after) * 100) / 100}mm;padding-top:${+s.item.before || 0}mm;margin-bottom:${Math.round((+s.item.after + 1) * 100) / 100}mm}
 .page .pt .hd,.page .pt .h0{margin:var(--hdb,${+s.unit.before || 0}mm) 0 var(--hda,${+s.unit.after || 0}mm)}
-.page .pt[data-vl]{--vlt:${+s.item.before || 0}mm}
+.page .pt .hd{color:var(--hdc,${colorCss(s.unit.color, false)})}
 .page .wine .o{margin:${s.origin.before}mm 0 ${s.origin.after}mm}
 .page .wine .l{margin:${s.long.before}mm 0 ${s.long.after}mm}
 .page .note,.page .rec{margin:${s.note.before}mm 0 ${s.note.after}mm}
 .page .body > .blk:first-child > .note,.page .body > .blk:first-child > .rec{margin-top:0}
 .page{--pw:${(s.price.size * 1.45).toFixed(1)}mm}
 `;
+    dk += `.desk.dark .page .pt .hd{color:var(--hdc,${colorCss(s.unit.color, true)})}\n`;
     return css + `@media screen{${dk}}`;
   }
   let overflow = new Set();
@@ -1476,7 +1515,7 @@ function startEditor(host, getHass) {
         const k = inp.dataset.k;
         let v = inp.type === "checkbox" ? inp.checked : inp.value;
         if (inp.hasAttribute("data-color") && v === "custom") v = inp.parentElement.querySelector("input[type=color]").value;
-        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? ((b && b.t === "hl" && k.startsWith("b.")) || k.startsWith("b.ds.") || k.startsWith("b.vl.") || ["b.sg", "b.hdB", "b.hdA"].includes(k) ? "" : 0) : +v;
+        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? ((b && b.t === "hl" && k.startsWith("b.")) || k.startsWith("b.ds.") || k.startsWith("b.vl.") || ["b.sg", "b.sl", "b.hdB", "b.hdA"].includes(k) ? "" : 0) : +v;
         const [scope, ...rest] = k.split("."), path = rest.join(".");
         if (k === "src") { if (v === "ids") { b.ids = blockItems(b).filter((i) => !i.gap).map((i) => i.id); delete b.exclude; delete b.range; } else delete b.ids; }
         else if (scope === "r") {
@@ -1491,7 +1530,7 @@ function startEditor(host, getHass) {
           if (b.title && !b.title.de && !b.title.en) delete b.title;
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
           if (b.ds && !Object.keys(b.ds).length) delete b.ds;
-          for (const x of ["sg", "hdB", "hdA"]) if (b[x] === "") delete b[x];
+          for (const x of ["sg", "sl", "hdB", "hdA", "hc"]) if (b[x] === "") delete b[x];
           if (b.vl) { for (const [x, y] of Object.entries(b.vl)) if (y === "") delete b.vl[x]; if (!Object.keys(b.vl).length) delete b.vl; }
         }
         else if (scope === "e") { if (path.startsWith("text")) e.text[path.split(".")[1]] = v; else if (path === "ls" || path === "upper") e[path] = v; else setPath(e, path, v); }
@@ -1537,6 +1576,8 @@ function startEditor(host, getHass) {
     }));
     const vlc = root.querySelector('[data-vlcol="b"]');
     if (vlc) vlc.addEventListener("change", () => { b.vl = { ...(b.vl || {}), color: vlc.value }; save(); renderPages(); inspector(); });
+    const hcc = root.querySelector('[data-hccol="b"]');
+    if (hcc) hcc.addEventListener("change", () => { b.hc = hcc.value; save(); renderPages(); inspector(); });
     const dsc = root.querySelector("[data-dscol]");
     if (dsc) dsc.addEventListener("change", () => { b.ds = { ...(b.ds || {}), color: dsc.value }; save(); renderPages(); inspector(); });
     const colorInput = (k) => root.querySelector(`input[type=color][data-k="${k}"]`);
@@ -1742,6 +1783,8 @@ function startEditor(host, getHass) {
       }));
       const tvc = M.querySelector('[data-vlcol="t"]');
       if (tvc) tvc.addEventListener("change", () => { tp.vl = { ...(tp.vl || {}), color: tvc.value }; form(); });
+      const thc = M.querySelector('[data-hccol="t"]');
+      if (thc) thc.addEventListener("change", () => { tp.hc = thc.value; form(); });
       const tdc = M.querySelector("[data-tdscol]");
       if (tdc) tdc.addEventListener("change", () => { setDs("color", tdc.value); form(); });
       M.querySelectorAll("[data-tx]").forEach((inp) => inp.addEventListener("input", () => {
