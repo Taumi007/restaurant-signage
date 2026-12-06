@@ -213,6 +213,13 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
   („0,3l“ = „0,3 L“ = „0,30 l“). Spaltenbreiten aller Tabellen eines Blocks werden angeglichen (abschaltbar), dazu
   Mindest-/Höchstbreite in mm – die Linien stehen so in allen Tabellen untereinander.
 * Vorlagen-Editor: Über der Vorschau lässt sich die Beispiel-Kategorie wählen (nur für die Vorschau).
+* **Format übertragen** (Pinsel, Druckkarten- und Layout-Editor): Element/Block wählen, Pinsel klicken, Ziel anklicken
+  (Klick = einmal, Doppelklick = mehrmals, Esc beendet). Druckkarte: Texte übernehmen Schrift, Größe, Farbe, Laufweite,
+  Ausrichtung; Blöcke gleicher Art alle Gestaltungs-Einstellungen, andere Art die Abstände. Layout-Editor: gleiche
+  Elementart alle Gestaltungs-Eigenschaften (nicht Position, Größe, Inhalt), Produktlisten auch die Spalten-Schriften;
+  andere Art nur Deckkraft und Schatten.
+* **Preis „ab“**: Checkbox im Produkt – die Speisekarte zeigt „ab 4,00“ (EN „from 4.00“). Für Signage-Layouts gibt es die
+  Platzhalter {price_from} („ab“) und {price_from_en} („from“), z. B. „{price_from} {price}“.
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
   (angelehnt an das Signage-Layout „Antonio (Foto links)“) – nur Produkte wählen, der Rest kommt vom Produkt.
   Foto links/rechts/abwechselnd (links oder rechts zuerst), Höhe je Produkt, Farben, Schriftgrößen einzeln,

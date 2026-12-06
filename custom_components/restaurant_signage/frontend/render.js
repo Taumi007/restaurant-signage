@@ -521,7 +521,7 @@ export function categoryFields(cat) {
 
 export const FIELDS = [
   ["name", "Name"], ["description", "Beschreibung"], ["origin", "Herkunft / Produzent"], ["long_description", "Langtext"], ["price", "Preis"], ["price_label", "Preis-Einheit"],
-  ["price2", "Preis 2"], ["price2_label", "Preis-2-Einheit"], ["category", "Kategorie"], ["type", "Typ"],
+  ["price2", "Preis 2"], ["price2_label", "Preis-2-Einheit"], ["price_from", "„ab“ (bei Preis ab)"], ["price_from_en", "„from“ (bei Preis ab, EN)"], ["category", "Kategorie"], ["type", "Typ"],
   ["allergens", "Allergene"], ["tags", "Tags"], ["badge", "Badge"], ["highlight_label", "Aktions-Text"],
   ["restaurant", "Restaurantname"], ["time", "Uhrzeit"], ["date", "Datum"], ["weekday", "Wochentag"],
   ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Grund (Liste)"],

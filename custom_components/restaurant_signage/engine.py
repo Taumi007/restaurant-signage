@@ -568,6 +568,8 @@ def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day:
         "price_label": item.get("price_label", ""),
         "price2": format_price(price2, settings),
         "price2_label": item.get("price2_label", ""),
+        "price_from": "ab" if item.get("price_from") else "",
+        "price_from_en": "from" if item.get("price_from") else "",
         "allergens": _allergens(item.get("allergens", "")),
         "tags": item.get("tags", ""),
         "badge": item.get("badge", ""),

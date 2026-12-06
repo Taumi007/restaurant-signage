@@ -42,6 +42,7 @@ const P = {
   distV: "M3 3h18v2H3zM3 19h18v2H3zM7 9h10v6H7z",
   fill: "M19 11.5s-2 2.17-2 3.5a2 2 0 004 0c0-1.33-2-3.5-2-3.5M5.21 10L10 5.21 14.79 10M16.56 8.94L7.62 0 6.21 1.41l2.38 2.38-5.15 5.15a1.49 1.49 0 000 2.12l5.5 5.5c.29.29.68.44 1.06.44s.77-.15 1.06-.44l5.5-5.5c.59-.58.59-1.53 0-2.12z",
   rotL: "M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0112.5 10.5c3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z",
+  paint: "M18 4V3a1 1 0 00-1-1H5a1 1 0 00-1 1v4a1 1 0 001 1h12a1 1 0 001-1V6h1v4H9v11a1 1 0 001 1h2a1 1 0 001-1v-9h8V4h-3z",
   rotR: "M18.4 10.6C16.55 9 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22l2.36.78A8 8 0 0111.5 10.5c1.95 0 3.73.72 5.12 1.88L13 16h9V7z",
 };
 
@@ -59,6 +60,7 @@ const EDITOR_CSS = `
 .le .tbb{font:inherit;min-width:30px;height:30px;padding:0 6px;border:1px solid transparent;border-radius:6px;background:none;color:var(--fg);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:15px;position:relative}
 .le .tbb:hover{background:rgba(127,127,127,.15)}
 .le .tbb.on{background:rgba(3,169,244,.2);border-color:var(--acc);color:var(--acc)}
+.le .stage.painting .box,.le .stage.painting{cursor:copy!important}
 .le .tbb .ico{width:20px;height:20px;fill:currentColor}
 .le .tbb .bar{position:absolute;left:6px;right:6px;bottom:3px;height:4px;border-radius:1px}
 .le .tbb input[type=color]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;padding:0;border:0}
@@ -369,8 +371,50 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     }
   }
 
+  // ---------------------------------------------------------------- Format übertragen
+  // Gleiche Art: alle Gestaltungs-Eigenschaften (nicht Position, Größe, Inhalt, Quelle, Bedingung); Listen auch die
+  // Schrift/Farbe der Spalten (nach Reihenfolge). Andere Art: nur Deckkraft und Schatten.
+  const NO_FMT = new Set(["id", "name", "type", "x", "y", "w", "h", "rotation", "text", "source", "media_id", "visible", "locked",
+    "show_if", "focus_x", "focus_y", "free_ratio", "columns", "target", "category", "categories", "items", "item_ids"]);
+  const COL_FMT = ["font_family", "font_size", "font_weight", "font_style", "underline", "strike", "uppercase", "color", "text_bg",
+    "align", "valign", "line_height", "letter_spacing", "shadow"];
+  const anyFmt = (k) => k === "opacity" || k.startsWith("shadow");
+  let painter = null;
+  function startFmt(sticky) {
+    const l = selected();
+    if (!l) { app.toast("Zuerst ein Element wählen, dessen Format übertragen werden soll"); painter = null; }
+    else painter = { src: clone(l), sticky };
+    syncFmt();
+  }
+  const escFmt = (e) => { if (e.key === "Escape" && painter) { e.preventDefault(); painter = null; if (stage.isConnected) syncFmt(); else document.removeEventListener("keydown", escFmt, true); } };
+  function syncFmt() {
+    stage.classList.toggle("painting", !!painter);
+    if (painter) document.addEventListener("keydown", escFmt, true); else document.removeEventListener("keydown", escFmt, true);
+    renderRibbon();
+  }
+  function applyFmt(id) {
+    const dst = lay.layers.find((x) => x.id === id), src = painter && painter.src;
+    if (!dst || !src || dst.id === src.id) return;
+    const same = dst.type === src.type;
+    const keys = new Set([...Object.keys(src), ...Object.keys(dst)].filter((k) => !NO_FMT.has(k) && (same || anyFmt(k))));
+    for (const k of keys) { if (src[k] === undefined) delete dst[k]; else dst[k] = clone(src[k]); }
+    if (same && dst.type === "list" && Array.isArray(dst.columns) && Array.isArray(src.columns)) {
+      dst.columns.forEach((c, i) => { const sc = src.columns[i]; if (sc) for (const k of COL_FMT) { if (sc[k] === undefined) delete c[k]; else c[k] = clone(sc[k]); } });
+    }
+    if (!painter.sticky) painter = null;
+    selIds = [dst.id];
+    refresh(); renderAll(); syncFmt();
+    app.toast(same ? "Format übertragen" : "Format übertragen (nur Deckkraft/Schatten – andere Elementart)");
+  }
+
   let drag = null;
   overlay.addEventListener("pointerdown", (e) => {
+    if (painter) {
+      e.preventDefault();
+      const pb = e.target.closest(".box");
+      if (pb) applyFmt(pb.dataset.id); else { painter = null; syncFmt(); }
+      return;
+    }
     const box = e.target.closest(".box");
     if (!box) { select(null); return; }
     e.preventDefault();
@@ -427,6 +471,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   });
 
   stage.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && painter) { painter = null; syncFmt(); return; }
     const list = selectedAll();
     if (!list.length || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
     const step = e.shiftKey ? 10 : 1;
@@ -649,7 +694,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     [...lay.layers].reverse().forEach((l) => {
       layerPane.appendChild(h("div", {
         class: "layer" + (selIds.includes(l.id) ? " sel" : ""),
-        onclick: (e) => ((e.shiftKey || e.ctrlKey || e.metaKey) ? toggleSelect(l.id) : select(l.id)),
+        onclick: (e) => (painter ? applyFmt(l.id) : (e.shiftKey || e.ctrlKey || e.metaKey) ? toggleSelect(l.id) : select(l.id)),
         oncontextmenu: (e) => layerMenu(e, l),
       },
         iconBtn(l.visible === false ? I.eyeoff : I.eye, "Sichtbar", (e) => {
@@ -700,7 +745,11 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       h("span", { class: "sep" }),
       seg(ref, "align", [["left", P.alignLeft, "Links"], ["center", P.alignCenter, "Zentriert"], ["right", P.alignRight, "Rechts"]], "left", tch),
       seg(ref, "valign", [["top", P.vTop, "Oben"], ["middle", P.vMiddle, "Mitte"], ["bottom", P.vBottom, "Unten"]], "top", tch));
-    const el = h("span", { class: "grp el" + (list.length ? "" : " off") },
+    const fmtB = tbb(P.paint, "Format übertragen: Format des gewählten Elements auf ein anderes übertragen (Klick = einmal, Doppelklick = mehrmals, Esc beendet)",
+      () => { if (painter) { painter = null; syncFmt(); } else startFmt(false); }, !!painter);
+    fmtB.ondblclick = (e) => { e.preventDefault(); startFmt(true); };
+    const el = h("span", { class: "grp el" + (list.length || painter ? "" : " off") },
+      fmtB,
       tbb(I.copy, "Kopieren (Strg+D)", duplicateSelected),
       tbb(I.del, "Löschen (Entf)", removeSelected),
       h("span", { class: "sep" }),

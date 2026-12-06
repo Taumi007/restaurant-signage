@@ -155,6 +155,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .tb.txt{padding:0 9px}
 .tb:hover:not(:disabled){background:var(--ui-panel2);border-color:var(--ui-line)}
 .tb.on{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
+.painting #pages .blk,.painting #pages .el,.painting #outline .row{cursor:copy}
 .tb:disabled{opacity:.35;cursor:default}
 .ptools input[type=range]{width:80px;margin:0 2px}
 .legend{display:none;align-items:center;gap:3px}
@@ -207,6 +208,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pt{display:grid;column-gap:4mm;align-items:baseline;margin-bottom:2mm}
 .pt:last-child{margin-bottom:0}
 .pt .hd{text-align:right;min-width:var(--pw)}
+.page .pf{font-size:.78em;font-weight:400}
 .pt[data-vl]{position:relative}
 .pt > i.vl{position:absolute;width:0;border-left:var(--vlw) var(--vls) var(--vlc);pointer-events:none;transform:translateX(-50%)}
 .pt .u{min-width:12mm;text-align:right}
@@ -319,6 +321,7 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 24 24"><rect x="4" y="3" width="14" height="6" rx="1.5"/><path d="M18 6h2v5h-8v3"/><rect x="10.5" y="14" width="3" height="7" rx="1"/></symbol>
   <symbol id="i-tpl" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
 </svg>`;
@@ -351,6 +354,7 @@ const MARKUP = `<div class="app">
         <div class="tg"><button class="tb" id="undoBtn" title="Rückgängig (Strg/Cmd + Z)"><svg class="i s"><use href="#i-undo"/></svg></button><button class="tb" id="redoBtn" title="Wiederholen (Strg/Cmd + Umschalt + Z)"><svg class="i s"><use href="#i-redo"/></svg></button></div>
         <div class="tg"><button class="tb txt" id="tbAdd" title="Block nach der Auswahl einfügen"><svg class="i s"><use href="#i-plus"/></svg>Block</button><button class="tb" id="tbBreak" title="Seitenumbruch einfügen"><svg class="i s"><use href="#i-break"/></svg></button><button class="tb" id="tbCol" title="Spaltenumbruch einfügen"><svg class="i s"><use href="#i-colbreak"/></svg></button></div>
         <div class="tg"><button class="tb" id="tbUp" title="Block nach oben"><svg class="i s"><use href="#i-up"/></svg></button><button class="tb" id="tbDown" title="Block nach unten"><svg class="i s"><use href="#i-down"/></svg></button><button class="tb" id="tbDup" title="Duplizieren"><svg class="i s"><use href="#i-copy"/></svg></button><button class="tb" id="tbDel" title="Entfernen (Entf)"><svg class="i s"><use href="#i-trash"/></svg></button></div>
+        <div class="tg"><button class="tb txt" id="tbFmt" title="Format übertragen: Format des ausgewählten Blocks oder Textes auf einen anderen übertragen (Klick = einmal, Doppelklick = mehrmals, Esc beendet)"><svg class="i s"><use href="#i-brush"/></svg>Format</button></div>
         <div class="tg"><button class="tb txt" id="tbGuides" title="Abstände anzeigen: Außenabstand, Innenabstand und Zeilenabstand jedes Elements einfärben (wird nicht gedruckt) – Element mit der Maus zeigen für Details"><svg class="i s"><use href="#i-guides"/></svg>Abstände</button></div>
         <div class="tg"><button class="tb txt" id="tbTpl" title="Vorlagen bearbeiten: so sehen neu eingefügte Blöcke aus"><svg class="i s"><use href="#i-tpl"/></svg>Vorlagen</button></div>
         <div class="spacer"></div>
@@ -437,6 +441,8 @@ function startEditor(host, getHass) {
     const t = n.toFixed(Number(DATA.settings.decimals ?? 2));
     return (DATA.settings.decimal_separator || ",") === "," ? t.replace(".", ",") : t;
   }
+  // Preis mit „ab“/„from“, wenn am Produkt „Preis ab“ gesetzt ist
+  const fp = (it, v) => v == null || v === "" ? "" : (it && it.price_from ? `<span class="pf">${S.lang === "en" ? "from" : "ab"}</span> ` : "") + fmt(v);
   const fmtN = (v) => String(+(+v).toFixed(2)).replace(".", ",");
   const fmtDate = (d) => d.split("-").reverse().join(".");
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -781,10 +787,10 @@ function startEditor(host, getHass) {
         const n = normU(l1), g = merge && n ? [...two.values()].find((x) => x.n1 === n || x.n2 === n) : null;
         if (g) g.rows.push({ it, c: g.n1 === n ? 1 : 2 }); else rest.push(it);
       }
-      const pc = (v) => `<span class="p">${v == null || v === "" ? "" : fmt(v)}</span>`;
+      const pc = (it, v) => `<span class="p">${fp(it, v)}</span>`;
       for (const g of two.values()) {
         sect("1fr auto auto", `<span class="h0"></span><span class="hd">${esc(g.l1)}</span><span class="hd">${esc(g.l2)}</span>` +
-          g.rows.map(({ it, c }) => { const p = priceAt(it); return nameCell(b, it) + (c === 0 ? pc(p.p) + pc(p.p2) : c === 1 ? pc(p.p) + pc(null) : pc(null) + pc(p.p)); }).join(""), 2);
+          g.rows.map(({ it, c }) => { const p = priceAt(it); return nameCell(b, it) + (c === 0 ? pc(it, p.p) + pc(it, p.p2) : c === 1 ? pc(it, p.p) + pc(it, null) : pc(it, null) + pc(it, p.p)); }).join(""), 2);
       }
       if (rest.length) {
         const g = rest;
@@ -793,14 +799,14 @@ function startEditor(host, getHass) {
         const same = !two.size && units.every((u) => u && normU(u) === normU(units[0]));
         if (same) {
           sect("1fr auto", `<span class="h0"></span><span class="hd">${esc(units[0])}</span>` +
-            g.map((it) => nameCell(b, it) + `<span class="p">${fmt(priceAt(it).p)}</span>`).join(""), 0);
+            g.map((it) => nameCell(b, it) + `<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0);
         } else if (units.some(Boolean) || g.some((i) => descOf(b, i) && descOf(b, i).length < 12)) {
           sect("1fr auto auto", g.map((it) => {
             const d = descOf(b, it), u = tr(it, "price_label") || (d && d.length < 12 ? d : "");
-            return nameCell(b, it, !tr(it, "price_label") && u === d) + `<span class="u">${esc(u)}</span><span class="p">${fmt(priceAt(it).p)}</span>`;
+            return nameCell(b, it, !tr(it, "price_label") && u === d) + `<span class="u">${esc(u)}</span><span class="p">${fp(it, priceAt(it).p)}</span>`;
           }).join(""), 0);
         } else {
-          sect("1fr auto", g.map((it) => nameCell(b, it) + `<span class="p">${fmt(priceAt(it).p)}</span>`).join(""), 0);
+          sect("1fr auto", g.map((it) => nameCell(b, it) + `<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0);
         }
       }
     }
@@ -844,47 +850,64 @@ function startEditor(host, getHass) {
   }
   // Spaltenlinien: mittig zwischen dem sichtbaren Inhalt zweier Spalten (rechter Rand der linken, linker Rand der rechten),
   // senkrecht vom Spaltenkopf (oder der ersten Produktzeile) bis zur letzten Zeile, plus Über-/Unterlänge in mm
+  function measurePt(pt) {
+    const cs = getComputedStyle(pt);
+    const tracks = cs.gridTemplateColumns.split(" ").map(parseFloat).filter((v) => !isNaN(v));
+    const gap = parseFloat(cs.columnGap) || 0, pl = parseFloat(cs.paddingLeft) || 0;
+    const starts = []; { let x = pl; tracks.forEach((w) => { starts.push(x); x += w + gap; }); }
+    const pr = pt.getBoundingClientRect(), sc = pr.width / (pt.offsetWidth || 1) || 1;
+    const bl = parseFloat(cs.borderLeftWidth) || 0;
+    const ink = tracks.map(() => ({ l: Infinity, r: -Infinity }));
+    let top = Infinity, top1 = Infinity, bot = -Infinity;
+    const rg = document.createRange();
+    for (const c of pt.children) {
+      if (c.tagName === "I") continue;
+      const col = Math.max(0, starts.findIndex((x, i) => c.offsetLeft < (starts[i + 1] ?? Infinity) - 0.5));
+      const head = c.classList.contains("hd") || c.classList.contains("h0");
+      if (head) top = Math.min(top, c.offsetTop); else { top1 = Math.min(top1, c.offsetTop); bot = Math.max(bot, c.offsetTop + c.offsetHeight); }
+      if (!c.textContent.trim()) continue;
+      // nur Textknoten messen – Block-Elemente (z. B. Beschreibung darunter) wären sonst so breit wie die Spalte
+      const tw = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+      for (let t = tw.nextNode(); t; t = tw.nextNode()) if (t.data.trim() && !t.parentElement.closest(".pf")) { rg.selectNodeContents(t); for (const r of rg.getClientRects()) {
+        if (!r.width) continue;
+        ink[col].l = Math.min(ink[col].l, (r.left - pr.left) / sc - bl);
+        ink[col].r = Math.max(ink[col].r, (r.right - pr.left) / sc - bl);
+      } }
+    }
+    return { tracks, starts, ink, top, top1, bot };
+  }
+  // Spaltenlinien: mittig zwischen dem sichtbaren Inhalt zweier Spalten (rechter Rand der linken, linker Rand der rechten).
+  // Bei angeglichenen Tabellen zählt der Inhalt aller Tabellen des Blocks – die Linie steht dann überall an derselben Stelle.
+  // Senkrecht vom Spaltenkopf (oder der ersten Produktzeile) bis zur letzten Zeile, plus Über-/Unterlänge in mm.
   function drawVLines(scope) {
-    const MM = 96 / 25.4;
-    (scope || document.getElementById("pages")).querySelectorAll(".pt[data-vl]").forEach((pt) => {
-      pt.querySelectorAll(":scope > i.vl").forEach((x) => x.remove());
-      const cs = getComputedStyle(pt);
-      const tracks = cs.gridTemplateColumns.split(" ").map(parseFloat).filter((v) => !isNaN(v));
-      if (tracks.length < 2) return;
-      const gap = parseFloat(cs.columnGap) || 0, pl = parseFloat(cs.paddingLeft) || 0;
-      const starts = []; { let x = pl; tracks.forEach((w) => { starts.push(x); x += w + gap; }); }
-      const pr = pt.getBoundingClientRect(), sc = pr.width / (pt.offsetWidth || 1) || 1;
-      const bl = parseFloat(cs.borderLeftWidth) || 0;
-      const ink = tracks.map(() => ({ l: Infinity, r: -Infinity }));
-      let top = Infinity, top1 = Infinity, bot = -Infinity;
-      const rg = document.createRange();
-      for (const c of pt.children) {
-        if (c.tagName === "I") continue;
-        const col = Math.max(0, starts.findIndex((x, i) => c.offsetLeft < (starts[i + 1] ?? Infinity) - 0.5));
-        const head = c.classList.contains("hd") || c.classList.contains("h0");
-        if (head) top = Math.min(top, c.offsetTop); else { top1 = Math.min(top1, c.offsetTop); bot = Math.max(bot, c.offsetTop + c.offsetHeight); }
-        if (!c.textContent.trim()) continue;
-        // nur Textknoten messen – Block-Elemente (z. B. Beschreibung darunter) wären sonst so breit wie die Spalte
-        const tw = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
-        for (let t = tw.nextNode(); t; t = tw.nextNode()) if (t.data.trim()) { rg.selectNodeContents(t); for (const r of rg.getClientRects()) {
-          if (!r.width) continue;
-          ink[col].l = Math.min(ink[col].l, (r.left - pr.left) / sc - bl);
-          ink[col].r = Math.max(ink[col].r, (r.right - pr.left) / sc - bl);
-        } }
-      }
-      if (!isFinite(top1)) return;
+    const MM = 96 / 25.4, root = scope || document.getElementById("pages");
+    root.querySelectorAll(".pt > i.vl").forEach((x) => x.remove());
+    const pts = [...root.querySelectorAll(".pt[data-vl], .pt[data-al]")];
+    const M = new Map(pts.map((pt) => [pt, measurePt(pt)]));
+    const agg = new Map(); // Block → Spalte (von rechts gezählt) → {l, r}
+    for (const [pt, m] of M) {
+      if (pt.dataset.al !== "1") continue;
+      if (!agg.has(pt.dataset.cw)) agg.set(pt.dataset.cw, []);
+      const A = agg.get(pt.dataset.cw), n = m.tracks.length;
+      m.ink.forEach((k, i) => { const j = n - 1 - i; A[j] = A[j] || { l: Infinity, r: -Infinity }; A[j].l = Math.min(A[j].l, k.l); A[j].r = Math.max(A[j].r, k.r); });
+    }
+    for (const [pt, m] of M) {
+      if (!pt.dataset.vl) continue;
+      const { tracks, starts, top, top1, bot } = m, n = tracks.length;
+      if (n < 2 || !isFinite(top1)) continue;
+      const A = pt.dataset.al === "1" ? agg.get(pt.dataset.cw) : null;
+      const ink = A ? tracks.map((_, i) => A[n - 1 - i]) : m.ink;
       const y0 = (pt.dataset.vf === "items" || !isFinite(top) ? top1 : Math.min(top, top1)) - (+pt.dataset.vo || 0) * MM;
       const y1 = bot + (+pt.dataset.vu || 0) * MM;
       const mode = pt.dataset.vl;
       let html = "";
-      for (let i = 0; i < tracks.length - 1; i++) {
+      for (let i = 0; i < n - 1; i++) {
         if (!(mode === "all" || +mode === i + 1)) continue;
-        const fix = pt.dataset.al === "1";
-        const a = !fix && isFinite(ink[i].r) ? ink[i].r : starts[i] + tracks[i], z = !fix && isFinite(ink[i + 1].l) ? ink[i + 1].l : starts[i + 1];
+        const a = ink[i] && isFinite(ink[i].r) ? ink[i].r : starts[i] + tracks[i], z = ink[i + 1] && isFinite(ink[i + 1].l) ? ink[i + 1].l : starts[i + 1];
         html += `<i class="vl" style="left:${((a + z) / 2).toFixed(2)}px;top:${y0.toFixed(2)}px;height:${Math.max(0, y1 - y0).toFixed(2)}px"></i>`;
       }
       pt.insertAdjacentHTML("beforeend", html);
-    });
+    }
   }
 
   function renderBlock(b) {
@@ -893,16 +916,16 @@ function startEditor(host, getHass) {
     const h = `<div class="h2">${ht}</div>${info ? `<div class="h2i">${info}</div>` : ""}`;
     const empty = LISTS.includes(b.t) && !its.some((i) => !i.gap) ? `<div class="empty">Keine aktiven Produkte</div>` : "";
     if (b.t === "dishes") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), d = descOf(b, it);
-      return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
+      return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fp(it, p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
     if (b.t === "list") return h + empty + priceTable(b, its);
     if (b.t === "wine") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), lt = tr(it, "long_description") || tr(it, "description");
       const u1 = tr(it, "price_label"), two = p.p2 != null, u2 = two ? tr(it, "price2_label") : "";
       const wu = its.some((i) => !i.gap && (tr(i, "price_label") || (i.price2 != null && tr(i, "price2_label"))));
       const ws = wu ? ' style="grid-template-columns:1fr auto auto"' : "";
       const o = tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : "";
-      return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${esc(itemName(b, it))}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fmt(p.p)}</span>` +
-        (two ? (b.flow === "full" ? "<span></span>" : o || "<span></span>") + (wu ? `<span class="u">${esc(u2)}</span>` : "") + `<span class="p">${fmt(p.p2)}</span>` + (b.flow === "full" ? o : "") : o) + `${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
-    if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(T(b.text))}</span><span class="p">${active(byId[b.item]) ? fmt(priceAt(byId[b.item]).p) : ""}</span></div>`;
+      return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${esc(itemName(b, it))}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fp(it, p.p)}</span>` +
+        (two ? (b.flow === "full" ? "<span></span>" : o || "<span></span>") + (wu ? `<span class="u">${esc(u2)}</span>` : "") + `<span class="p">${fp(it, p.p2)}</span>` + (b.flow === "full" ? o : "") : o) + `${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
+    if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(T(b.text))}</span><span class="p">${active(byId[b.item]) ? fp(byId[b.item], priceAt(byId[b.item]).p) : ""}</span></div>`;
     if (b.t === "hl") return renderHl(b);
     if (b.t === "note") return `<div class="note">${esc(T(b.text))}</div>`;
     if (b.t === "head") return `<div class="h3">${esc(T(b.text))}</div>`;
@@ -926,7 +949,7 @@ function startEditor(host, getHass) {
       const m = mediaById[it.image_id], src = mediaUrl(m), right = side === "R" || ((side === "alt" || side === "altL") && n % 2 === 1) || (side === "altR" && n % 2 === 0);
       const cat = catById[it.category], d = tr(it, "description"), p = priceAt(it);
       return `<div class="hlr${right ? " r" : ""}${src ? "" : " noimg"}" style="height:${hlv(b, "rh")}mm">${src ? `<div class="im" style="background-image:url('${src}')"></div>` : ""}
-        <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(tr(it, "name"))}</div><div class="ln"></div>${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}<div class="p" style="${fontCss("price", 800)}">${fmt(p.p)}</div></div></div>`;
+        <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(tr(it, "name"))}</div><div class="ln"></div>${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}<div class="p" style="${fontCss("price", 800)}">${fp(it, p.p)}</div></div></div>`;
     }).join("") + `</div>`;
   }
   // Abstand je Produkt (gleichmäßig, egal ob mit oder ohne Beschreibung): Block > Dokument
@@ -1190,6 +1213,7 @@ function startEditor(host, getHass) {
     });
   }
   const onKey = (ev) => {
+    if (ev.key === "Escape" && painter) { painter = null; syncFmt(); return; }
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && /^[zy]$/i.test(ev.key)) {
       const t = document.activeElement;
       if (t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && !["checkbox", "range", "color"].includes(t.type)))) return; // Textfelder: eigenes Rückgängig
@@ -2098,9 +2122,48 @@ function startEditor(host, getHass) {
     if (i < 0 || j < 0 || j >= a.length || a[i].t === "header" || a[j].t === "header") return;
     [a[i], a[j]] = [a[j], a[i]]; render();
   }
+  // ---------- Format übertragen ----------
+  // Text-Elemente: Schrift, Größe, Farbe, Laufweite, Ausrichtung, Großbuchstaben.
+  // Blöcke gleicher Art: alle Gestaltungs-Einstellungen (wie Vorlagen); andere Art: Abstände (Rahmen, Abstand je Produkt).
+  const EL_FMT = ["fs", "font", "color", "ls", "align", "upper"], BLK_ANY = ["box", "im"];
+  let painter = null;
+  function pickFmt() {
+    const [b, e] = findEl(S.sel, S.el);
+    if (e) return e.k === "img" ? null : { kind: "el", data: Object.fromEntries(EL_FMT.map((k) => [k, clone(e[k])])) };
+    if (!b || ["break", "header"].includes(b.t)) return null;
+    return { kind: "blk", t: b.t, data: Object.fromEntries(TPL_KEYS.filter((k) => b[k] !== undefined).map((k) => [k, clone(b[k])])) };
+  }
+  function syncFmt() {
+    const n = document.getElementById("tbFmt");
+    if (n) n.classList.toggle("on", !!painter);
+    if (desk) desk.classList.toggle("painting", !!painter);
+    const ol = document.getElementById("outline"); if (ol) ol.classList.toggle("painting", !!painter);
+  }
+  function applyFmt(bid, eid) {
+    const [b, e] = findEl(bid, eid);
+    if (!b) return false;
+    if (painter.kind === "el") {
+      if (!e || e.k === "img") return false;
+      for (const k of EL_FMT) { if (painter.data[k] === undefined) delete e[k]; else e[k] = clone(painter.data[k]); }
+    } else {
+      if (eid || ["break", "header"].includes(b.t)) return false;
+      for (const k of b.t === painter.t ? TPL_KEYS : BLK_ANY) { if (painter.data[k] === undefined) delete b[k]; else b[k] = clone(painter.data[k]); }
+    }
+    if (!painter.sticky) painter = null;
+    S.sel = bid; S.el = eid || null;
+    render(); syncFmt(); flash("Format übertragen");
+    return true;
+  }
+  function startFmt(sticky) {
+    painter = pickFmt();
+    if (painter) painter.sticky = sticky;
+    else flash("Zuerst einen Block oder Text auswählen, dessen Format übertragen werden soll");
+    syncFmt();
+  }
   function syncTools() {
     const a = doc() ? doc().blocks : [], i = a.findIndex((x) => x.id === S.sel), b = a[i];
     const set = (id, on) => { const n = document.getElementById(id); if (n) n.disabled = !on; };
+    set("tbFmt", !!painter || (b && !["break", "header"].includes(b.t) && !(S.el && (findEl(S.sel, S.el)[1] || {}).k === "img")) || (b && b.t === "header" && S.el && (findEl(S.sel, S.el)[1] || {}).k !== "img"));
     set("tbUp", b && !S.el && i > 0 && b.t !== "header" && a[i - 1].t !== "header");
     set("tbDown", b && !S.el && i < a.length - 1 && b.t !== "header");
     set("tbDup", b && b.t !== "header" && b.t !== "break" || (b && S.el));
@@ -2247,6 +2310,24 @@ function startEditor(host, getHass) {
       document.querySelectorAll("#pages .sel").forEach((n) => n.classList.remove("sel"));
     });
     document.addEventListener("keydown", onKey);
+    const fb = document.getElementById("tbFmt");
+    fb.onclick = () => { if (painter) { painter = null; syncFmt(); } else startFmt(false); };
+    fb.ondblclick = () => startFmt(true);
+    // Ziel anklicken (Vorschau oder Gliederung): vor allen anderen Klick-/Zieh-Handlern abfangen
+    desk.addEventListener("pointerdown", (ev) => {
+      if (!painter) return;
+      const n = ev.target.closest("#pages .el, #pages .blk[data-id]");
+      ev.preventDefault(); ev.stopPropagation();
+      if (!n || !applyFmt(n.dataset.b || n.dataset.id, n.dataset.el)) { if (!n) { painter = null; syncFmt(); } else flash("Format passt nicht zu diesem Element"); }
+    }, true);
+    desk.addEventListener("click", (ev) => { if (ev.target.closest("#pages") && document.getElementById("desk").classList.contains("painting")) ev.stopPropagation(); }, true);
+    document.getElementById("outline").addEventListener("click", (ev) => {
+      if (!painter) return;
+      const r = ev.target.closest("[data-id]");
+      if (!r) return;
+      ev.preventDefault(); ev.stopPropagation();
+      if (!applyFmt(r.dataset.id, r.dataset.el)) flash("Format passt nicht zu diesem Element");
+    }, true);
     document.getElementById("undoBtn").onclick = () => stepHist(-1);
     document.getElementById("tbAdd").onclick = (ev) => addMenu(ev.currentTarget);
     document.getElementById("tbBreak").onclick = () => addB(PB());

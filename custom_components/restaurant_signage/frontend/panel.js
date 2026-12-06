@@ -173,6 +173,7 @@ class SignagePanel extends HTMLElement {
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
       price_regular: "", price2_regular: "", on_sale: false,
       price_label: item.price_label || "", price2: this.formatPrice(item.price2), price2_label: item.price2_label || "",
+      price_from: item.price_from ? "ab" : "", price_from_en: item.price_from ? "from" : "",
       allergens: parseAllergens(item.allergens).text, tags: item.tags || "", badge: item.badge || "",
       image: img ? (thumbs ? this.thumbUrl(img) : this.mediaUrl(img)) : "", restaurant: this.data.settings.restaurant_name || "",
       highlighted: false, highlight_label: "",
@@ -749,7 +750,7 @@ class SignagePanel extends HTMLElement {
     // ---------------------------------------------------------------- columns (remembered on this PC)
     const priceCell = (i, key, labelKey) => h("div", null,
       this.inline(
-        h("div", { class: key === "price2" && !i.price2 ? "muted" : "" }, i[key] || i[key] === 0 ? this.formatPrice(i[key]) : "–"),
+        h("div", { class: key === "price2" && !i.price2 ? "muted" : "" }, i[key] || i[key] === 0 ? (i.price_from ? "ab " : "") + this.formatPrice(i[key]) : "–"),
         { kind: "price", value: i[key], onSave: (v) => this.saveField("items", i.id, { [key]: v }) }),
       i[labelKey] ? h("div", { class: "muted", style: { fontSize: "11px", lineHeight: "1.2" } }, i[labelKey]) : null);
     // geplante Preisänderung direkt in der jeweiligen Preisspalte
@@ -1510,7 +1511,8 @@ class SignagePanel extends HTMLElement {
             field("Kategorie", sel(it, "category", catOpts))),
           h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr 1fr", marginTop: "12px" } },
             field("Preis (aktuell)", num(it, "price", { step: 0.1 })), field("Einheit / Größe", text(it, "price_label", { placeholder: "z. B. 0,5 l" })), field("Einheit (EN)", enEls.price_label = text(it, "price_label_en", { placeholder: "nur wenn abweichend" })),
-            field("Preis 2 (aktuell)", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })), field("Einheit 2 (EN)", enEls.price2_label = text(it, "price2_label_en", { placeholder: "nur wenn abweichend" })))),
+            field("Preis 2 (aktuell)", num(it, "price2", { step: 0.1 })), field("Einheit 2", text(it, "price2_label", { placeholder: "z. B. 1/4 l" })), field("Einheit 2 (EN)", enEls.price2_label = text(it, "price2_label_en", { placeholder: "nur wenn abweichend" }))),
+          h("div", { style: { marginTop: "8px" } }, check(it, "price_from", "Preis „ab“ (z. B. verschiedene Sorten) – Speisekarte: „ab 4,00“ / „from 4.00“"))),
         h("div", null, h("div", { class: "field" }, h("span", { class: "lbl" }, "Foto")), imgBox)),
       h("h3", { class: "sec" }, "Weitere Angaben"),
       h("div", { class: "grid2", style: { gridTemplateColumns: "2fr 1fr 1fr" } },
