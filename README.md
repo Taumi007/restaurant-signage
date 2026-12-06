@@ -126,6 +126,13 @@ bei Lautlos und ignoriert die Ruhezeit), Android-Kanal, Tag (ersetzt die vorige 
 Link beim Antippen, Bild, Icon, Farbe, automatisch entfernen nach x Sekunden, sticky, nicht wegwischbar und bis zu drei
 Aktions-Buttons mit Link.
 
+### Events: andere Events ausblenden
+
+Im Event-Dialog unter „Während dieses Events ausblenden“: **alle anderen eingeblendeten Folien und Aktionen** (Plakate,
+Aktionen, Hervorhebungen anderer Events pausieren – Tags/Overlays und Präsentations-Wechsel bleiben) oder **ausgewählte
+Events** (jeder Art). Gilt nur auf den Fernsehern und in der Zeit, in der das Event selbst läuft – z. B. zeigt eine
+Weihnachtsfeier ihre Firmenfolie statt der Advent-Begrüßung, davor und danach läuft die Advent-Folie normal.
+
 ### Suche (Strg+K)
 
 Knopf „Suchen“ in der Titelleiste oder Strg+K (Mac: ⌘K): findet Produkte (auch über englischen Namen, Beschreibung,

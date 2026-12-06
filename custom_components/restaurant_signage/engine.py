@@ -378,6 +378,18 @@ def display_events(data: dict[str, Any], now: datetime, display: dict[str, Any])
         elif content == "presentation" and target["presentation_id"]:
             out.append({**ev, "mode": "override", "presentation_id": target["presentation_id"],
                         "priority": int(ev.get("priority", 0) or 0) + 1000})
+    # an event may hide other events while it runs on this TV (e.g. a Christmas party hides the Advent welcome slide):
+    # hide "inserts" = all other slide/promotion insertions, "selected" = the events in hide_ids (any kind)
+    hidden: set[str] = set()
+    hide_inserts: set[str] = set()
+    for ev in out:
+        if ev.get("hide") == "inserts":
+            hide_inserts.add(ev.get("id", ""))
+        elif ev.get("hide") == "selected":
+            hidden |= {i for i in ev.get("hide_ids") or [] if i != ev.get("id")}
+    if hidden or hide_inserts:
+        out = [e for e in out if e.get("id") not in hidden
+               and not (hide_inserts and e.get("id") not in hide_inserts and e.get("mode") in ("poster", *HIGHLIGHT_MODES))]
     return out
 
 

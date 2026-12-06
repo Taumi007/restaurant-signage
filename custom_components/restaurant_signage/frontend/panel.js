@@ -2804,6 +2804,27 @@ class SignagePanel extends HTMLElement {
         })));
   }
 
+  // "Während dieses Events ausblenden": other events are paused on the TVs where this one runs
+  hideOthersBox(e) {
+    e.hide_ids = e.hide_ids || [];
+    const box = h("div");
+    const others = this.data.events.filter((x) => x.id !== e.id).sort((a, b) => String(a.title).localeCompare(String(b.title)));
+    const draw = () => {
+      box.innerHTML = "";
+      box.append(field("Während dieses Events ausblenden", sel(e, "hide", [["", "Nichts – andere Events laufen weiter"],
+        ["inserts", "Alle anderen eingeblendeten Folien und Aktionen"], ["selected", "Ausgewählte Events"]], { onChange: draw })));
+      if (e.hide === "selected") {
+        box.append(others.length ? multiCheck(e.hide_ids, others.map((x) => [x.id, `${x.title || "Event"}${x.enabled === false ? " (inaktiv)" : ""}`]), (v) => { e.hide_ids = v; })
+          : h("p", { class: "muted" }, "Keine anderen Events vorhanden."));
+      }
+      if (e.hide) box.append(h("small", { class: "muted" }, e.hide === "inserts"
+        ? "Plakate/Folien und Aktionen anderer Events pausieren, solange dieses Event auf einem Fernseher läuft. Tags (z. B. Advent-Overlays) und Präsentations-Wechsel bleiben."
+        : "Die gewählten Events (jeder Art, auch Tags/Overlays) pausieren, solange dieses Event auf einem Fernseher läuft."));
+    };
+    draw();
+    return h("div", { style: { marginTop: "12px" } }, box);
+  }
+
   editEvent(e) {
     e.weekdays = (e.weekdays || []).map(Number);
     e.groups = e.groups || [];
@@ -2998,7 +3019,8 @@ class SignagePanel extends HTMLElement {
     const right = h("div", null,
       sec("Einstellungen"),
       field("Art", sel(e, "mode", MODES, { onChange: renderMode })),
-      h("div", { style: { marginTop: "8px" } }, modeBox));
+      h("div", { style: { marginTop: "8px" } }, modeBox),
+      this.hideOthersBox(e));
     const content = h("div", null, h("div", { class: "evdlg" }, left, right), playerSec);
     modal(this.root, e.id ? "Event bearbeiten" : "Neues Event", content, [
       ...(e.id ? [["Löschen", async (c) => { if (await this.remove("events", e.id, e.title)) c(); }, "danger"]] : []),
