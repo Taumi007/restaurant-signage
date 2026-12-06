@@ -74,6 +74,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> b
 
     _register_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    from .entity import link_devices
+
+    link_devices(hass, entry)
     return True
 
 

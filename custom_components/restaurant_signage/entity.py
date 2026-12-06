@@ -7,7 +7,8 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -20,6 +21,17 @@ def hub_device() -> DeviceInfo:
     """Device for global entities."""
     return DeviceInfo(identifiers={(DOMAIN, "hub")}, name="Restaurant Signage",
                       manufacturer="Restaurant Signage", model="Steuerung")
+
+
+@callback
+def link_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Attach TV/group devices to the hub device (via_device_id; the via_device key is deprecated)."""
+    reg = dr.async_get(hass)
+    hub = reg.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, "hub")}, name="Restaurant Signage",
+                                  manufacturer="Restaurant Signage", model="Steuerung")
+    for dev in dr.async_entries_for_config_entry(reg, entry.entry_id):
+        if dev.id != hub.id and dev.via_device_id != hub.id:
+            reg.async_update_device(dev.id, via_device_id=hub.id)
 
 
 class SignageEntity(Entity):
@@ -41,7 +53,7 @@ class SignageEntity(Entity):
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, f"{coll}_{obj_id}")},
                 name=f"{'Signage' if coll == 'displays' else 'Signage-Gruppe'} {obj.get('name', obj_id)}",
-                manufacturer="Restaurant Signage", model=model, via_device=(DOMAIN, "hub"),
+                manufacturer="Restaurant Signage", model=model,
             )
 
     @property
@@ -72,6 +84,10 @@ def setup_dynamic(
     known: dict[str, Entity] = {}
 
     @callback
+    def _link(_now=None) -> None:
+        link_devices(hass, entry)
+
+    @callback
     def _sync() -> None:
         wanted = factory(sig)
         new = []
@@ -90,6 +106,7 @@ def setup_dynamic(
                     hass.async_create_task(ent.async_remove())
         if new:
             async_add_entities(new)
+            async_call_later(hass, 5, _link)
 
     _sync()
     entry.async_on_unload(sig.add_listener(_sync))
