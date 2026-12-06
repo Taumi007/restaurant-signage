@@ -132,7 +132,8 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * Freie Elemente lassen sich horizontal und vertikal zentrieren.
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
   (angelehnt an das Signage-Layout „Antonio (Foto links)“) – nur Produkte wählen, der Rest kommt vom Produkt.
-  Foto links/rechts/abwechselnd, Höhe je Produkt, Farben und Schriftgröße einstellbar.
+  Foto links/rechts/abwechselnd (links oder rechts zuerst), Höhe je Produkt, Farben, Schriftgrößen einzeln,
+  Kategoriezeile umbenennen oder ausblenden.
 * **Abstand je Produkt** (Gerichte, Preislisten, Weine): fester Abstand über/unter jedem Produkt, damit Produkte mit
   und ohne Beschreibung gleichmäßig stehen – Standard unter *Dokument*, pro Block und in den Vorlagen überschreibbar.
   „Zwischen“ fügt zusätzlich einen leeren Bereich nur zwischen zwei Produkten ein.
