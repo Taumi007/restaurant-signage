@@ -61,6 +61,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "image_quality": 82,
     "ticker_style": {"background": "#000000cc", "color": "#ffffff", "size": 64},
     "palette": [],  # [{name, color}] global colour favourites
+    "tag_styles": {},  # {tag (lower case): {color, icon (mdi:…), path (svg), en}} see frontend/tags.js
     "notify_targets": [],  # [{id, name, service}] notify service or notify entity
     "notify_rules": [],  # see notify.py
     "ai_task_entity": "",  # AI Task entity for translation suggestions ("" = HA default)

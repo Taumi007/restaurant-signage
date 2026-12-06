@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import logging
@@ -209,8 +210,124 @@ class ProcessView(HomeAssistantView):
         return self.json(entry)
 
 
+async def _display_action(sig, body: dict, fn) -> None:
+    display = sig.store.get("displays", body.get("display_id"))
+    if display:
+        await fn(display)
+
+
+async def _act_select(view, sig, body: dict):
+    target = sig.store.get(body.get("target", "groups"), body.get("id"))
+    if target is not None:
+        target["select_override"] = body.get("value") or "auto"
+        sig.store.save()
+
+
+async def _act_translate(view, sig, body: dict):
+    from . import translate
+
+    try:
+        # "items": unsaved product(s) from the edit dialog instead of the stored ones
+        data = {**sig.data, "items": body["items"]} if isinstance(body.get("items"), list) else sig.data
+        res = await translate.async_suggest(
+            sig.hass, data, body.get("entity_id") or sig.data["settings"].get("ai_task_entity") or None,
+            body.get("ids"), bool(body.get("categories", True)))
+    except Exception as err:  # noqa: BLE001
+        return view.json_message(f"Übersetzung fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+    return view.json(res)
+
+
+async def _act_translate_info(view, sig, body: dict):
+    from . import translate
+
+    return view.json({"entities": translate.ai_entities(sig.hass),
+                      "available": sig.hass.services.has_service("ai_task", "generate_data"),
+                      "missing": len(translate.collect(sig.data, body.get("ids"), bool(body.get("categories", True))))})
+
+
+async def _act_backup_now(view, sig, body: dict):
+    try:
+        res = await sig.backup.async_run()
+    except Exception as err:  # noqa: BLE001
+        return view.json_message(f"Sicherung fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+    return view.json({"ok": True, **res})
+
+
+async def _act_backup_info(view, sig, body: dict):
+    return view.json({"state": sig.data["runtime"].get("backup") or {}, "files": await sig.backup.async_list(),
+                      "running": sig.backup.running})
+
+
+async def _act_trash_restore(view, sig, body: dict):
+    try:
+        entry = sig.store.restore(body.get("id", ""))
+    except ValueError as err:
+        return view.json_message(str(err), HTTPStatus.BAD_REQUEST)
+    return view.json({"ok": True, "coll": entry["coll"], "obj_id": entry["obj"].get("id")})
+
+
+async def _act_trash_delete(view, sig, body: dict):
+    ids = body.get("ids")
+    count = await sig.async_purge_trash(None if body.get("all") else list(ids or []))
+    return view.json({"ok": True, "deleted": count})
+
+
+async def _act_notify_test(view, sig, body: dict):
+    rule = body.get("rule") or {}
+    fields = sig.notifier.sample_fields(rule)
+    try:
+        if body.get("targets") is not None:
+            rule = {**rule, "_targets": body["targets"]}
+        count = await sig.notifier.async_send(rule, fields, "rs_test", test=True)
+    except Exception as err:  # noqa: BLE001
+        return view.json_message(f"Senden fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+    if not count:
+        return view.json_message("Kein Empfänger gewählt bzw. gefunden", HTTPStatus.BAD_REQUEST)
+    return view.json({"ok": True, "sent": count})
+
+
+async def _act_notify_services(view, sig, body: dict):
+    services = sorted(f"notify.{n}" for n in (sig.hass.services.async_services().get("notify") or {})
+                      if n not in ("send_message", "persistent_notification"))
+    entities = sorted(e for e in sig.hass.states.async_entity_ids("notify"))
+    return view.json({"services": services, "entities": entities})
+
+
+async def _act_new_token(view, sig, body: dict):
+    async def renew(display):
+        from .storage import new_token
+
+        display["token"] = new_token()
+        sig.store.save()
+
+    await _display_action(sig, body, renew)
+
+
+# Quick actions of the panel: name -> handler(view, sig, body). A handler returns its own response,
+# or None for the default answer {"ok": true, "status": ...}.
+ACTIONS = {
+    "group_power": lambda v, sig, b: sig.async_set_group_power(b["group_id"], bool(b.get("on"))),
+    "all_power": lambda v, sig, b: sig.async_set_all_power(bool(b.get("on"))),
+    "display_power": lambda v, sig, b: _display_action(sig, b, lambda d: sig.async_set_display_power(d, bool(b.get("on")))),
+    "send_url": lambda v, sig, b: _display_action(sig, b, sig.async_send_url),
+    "reload": lambda v, sig, b: sig.reload_players(b.get("group_id")),
+    "apply_schedule": lambda v, sig, b: sig.async_apply_schedule(b.get("group_id")),
+    "message": lambda v, sig, b: sig.show_message(b.get("text", ""), b.get("duration"), b.get("groups")),
+    "select": _act_select,
+    "translate": _act_translate,
+    "translate_info": _act_translate_info,
+    "backup_now": _act_backup_now,
+    "backup_info": _act_backup_info,
+    "trash_restore": _act_trash_restore,
+    "trash_delete": _act_trash_delete,
+    "notify_test": _act_notify_test,
+    "notify_services": _act_notify_services,
+    "new_token": _act_new_token,
+}
+
+
 class ActionView(HomeAssistantView):
-    """Quick actions from the panel."""
+    """Quick actions from the panel (see ACTIONS)."""
 
     url = f"{URL_API}/action"
     name = f"api:{DOMAIN}:action"
@@ -219,93 +336,14 @@ class ActionView(HomeAssistantView):
         _require_admin(request)
         sig = _sig(request.app["hass"])
         body = await request.json()
-        action = body.get("action")
-        if action == "group_power":
-            await sig.async_set_group_power(body["group_id"], bool(body.get("on")))
-        elif action == "all_power":
-            await sig.async_set_all_power(bool(body.get("on")))
-        elif action == "display_power":
-            display = sig.store.get("displays", body.get("display_id"))
-            if display:
-                await sig.async_set_display_power(display, bool(body.get("on")))
-        elif action == "send_url":
-            display = sig.store.get("displays", body.get("display_id"))
-            if display:
-                await sig.async_send_url(display)
-        elif action == "reload":
-            sig.reload_players(body.get("group_id"))
-        elif action == "apply_schedule":
-            await sig.async_apply_schedule(body.get("group_id"))
-        elif action == "message":
-            sig.show_message(body.get("text", ""), body.get("duration"), body.get("groups"))
-        elif action == "select":
-            target = sig.store.get(body.get("target", "groups"), body.get("id"))
-            if target is not None:
-                target["select_override"] = body.get("value") or "auto"
-                sig.store.save()
-        elif action == "translate":
-            from . import translate
-
-            try:
-                # "items": unsaved product(s) from the edit dialog instead of the stored ones
-                data = {**sig.data, "items": body["items"]} if isinstance(body.get("items"), list) else sig.data
-                res = await translate.async_suggest(
-                    sig.hass, data, body.get("entity_id") or sig.data["settings"].get("ai_task_entity") or None,
-                    body.get("ids"), bool(body.get("categories", True)))
-            except Exception as err:  # noqa: BLE001
-                return self.json_message(f"Übersetzung fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
-            return self.json(res)
-        elif action == "translate_info":
-            from . import translate
-
-            return self.json({"entities": translate.ai_entities(sig.hass),
-                              "available": sig.hass.services.has_service("ai_task", "generate_data"),
-                              "missing": len(translate.collect(sig.data, body.get("ids"), bool(body.get("categories", True))))})
-        elif action == "backup_now":
-            try:
-                res = await sig.backup.async_run()
-            except Exception as err:  # noqa: BLE001
-                return self.json_message(f"Sicherung fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
-            return self.json({"ok": True, **res})
-        elif action == "backup_info":
-            return self.json({"state": sig.data["runtime"].get("backup") or {}, "files": await sig.backup.async_list(),
-                              "running": sig.backup.running})
-        elif action == "trash_restore":
-            try:
-                entry = sig.store.restore(body.get("id", ""))
-            except ValueError as err:
-                return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
-            return self.json({"ok": True, "coll": entry["coll"], "obj_id": entry["obj"].get("id")})
-        elif action == "trash_delete":
-            ids = body.get("ids")
-            count = await sig.async_purge_trash(None if body.get("all") else list(ids or []))
-            return self.json({"ok": True, "deleted": count})
-        elif action == "notify_test":
-            rule = body.get("rule") or {}
-            fields = sig.notifier.sample_fields(rule)
-            try:
-                if body.get("targets") is not None:
-                    rule = {**rule, "_targets": body["targets"]}
-                count = await sig.notifier.async_send(rule, fields, "rs_test", test=True)
-            except Exception as err:  # noqa: BLE001
-                return self.json_message(f"Senden fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
-            if not count:
-                return self.json_message("Kein Empfänger gewählt bzw. gefunden", HTTPStatus.BAD_REQUEST)
-            return self.json({"ok": True, "sent": count})
-        elif action == "notify_services":
-            services = sorted(f"notify.{n}" for n in (sig.hass.services.async_services().get("notify") or {})
-                              if n not in ("send_message", "persistent_notification"))
-            entities = sorted(e for e in sig.hass.states.async_entity_ids("notify"))
-            return self.json({"services": services, "entities": entities})
-        elif action == "new_token":
-            display = sig.store.get("displays", body.get("display_id"))
-            if display:
-                from .storage import new_token
-
-                display["token"] = new_token()
-                sig.store.save()
-        else:
+        handler = ACTIONS.get(body.get("action")) if isinstance(body.get("action"), str) else None
+        if handler is None:
             return self.json_message("unknown action", HTTPStatus.BAD_REQUEST)
+        res = handler(self, sig, body)
+        if inspect.isawaitable(res):
+            res = await res
+        if isinstance(res, web.Response):
+            return res
         return self.json({"ok": True, "status": sig.status()})
 
 

@@ -3,6 +3,7 @@
 // globale Styles, @page und window.print() betreffen nur die Karte. Daten live über restaurant_signage/subscribe.
 import { loadFonts } from "./render.js";
 import { priceEntryAt, formatNumber, PRICE_FROM } from "./prices.js";
+import { tagList, tagKey, tagStyle, tagIconSvg, usedTags } from "./tags.js";
 
 const MEDIA_URL = "/restaurant_signage_media";
 const API = "/api/restaurant_signage";
@@ -217,7 +218,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pt .nm.b{font-weight:700}
 .pt .ds{margin-left:1.6mm}
 .pt .ds.bl{display:block;margin-left:0}
-.tag{display:inline-block;font-size:.72em;color:var(--green);border:.25mm solid currentColor;border-radius:1mm;padding:0 .9mm;margin-left:1.6mm;line-height:1.35;vertical-align:.08em;text-transform:lowercase;font-weight:400}
+.tag{display:inline-block;font-size:.72em;color:var(--green);border:.25mm solid currentColor;border-radius:1mm;padding:0 .9mm;margin-left:1.6mm;line-height:1.35;vertical-align:.08em;text-transform:lowercase;font-weight:400;white-space:nowrap}
+.tag .ti{width:1.1em;height:1.1em;vertical-align:-.18em;margin-right:.4mm}
 .wine{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
 .wine .o,.wine .l{grid-column:1}
 .wine .u{min-width:12mm;text-align:right}
@@ -443,7 +445,6 @@ function startEditor(host, getHass) {
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const T = (o) => !o ? "" : (S.lang === "en" ? (o.en || o.de) : o.de) || "";
   const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
-  const isAlcFree = (it) => (Array.isArray(it.tags) ? it.tags : String(it.tags || "").split(",")).map((s) => String(s).trim()).includes("alkoholfrei");
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const mediaUrl = (m) => m ? `${MEDIA_URL}/${m.optimized || m.original}` : "";
   const thumbUrl = (m) => !m ? "" : m.optimized ? `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp` : mediaUrl(m);
@@ -514,7 +515,7 @@ function startEditor(host, getHass) {
   const txt = (x, y, w, de, en, o = {}) => ({ k: "text", x, y, w, text: { de, en }, fs: 9.5, font: R, color: "ink", align: "center", ...o });
   function mkDoc(name, pk, blocks) {
     const p = PRESETS[pk];
-    return { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesFor(p.scale), blocks };
+    return { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesFor(p.scale), tags: [], blocks };
   }
   function numberIds(d) { d.blocks.forEach((b) => { b.id = b.id || newId("b"); (b.els || []).forEach((e) => { e.id = e.id || newId("e"); }); }); }
   const r5 = (v) => Math.round(v * 2) / 2;
@@ -545,7 +546,7 @@ function startEditor(host, getHass) {
   // Darstellungs-Optionen eines Blocks (gleich für Seitenleiste, Vorlagen und Format übertragen).
   // num = Zahl (leer = Standard), str = Auswahl/Text (leer = Standard), bool = Standard aus, on = Standard an
   const OPTS = {
-    box: { "*": "num" }, im: { "*": "num" }, desc: "str", flow: "str", sub: "str", subPos: "str", bold: "bool", tag: "str", bottom: "bool", half: "str",
+    box: { "*": "num" }, im: { "*": "num" }, desc: "str", flow: "str", sub: "str", subPos: "str", bold: "bool", tagx: "list", bottom: "bool", half: "str",
     dpos: "str", ds: { size: "num", indent: "num", top: "num", lh: "num", color: "str", bold: "bool", italic: "bool", upper: "bool" },
     sg: "num", sl: "num", hdB: "num", hdA: "num", hc: "str",
     vl: { on: "on", mode: "str", color: "str", w: "num", style: "str", from: "str", ot: "num", ub: "num", dx: "num" },
@@ -570,13 +571,26 @@ function startEditor(host, getHass) {
     if (type === "num") { const r = raw.replace(",", "."); return r === "" ? undefined : isNaN(+r) ? null : +r; }
     return raw === "" ? undefined : raw;
   }
+  // Liste (z. B. ausgeblendete Tags): ein Häkchen je Wert (value)
+  function listVal(obj, path, inp) {
+    const cur = new Set(path.split(".").reduce((o, k) => (o || {})[k], obj) || []);
+    if (inp.checked) cur.add(inp.value); else cur.delete(inp.value);
+    return cur.size ? [...cur] : undefined;
+  }
+  // Tags dieses Blocks ausblenden (nur im Dokument freigegebene)
+  function tagxFields(o, sc) {
+    const dt = doc().tags || [], ex = new Set((o.tagx || []).map(tagKey));
+    if (!dt.length) return `<p class="hint">Tags (z. B. scharf, vegan): unter „Dokument → Tags“ freigeben.</p>`;
+    return `<div class="f"><span>Tags in diesem Block ausblenden</span><div class="btns" style="margin:2px 0 4px">${dt.map((k) =>
+      `<label class="chk" style="margin:0"><input type="checkbox" ${oAttr(sc, "tagx")} value="${esc(k)}"${ex.has(k) ? " checked" : ""}>${esc(k)}</label>`).join("")}</div></div>`;
+  }
   // Felder mit data-o="scope:pfad" (bzw. data-ocol für die Farbwähler) an scopes[scope] binden.
   // after(neuZeichnen): neu zeichnen nach Auswahlfeldern und Farbwahl (abhängige Felder), sonst nur Vorschau
   function bindOpts(root, scopes, after) {
     root.querySelectorAll("[data-o]").forEach((inp) => {
       const [sc, path] = inp.dataset.o.split(":"), type = optType(path), re = inp.tagName === "SELECT";
       inp.addEventListener(re || inp.type === "checkbox" ? "change" : "input", () => {
-        let v = optVal(type, inp);
+        let v = type === "list" ? listVal(scopes[sc], path, inp) : optVal(type, inp);
         if (v === null) return;
         if (sc === "d" && path.startsWith("box.") && v === 0) v = undefined; // Dokument-Standard 0 = kein Eintrag
         setOpt(scopes[sc], path, v);
@@ -757,17 +771,30 @@ function startEditor(host, getHass) {
     if (b.strip) n = n.replace(new RegExp("^" + b.strip.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s+", "i"), "");
     return n;
   }
-  function showTag(b, it) {
-    if (!isAlcFree(it) || b.tag === "never") return false;
-    if (/alkoholfrei|alcohol-free|non-alcoholic/i.test(tr(it, "name"))) return false;
-    if (b.tag === "always") return true;
-    const all = b.ids ? blockItems(b).filter((i) => !i.gap) : itemsOf(b.cat);
-    return all.filter(isAlcFree).length / all.length < 0.5;
+  // ----- Tags (Kennzeichnungen neben dem Namen): im Dokument freigegeben (d.tags), im Block ausblendbar (b.tagx)
+  const docTags = () => new Set((doc().tags || []).map(tagKey));
+  const tagLabels = (t) => [t, tagStyle(DATA.settings, t).en || ""].filter(Boolean).map((x) => x.toLowerCase());
+  const tagText = (t) => (S.lang === "en" && tagStyle(DATA.settings, t).en) || t;
+  // Tags, die neben dem Namen stehen: freigegeben, nicht ausgeblendet und nicht schon im Namen enthalten
+  function shownTags(b, it) {
+    const allow = docTags(), ex = new Set((b.tagx || []).map(tagKey)), nm = tr(it, "name").toLowerCase(), seen = new Set();
+    return tagList(it.tags).filter((t) => {
+      const k = tagKey(t);
+      if (seen.has(k) || !allow.has(k) || ex.has(k) || tagLabels(t).some((l) => nm.includes(l))) return false;
+      seen.add(k); return true;
+    });
   }
+  function tagsHtml(b, it) {
+    return shownTags(b, it).map((t) => {
+      const st = tagStyle(DATA.settings, t);
+      return `<span class="tag"${st.color ? ` style="color:${esc(st.color)}"` : ""}>${doc().tagIcons ? tagIconSvg(st) : ""}${esc(tagText(t))}</span>`;
+    }).join("");
+  }
+  // Beschreibung, die nur einen freigegebenen Tag wiederholt (z. B. „Alkoholfrei“), entfällt
   function descOf(b, it) {
     if (b.desc === "no") return "";
-    const d = tr(it, "description");
-    return /^(alkoholfrei|alcohol-free|non-alcoholic)$/i.test(d) && isAlcFree(it) ? "" : d;
+    const d = tr(it, "description"), allow = docTags();
+    return d && tagList(it.tags).some((t) => allow.has(tagKey(t)) && tagLabels(t).includes(d.trim().toLowerCase())) ? "" : d;
   }
   // Beschreibung in Preislisten: eigene Schrift je Block (leer = Textstil „Beschreibungen“)
   function dsStyle(b) {
@@ -782,9 +809,8 @@ function startEditor(host, getHass) {
     if (o.upper) st0.push("text-transform:uppercase");
     return st0.length ? ` style="${st0.join(";")}"` : "";
   }
-  function nameCell(b, it, descUsed) {
-    const tag = showTag(b, it) ? `<span class="tag">${S.lang === "en" ? "alcohol-free" : "alkoholfrei"}</span>` : "";
-    const d = descUsed ? "" : descOf(b, it);
+  function nameCell(b, it) {
+    const tag = tagsHtml(b, it), d = descOf(b, it);
     const o = b.ds || {}, dw = b.dpos === "inline" && b.dwrap !== false
       ? ` data-dw="1" data-bi="${o.indent != null && o.indent !== "" ? +o.indent : 0}" data-bt="${o.top != null && o.top !== "" ? +o.top : ""}"` : "";
     return `<span class="nm${b.bold ? " b" : ""}">${esc(itemName(b, it))}${tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dw}${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
@@ -864,11 +890,8 @@ function startEditor(host, getHass) {
         if (same) {
           sect("1fr auto", `<span class="h0"></span><span class="hd">${esc(units[0])}</span>` +
             g.map((it) => nameCell(b, it) + `<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0);
-        } else if (units.some(Boolean) || g.some((i) => descOf(b, i) && descOf(b, i).length < 12)) {
-          sect(c3, g.map((it) => {
-            const d = descOf(b, it), u = tr(it, "price_label") || (d && d.length < 12 ? d : "");
-            return nameCell(b, it, !tr(it, "price_label") && u === d) + `<span class="u">${esc(u)}</span>${SP}<span class="p">${fp(it, priceAt(it).p)}</span>`;
-          }).join(""), 0, spW ? 2 : 0);
+        } else if (units.some(Boolean)) {
+          sect(c3, g.map((it) => nameCell(b, it) + `<span class="u">${esc(tr(it, "price_label"))}</span>${SP}<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0, spW ? 2 : 0);
         } else {
           sect("1fr auto", g.map((it) => nameCell(b, it) + `<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0);
         }
@@ -995,14 +1018,14 @@ function startEditor(host, getHass) {
     const h = `<div class="h2">${ht}</div>${info ? `<div class="h2i">${info}</div>` : ""}`;
     const empty = LISTS.includes(b.t) && !its.some((i) => !i.gap) ? `<div class="empty">Keine aktiven Produkte</div>` : "";
     if (b.t === "dishes") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), d = descOf(b, it);
-      return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fp(it, p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
+      return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}${tagsHtml(b, it)}</span><span class="p">${fp(it, p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
     if (b.t === "list") return h + empty + priceTable(b, its);
     if (b.t === "wine") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), lt = tr(it, "long_description") || tr(it, "description");
       const u1 = tr(it, "price_label"), two = p.p2 != null, u2 = two ? tr(it, "price2_label") : "";
       const wu = its.some((i) => !i.gap && (tr(i, "price_label") || (i.price2 != null && tr(i, "price2_label"))));
       const ws = wu ? ' style="grid-template-columns:1fr auto auto"' : "";
       const o = tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : "";
-      return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${esc(itemName(b, it))}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fp(it, p.p)}</span>` +
+      return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${esc(itemName(b, it))}${tagsHtml(b, it)}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fp(it, p.p)}</span>` +
         (two ? (b.flow === "full" ? "<span></span>" : o || "<span></span>") + (wu ? `<span class="u">${esc(u2)}</span>` : "") + `<span class="p">${fp(it, p.p2)}</span>` + (b.flow === "full" ? o : "") : o) + `${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
     if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(T(b.text))}</span><span class="p">${active(byId[b.item]) ? fp(byId[b.item], priceAt(byId[b.item]).p) : ""}</span></div>`;
     if (b.t === "hl") return renderHl(b);
@@ -1493,12 +1516,13 @@ function startEditor(host, getHass) {
         <p class="hint" style="margin-top:-4px">„${esc(cat.subtitle)}“ – automatisch: kurze Zusätze in der Überschrift, längere Infotexte in der Zeile darunter, weg wenn gleich der Größe.</p>`;
       h += `<label class="f"><span>Wort am Namensanfang weglassen</span><input type="text" data-k="b.strip" placeholder="z. B. Spaghetti" value="${esc(b.strip || "")}"></label>`;
       h += `<label class="f"><span>Breite</span>${oSel("b", "half", HALF, b.half)}</label>`;
+      if (b.t === "dishes" || b.t === "wine") h += tagxFields(b, "b");
       if (b.t === "dishes" || b.t === "wine") h += `<label class="f"><span>${b.t === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span><select data-o="b:flow"><option value="">Vor dem Preis</option><option value="full"${b.flow === "full" ? " selected" : ""}>Bis unter den Preis</option></select></label>`;
       if (b.t !== "wine") h += `<label class="f"><span>Produktbeschreibungen</span><select data-o="b:desc"><option value="">Anzeigen</option><option value="no"${b.desc === "no" ? " selected" : ""}>Ausblenden</option></select></label>`;
       if (b.t === "list" && b.desc !== "no") h += dsFields(b, "b");
       if (b.t === "list") h += ptFields(b, "b");
       if (b.t === "list") {
-        h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span><select data-o="b:tag"><option value="">Automatisch (nicht in alkoholfreien Kategorien)</option><option value="always"${b.tag === "always" ? " selected" : ""}>Immer</option><option value="never"${b.tag === "never" ? " selected" : ""}>Nie</option></select></label>`;
+        h += tagxFields(b, "b");
         h += oChk("b", "bold", "Produktnamen fett", b.bold);
       }
       h += oChk("b", "bottom", "Am Spalten-/Seitenende ausrichten", b.bottom);
@@ -1601,6 +1625,11 @@ function startEditor(host, getHass) {
       ${boxFields("d", d.box || {}, {})}
       <p class="hint">Gilt für alle Blöcke im Fließtext (Gerichte, Preislisten, Weine, Hinweise …). Einzelne Blöcke können das unter „Auswahl“ überschreiben. Zum Prüfen: „Abstände“ in der Leiste über der Vorschau.</p>
       ${imBlock("d", d.im || {}, {})}
+      <h4>Tags</h4>
+      <p class="hint" style="margin-top:0">Welche Tags der Produkte neben dem Namen gedruckt werden (Gerichte, Preislisten, Weine). Einzelne Blöcke können sie ausblenden. Farbe, Symbol und englischer Text: Signage → Einstellungen → Tags.</p>
+      ${(() => { const on = docTags(), all = usedTags(DATA.items); return all.length ? `<div class="plist">${all.map((x) => { const st = tagStyle(DATA.settings, x.t);
+        return `<label><input type="checkbox" data-dtag="${esc(x.key)}"${on.has(x.key) ? " checked" : ""}><span class="tag" style="margin-left:0${st.color ? `;color:${esc(st.color)}` : ""}">${tagIconSvg(st)}${esc(x.t)}</span><small>${x.n}</small></label>`; }).join("")}</div>` : `<p class="hint">Noch keine Tags an Produkten.</p>`; })()}
+      <label class="chk"><input type="checkbox" data-k="d.tagIcons"${d.tagIcons ? " checked" : ""}>Symbol vor dem Text drucken</label>
       <h4>Drucken</h4>
       <p class="hint">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
       <h4>Export / Import</h4>
@@ -1646,6 +1675,12 @@ function startEditor(host, getHass) {
       if (ex.size) b.exclude = [...ex]; else delete b.exclude;
       save(); renderPages(); renderOutline();
     }));
+    root.querySelectorAll("[data-dtag]").forEach((inp) => inp.addEventListener("change", () => {
+      const on = docTags();
+      if (inp.checked) on.add(inp.dataset.dtag); else on.delete(inp.dataset.dtag);
+      d.tags = [...on]; // leere Liste bleibt stehen (= keine Tags), fehlt sie, wird das Dokument übernommen (migrateTags)
+      save(); renderPages(); renderOutline();
+    }));
     root.querySelectorAll("[data-k]").forEach((inp) => {
       const evn = ["range", "text", "number", "color"].includes(inp.type) || inp.tagName === "TEXTAREA" ? "input" : "change";
       inp.addEventListener(evn, () => {
@@ -1667,7 +1702,7 @@ function startEditor(host, getHass) {
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
         }
         else if (scope === "e") { if (path.startsWith("text")) e.text[path.split(".")[1]] = v; else if (path === "ls" || path === "upper") e[path] = v; else setPath(e, path, v); }
-        else if (scope === "d") { if (["rules", "folds"].includes(path)) d[path] = v; else setPath(d, path, v); if (path === "cols") d.cols = Math.max(1, Math.min(8, Math.round(v) || 1)); }
+        else if (scope === "d") { if (["rules", "folds", "tagIcons"].includes(path)) d[path] = v; else setPath(d, path, v); if (path === "cols") d.cols = Math.max(1, Math.min(8, Math.round(v) || 1)); }
         else if (scope === "s") {
           const [sk, prop] = path.split(".");
           d.styles[sk][prop] = v;
@@ -1842,7 +1877,8 @@ function startEditor(host, getHass) {
       if (cur === "dishes" || cur === "wine") h += `<label class="f"><span>${cur === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span>${sel("flow", [["", "Vor dem Preis"], ["full", "Bis unter den Preis"]], tp.flow)}</label>`;
       if (cur === "hl") h += hlOpts("t", tp);
       if (cur === "dishes" || cur === "list") h += `<label class="f"><span>Produktbeschreibungen</span>${sel("desc", [["", "Anzeigen"], ["no", "Ausblenden"]], tp.desc)}</label>`;
-      if (cur === "list") h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span>${sel("tag", [["", "Automatisch"], ["always", "Immer"], ["never", "Nie"]], tp.tag)}</label>${oChk("t", "bold", "Produktnamen fett", tp.bold)}`;
+      if (cur === "list") h += oChk("t", "bold", "Produktnamen fett", tp.bold);
+      if (["dishes", "list", "wine"].includes(cur)) h += tagxFields(tp, "t");
       if (cur === "list" && tp.desc !== "no") h += dsFields(tp, "t");
       if (cur === "list") h += ptFields(tp, "t");
       if (["dishes", "list", "wine"].includes(cur)) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span>${sel("sub", [["", "Automatisch"], ["yes", "Anzeigen"], ["no", "Ausblenden"]], tp.sub)}</label><label class="f"><span>Position</span>${sel("subPos", [["", "Automatisch"], ["below", "Zeile darunter"]], tp.subPos)}</label></div>`;
@@ -1876,10 +1912,10 @@ function startEditor(host, getHass) {
   // Vorlage auf alle Blöcke einer Art anwenden. Blöcke, die von der bisherigen Vorlage abweichen (manuell
   // eingestellt, z. B. engere Abstände bei Pizza), werden nur nach ausdrücklicher Bestätigung je Einstellung geändert.
   const TPL_LABEL = { box: "Block-Abstände", im: "Abstand je Produkt", desc: "Beschreibungen", flow: "Umbruch", sub: "Kategorie-Untertitel", subPos: "Untertitel-Position",
-    bold: "Namen fett", tag: "Kennzeichnung alkoholfrei", bottom: "Am Ende ausrichten", half: "Breite", rh: "Höhe je Produkt", bg: "Hintergrund", ac: "Akzent",
+    bold: "Namen fett", tagx: "Ausgeblendete Tags", bottom: "Am Ende ausrichten", half: "Breite", rh: "Höhe je Produkt", bg: "Hintergrund", ac: "Akzent",
     side: "Foto-Seite", iw: "Fotobreite", fs: "Schriftgröße Name", fsC: "Schriftgröße Kategorie", fsD: "Schriftgröße Beschreibung", fsP: "Schriftgröße Preis", noCat: "Kategoriezeile ausblenden", gap: "Abstand dazwischen" };
   const BOXN = { mt: "außen oben", mr: "außen rechts", mb: "außen unten", ml: "außen links", pt: "innen oben", pr: "innen rechts", pb: "innen unten", pl: "innen links", t: "vor", b: "nach", g: "zwischen" };
-  const tplVal = (v) => v === undefined || v === "" ? "Standard" : v === true ? "ja" : typeof v === "object" ? (Object.entries(v).map(([k, x]) => `${BOXN[k] || k} ${fmtN(x)}`).join(", ") || "Standard") : String(v).replace(".", ",");
+  const tplVal = (v) => v === undefined || v === "" ? "Standard" : v === true ? "ja" : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? (Object.entries(v).map(([k, x]) => `${BOXN[k] || k} ${fmtN(x)}`).join(", ") || "Standard") : String(v).replace(".", ",");
   const tplNorm = (v) => v === undefined || v === "" || v === false || (typeof v === "object" && v && !Object.keys(v).length) ? null : v;
   const sameV = (a, b) => JSON.stringify(tplNorm(a)) === JSON.stringify(tplNorm(b));
   function applyTplAll(t, tpNew) {
@@ -1954,7 +1990,7 @@ function startEditor(host, getHass) {
           if (back.querySelector("[data-is]").checked && data.settings) { SET.templates = clone(data.settings.templates || {}); saveSettings(); }
           const take = [...back.querySelectorAll("[data-id]:checked")].map((c) => c.dataset.id);
           const got = docs.filter((d) => take.includes(d.id));
-          for (const d of got) { DOCS[d.id] = clone(d); delete HIST[d.id]; pending.add(d.id); }
+          for (const d of got) { DOCS[d.id] = clone(d); migrateTags(DOCS[d.id]); delete HIST[d.id]; pending.add(d.id); }
           if (got.length) S.doc = got[0].id;
           S.sel = S.el = null;
           render(false); flush();
@@ -2240,6 +2276,27 @@ function startEditor(host, getHass) {
   }
   const fontList = () => DATA.fonts.map((f) => ({ family: f.family, url: `${MEDIA_URL}/fonts/${f.file}`, weight: wNum(f.weight), style: f.style || "normal" }));
 
+  // Dokumente aus der Zeit vor den Tags: bisher wurde nur „alkoholfrei“ gekennzeichnet (in Preislisten, außer in
+  // überwiegend alkoholfreien Kategorien bzw. mit „Nie“) – das wird einmalig in Freigabe + Ausblenden übersetzt
+  function migrateTags(d) {
+    if (d.tags !== undefined || d.kind === "settings") return false;
+    const old = "alkoholfrei", has = (i) => tagList(i.tags).some((t) => tagKey(t) === old);
+    d.tags = [old];
+    for (const b of d.blocks || []) {
+      if (b.t !== "list") { delete b.tag; continue; }
+      const all = (b.ids ? b.ids.map((id) => byId[id]).filter(Boolean) : itemsOf(b.cat));
+      if (b.tag === "never" || (b.tag !== "always" && all.length && all.filter(has).length / all.length >= 0.5)) b.tagx = [old];
+      delete b.tag;
+    }
+    return true;
+  }
+  function migrateTplTags() {
+    const tp = (SET.templates || {}).list;
+    if (!tp || tp.tag === undefined) return;
+    if (tp.tag === "never") tp.tagx = ["alkoholfrei"];
+    delete tp.tag;
+  }
+
   /* ---------- Start ---------- */
   (async () => {
     let res;
@@ -2252,6 +2309,8 @@ function startEditor(host, getHass) {
     host.innerHTML = SYMBOLS + MARKUP;
     desk = document.getElementById("desk");
     for (const d of res.print_docs || []) { if (d.id === SID || d.kind === "settings") SET = { ...SET, ...d }; else DOCS[d.id] = d; }
+    for (const d of Object.values(DOCS)) if (migrateTags(d)) pending.add(d.id);
+    migrateTplTags();
     if (!Object.keys(DOCS).length) {
       const d = defaultDoc();
       DOCS[d.id] = d;

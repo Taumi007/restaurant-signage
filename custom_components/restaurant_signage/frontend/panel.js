@@ -5,6 +5,7 @@ import {
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening, englishItemFields, categoryFields } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
+import { tagList as tagsOfV, tagKey, tagStyle, usedTags as usedTagsOf, mdiPath, TAG_ICON_HINTS } from "./tags.js";
 import { num_, priceHist, priceEntryAt, plannedPrices as plannedAt, formatPrice, PRICE_FROM } from "./prices.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
 
@@ -364,7 +365,7 @@ class SignagePanel extends HTMLElement {
     for (const g of D.groups) add("Gruppe", g.name, "TV-Gruppe", "", () => go("displays", () => this.editGroup(clone(g))));
     for (const d of D.print_docs || []) if (d.id !== "pd__settings") add("Druckdokument", d.name, "öffnet den Druckkarten-Editor", "", () => window.open("/restaurant-signage-print", "signage-print"));
     for (const [k, l] of TABS) add("Bereich", l, "", "", () => go(k));
-    for (const [k, l] of [["general", "Allgemein"], ["pres", "Präsentationen"], ["colors", "Farben"], ["cams", "Kameras"], ["notify", "Benachrichtigungen"],
+    for (const [k, l] of [["general", "Allgemein"], ["pres", "Präsentationen"], ["colors", "Farben"], ["tags", "Tags"], ["cams", "Kameras"], ["notify", "Benachrichtigungen"],
       ["exim", "Export / Import / Sicherung"], ["trash", "Papierkorb"], ["ha", "Home Assistant"]])
       add("Einstellungen", l, "", k === "exim" ? "Backup CSV" : k === "general" ? "Übersetzung KI" : "", () => { this.settingsTab = k; if (this.tab === "settings") this.render(); else go("settings"); });
     return E;
@@ -779,7 +780,7 @@ class SignagePanel extends HTMLElement {
           el.addEventListener("dblclick", (e) => { e.stopPropagation(); this.allergenPopover(el, i); });
           return el;
         } },
-      { k: "tags", l: "Tags", sort: (i) => tagsOf(i).join(", ") || null, cell: (i) => tagsOf(i).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "4px", fontSize: "11px" } }, t)) },
+      { k: "tags", l: "Tags", sort: (i) => tagsOf(i).join(", ") || null, cell: (i) => tagsOf(i).map((t) => this.tagPill(t, { paddingRight: "10px", marginRight: "4px", fontSize: "11px" })) },
       { k: "badge", l: "Badge", sort: (i) => badgeOf(i) || null, cell: (i) => (badgeOf(i) ? h("span", { class: "badge-pill" }, badgeOf(i)) : "") },
       { k: "sort", l: "Sortierung", sort: (i) => num_(i.sort), cell: (i) => (i.sort ?? "") },
       { k: "active", l: "Aktiv", sort: (i) => (i.active === false ? 1 : 0),
@@ -3583,6 +3584,7 @@ class SignagePanel extends HTMLElement {
 
     // ---------------------------------------------------------- Benachrichtigungen
     const notify = this.notifySettings(s, mark, sec);
+    const tagsEl = this.tagSettings(s, mark, sec);
 
     // ---------------------------------------------------------- Papierkorb
     const trash = this.trashSettings(sec);
@@ -3596,7 +3598,7 @@ class SignagePanel extends HTMLElement {
       h("p", { class: "muted" }, "Version " + (this.version || "")));
 
     // ---------------------------------------------------------- tabs
-    const TABS = [["general", "Allgemein", general], ["pres", "Präsentationen", pres], ["colors", "Farben", colors],
+    const TABS = [["general", "Allgemein", general], ["pres", "Präsentationen", pres], ["colors", "Farben", colors], ["tags", "Tags", tagsEl],
       ["cams", "Kameras", cams], ["notify", "Benachrichtigungen", notify], ["exim", "Export / Import / Sicherung", exim], ["trash", "Papierkorb", trash], ["ha", "Home Assistant", ha]];
     if (!TABS.some(([k]) => k === this.settingsTab)) this.settingsTab = "general";
     const body = h("div");
@@ -3778,6 +3780,63 @@ class SignagePanel extends HTMLElement {
   }
 
   // ================================================================== NOTIFICATIONS (settings tab)
+  // Tag als Pille in Farbe und mit Symbol aus Einstellungen → Tags
+  tagPill(t, style = {}) {
+    const st = tagStyle(this.data.settings, t), c = /^#[0-9a-f]{6}$/i.test(st.color || "") ? st.color : "";
+    const ic = st.path ? iconSvg(st.path) : null;
+    if (ic) { ic.style.cssText = "width:1.15em;height:1.15em;fill:currentColor;margin-right:2px"; }
+    return h("span", { class: "tag", style: { ...style, ...(c ? { color: c, background: c + "26" } : {}) } }, ic, t);
+  }
+
+  tagSettings(s, mark, sec) {
+    s.tag_styles = s.tag_styles || {};
+    const box = h("div");
+    // HA lädt seinen Symbolwähler erst bei Bedarf; über die Karten-Helfer nachladen, dann neu zeichnen
+    if (!customElements.get("ha-icon-picker") && window.loadCardHelpers) {
+      window.loadCardHelpers().then(async (helpers) => {
+        const card = await helpers.createCardElement({ type: "button", entity: "sun.sun" });
+        if (card.constructor.getConfigElement) { const ed = await card.constructor.getConfigElement(); ed.hass = this._hass; ed.setConfig && ed.setConfig({ type: "button", entity: "sun.sun" }); }
+        await Promise.race([customElements.whenDefined("ha-icon-picker"), new Promise((r) => setTimeout(r, 4000))]);
+        if (customElements.get("ha-icon-picker")) draw();
+      }).catch(() => {});
+    }
+    const draw = () => {
+      box.innerHTML = "";
+      const used = usedTagsOf(this.data.items), keys = new Set(used.map((x) => x.key));
+      const rows = [...used, ...Object.keys(s.tag_styles).filter((k) => !keys.has(k)).map((k) => ({ key: k, t: k, n: 0 }))];
+      if (!rows.length) { box.appendChild(h("p", { class: "muted" }, "Noch keine Tags an Produkten (Produkt bearbeiten → Tags).")); return; }
+      const tb = h("table", { class: "itemtab" }, h("tr", null, h("th", null, "Tag"), h("th", null, "Produkte"), h("th", null, "Farbe"), h("th", null, "Symbol"), h("th", null, "Englisch"), h("th", null, "Vorschau")));
+      for (const r of rows) {
+        const st = s.tag_styles[r.key] || {};
+        const put = () => { const c = { ...st }; for (const k of Object.keys(c)) if (!c[k]) delete c[k]; if (Object.keys(c).length) s.tag_styles[r.key] = c; else delete s.tag_styles[r.key]; mark(); };
+        const pv = h("span");
+        const prev = () => { pv.innerHTML = ""; const keep = this.data.settings.tag_styles; this.data.settings.tag_styles = s.tag_styles; pv.appendChild(this.tagPill(r.t, { paddingRight: "10px" })); this.data.settings.tag_styles = keep; };
+        const setIcon = async (v) => { st.icon = v || ""; st.path = v ? await mdiPath(v) : ""; if (v && !st.path) this.toast(`Symbol „${v}“ nicht gefunden`, true); put(); prev(); };
+        let pick;
+        if (customElements.get("ha-icon-picker")) {
+          pick = document.createElement("ha-icon-picker");
+          pick.hass = this._hass; pick.value = st.icon || ""; pick.style.minWidth = "220px";
+          pick.addEventListener("value-changed", (e) => setIcon(e.detail.value));
+        } else {
+          pick = h("input", { type: "text", value: st.icon || "", placeholder: "mdi:…", list: "rs-tag-icons", style: { width: "180px" } });
+          pick.addEventListener("change", () => setIcon(pick.value.trim()));
+        }
+        const col = h("span", { style: { display: "inline-flex", gap: "6px", alignItems: "center" } },
+          h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(st.color || "") ? st.color : "#039be5", oninput: (e) => { st.color = e.target.value; put(); prev(); } }),
+          h("button", { type: "button", class: "btn small", title: "Keine eigene Farbe", onclick: () => { st.color = ""; put(); draw(); } }, "–"));
+        const en = h("input", { type: "text", value: st.en || "", placeholder: r.t, style: { width: "140px" }, oninput: (e) => { st.en = e.target.value.trim(); put(); } });
+        tb.appendChild(h("tr", null, h("td", null, h("b", null, r.t)), h("td", null, String(r.n)), h("td", null, col), h("td", null, pick), h("td", null, en), h("td", null, pv)));
+        prev();
+      }
+      box.appendChild(tb);
+      box.appendChild(h("datalist", { id: "rs-tag-icons" }, ...TAG_ICON_HINTS.map((v) => h("option", { value: v }))));
+    };
+    draw();
+    return h("div", null, sec("Tags der Produkte"),
+      h("p", { class: "muted" }, "Farbe, Symbol (aus den Home-Assistant-Symbolen) und englischer Text je Tag. Gilt für die Produktliste hier und für die Druckkarten (dort im Dokument wählbar, welche Tags gedruckt werden)."),
+      box);
+  }
+
   notifySettings(s, mark, sec) {
     const uid = (p) => p + Math.random().toString(36).slice(2, 9);
     const NT = {
