@@ -131,6 +131,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .tpl-m h3{font-size:14px}
 .tpl-r{overflow:auto;max-height:75vh;min-width:0;background:var(--desk);border-radius:8px;padding:14px}
 .tpl-pv{width:max-content;margin:0 auto}
+.tpl-catf{max-width:360px;margin:0 auto 12px}
 .tpl-pv .page{box-shadow:0 4px 18px rgba(0,0,0,.4)}
 .ovr{border:1px solid var(--ui-line);border-radius:8px;padding:7px 10px;margin:6px 0}
 .ovr .chk{margin:4px 0 0}
@@ -540,7 +541,7 @@ function startEditor(host, getHass) {
   const SID = "pd__settings";
   let SET = { id: SID, kind: "settings", templates: {} };
   const TPL_TYPES = ["dishes", "list", "wine", "hl", "rec", "note", "head"];
-  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "dpos", "ds", "sg", "sl", "hdB", "hdA", "hc", "vl", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
+  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "dpos", "ds", "sg", "sl", "hdB", "hdA", "hc", "vl", "mg", "ca", "cwMin", "cwMax", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
   const tplOf = (t) => (SET.templates || {})[t] || {};
   // Vorlage auf einen (neuen) Block anwenden; Inhalt (Kategorie, Produkte, Text) bleibt
   function applyTpl(b, resetFirst) {
@@ -735,7 +736,11 @@ function startEditor(host, getHass) {
     const n = (k, val, ph, step = 0.1) => `<input type="number" step="${step}" ${attr(k)} value="${val ?? ""}" placeholder="${ph}">`;
     return `<h4>Tabellen & Spaltenköpfe</h4>
       <p class="hint" style="margin-top:0">Eine Tabelle = Gruppe mit eigenen Spaltenköpfen (z. B. 0,33 l | 0,5 l). Abstände in mm, leer = automatisch.</p>
-      <div class="f2"><label class="f"><span>Zwischen Tabellen (mm)</span>${n("sg", o.sg, "automatisch")}</label><label class="f"><span>Nach letzter Tabelle (mm)</span>${n("sl", o.sl, "automatisch")}</label></div>
+      <label class="chk"><input type="checkbox" ${attr("mg")}${o.mg !== false ? " checked" : ""}>Einzelgrößen in passende Spalte einordnen</label>
+      <p class="hint" style="margin-top:-6px">Produkte mit nur 0,3 l oder nur 0,5 l kommen in die Tabelle „0,3 l | 0,5 l“; andere Größen stehen separat darunter.</p>
+      <label class="chk"><input type="checkbox" ${attr("ca")}${o.ca !== false ? " checked" : ""}>Spaltenbreiten aller Tabellen angleichen</label>
+      <div class="f2"><label class="f"><span>Spaltenbreite min (mm)</span>${n("cwMin", o.cwMin, "auto")}</label><label class="f"><span>Spaltenbreite max (mm)</span>${n("cwMax", o.cwMax, "auto")}</label></div>
+      <div class="f2"><label class="f"><span>Zwischen Tabellen (mm)</span>${n("sg", o.sg, "automatisch")}</label><label class="f"><span>Nach der letzten (mm)</span>${n("sl", o.sl, "automatisch")}</label></div>
       <p class="hint" style="margin-top:-4px">Gemessen von der letzten Produktzeile bis zur nächsten Tabelle bzw. zum nächsten Inhalt.</p>
       <div class="f2"><label class="f"><span>Köpfe: vor (mm)</span>${n("hdB", o.hdB, st.before || 0)}</label><label class="f"><span>Köpfe: nach (mm)</span>${n("hdA", o.hdA, st.after || 0)}</label></div>
       <div class="f"><span>Farbe Spaltenköpfe</span><div class="colrow"><select ${attr("hc")}><option value="">Akzent (Standard)</option><option value="style"${hc === "style" ? " selected" : ""}>Wie Textstil</option>${Object.entries(ROLES).filter(([r]) => r !== HC0).map(([r, [nm]]) => `<option value="${r}"${r === hc ? " selected" : ""}>${nm}</option>`).join("")}${hcCustom ? `<option value="${esc(hc)}" selected>Eigene: ${esc(hc)}</option>` : ""}</select><input type="color" data-hccol="${sc}" value="${swatch(hc && hc !== "style" ? hc : HC0)}" title="Eigene Farbe wählen"></div></div>
@@ -748,32 +753,44 @@ function startEditor(host, getHass) {
       <p class="hint" style="margin-top:-4px">Positiv verlängert, negativ kürzt die Linie.</p>
       <div class="f"><span>Farbe</span><div class="colrow"><select ${attr("vl.color")}><option value="">Akzent (Standard)</option>${Object.entries(ROLES).filter(([r]) => r !== VL0.color).map(([r, [nm]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${nm}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-vlcol="${sc}" value="${swatch(v.color)}" title="Eigene Farbe wählen"></div></div>`;
   }
+  // Größe vergleichbar machen: Groß/klein egal, Leerzeichen egal, Komma = Punkt, "0,30" = "0,3", Liter/Ltr = l
+  const normU = (l) => String(l || "").toLowerCase().replace(/\s+/g, "").replace(/,/g, ".")
+    .replace(/^(\d+)\.(\d*?)0+(?=\D|$)/, (m, a, c) => c ? `${a}.${c}` : a).replace(/(liter|ltr\.?)$/, "l");
   function priceTable(b, its) {
     const segs = [[]];
     its.forEach((i) => i.gap ? segs.push([]) : segs[segs.length - 1].push(i));
     const parts = [];
-    const vl = vlOf(b), num0 = (v) => v !== undefined && v !== null && v !== "" && !isNaN(+v);
+    const vl = vlOf(b), num0 = (v) => v !== undefined && v !== null && v !== "" && !isNaN(+v), merge = b.mg !== false;
+    const cwAttr = b.ca !== false || num0(b.cwMin) || num0(b.cwMax) ? ` data-cw="${esc(b.id || "")}" data-ca="${b.ca !== false ? 1 : 0}" data-mn="${num0(b.cwMin) ? +b.cwMin : ""}" data-mx="${num0(b.cwMax) ? +b.cwMax : ""}"` : "";
     // one section ("Bereich"): cols = grid columns, pb = boundary index between two price columns (0 = none)
     const sect = (cols, inner, pb) => parts.push({ cols, inner, pb });
     let out = "";
     for (const seg of segs) {
-      const groups = new Map();
+      // Tabellen mit zwei Größen (Spaltenköpfe), Größen tolerant verglichen ("0,3l" = "0,3 L" = "0,30 l")
+      const two = new Map(), rest = [];
       for (const it of seg) {
         const l1 = tr(it, "price_label"), l2 = it.price2 != null ? tr(it, "price2_label") : "";
-        const key = l2 ? `2|${l1}|${l2}` : "1";
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(it);
+        if (!l2) continue;
+        const key = `${normU(l1)}|${normU(l2)}`;
+        if (!two.has(key)) two.set(key, { l1, l2, n1: normU(l1), n2: normU(l2), rows: [] });
       }
-      const ordered = [...groups].sort((a, c) => (a[0] === "1") - (c[0] === "1"));
-      for (const [key, g] of ordered) {
-        if (key !== "1") {
-          const [, l1, l2] = key.split("|");
-          sect("1fr auto auto", `<span class="h0"></span><span class="hd">${esc(l1)}</span><span class="hd">${esc(l2)}</span>` +
-            g.map((it) => { const p = priceAt(it); return nameCell(b, it) + `<span class="p">${fmt(p.p)}</span><span class="p">${fmt(p.p2)}</span>`; }).join(""), 2);
-          continue;
-        }
+      for (const it of seg) {
+        const l1 = tr(it, "price_label"), l2 = it.price2 != null ? tr(it, "price2_label") : "";
+        if (l2) { two.get(`${normU(l1)}|${normU(l2)}`).rows.push({ it, c: 0 }); continue; }
+        // Einzelgröße: in die erste Tabelle, deren Spaltenkopf passt – Spalte 1 oder 2, die andere Zelle bleibt leer
+        const n = normU(l1), g = merge && n ? [...two.values()].find((x) => x.n1 === n || x.n2 === n) : null;
+        if (g) g.rows.push({ it, c: g.n1 === n ? 1 : 2 }); else rest.push(it);
+      }
+      const pc = (v) => `<span class="p">${v == null || v === "" ? "" : fmt(v)}</span>`;
+      for (const g of two.values()) {
+        sect("1fr auto auto", `<span class="h0"></span><span class="hd">${esc(g.l1)}</span><span class="hd">${esc(g.l2)}</span>` +
+          g.rows.map(({ it, c }) => { const p = priceAt(it); return nameCell(b, it) + (c === 0 ? pc(p.p) + pc(p.p2) : c === 1 ? pc(p.p) + pc(null) : pc(null) + pc(p.p)); }).join(""), 2);
+      }
+      if (rest.length) {
+        const g = rest;
         const units = g.map((i) => tr(i, "price_label"));
-        const same = units.every((u) => u && u === units[0]);
+        // gleiche Größe überall → eigener Spaltenkopf; neben einer Zwei-Größen-Tabelle stehen Ausreißer mit Größe links vom Preis
+        const same = !two.size && units.every((u) => u && normU(u) === normU(units[0]));
         if (same) {
           sect("1fr auto", `<span class="h0"></span><span class="hd">${esc(units[0])}</span>` +
             g.map((it) => nameCell(b, it) + `<span class="p">${fmt(priceAt(it).p)}</span>`).join(""), 0);
@@ -801,9 +818,29 @@ function startEditor(host, getHass) {
         st0.push(`--vlc:${colorOf(vl.color)}`, `--vlw:${+vl.w || 0.4}pt`, `--vls:${vl.style || "solid"}`);
         attrs = ` data-vl="${vl.mode === "all" ? "all" : x.pb}" data-vf="${vl.from === "items" ? "items" : "head"}" data-vo="${+vl.ot || 0}" data-vu="${+vl.ub || 0}"`;
       }
-      out += `<div class="pt"${attrs} style="${st0.join(";")}">${x.inner}</div>`;
+      out += `<div class="pt"${attrs}${cwAttr} style="${st0.join(";")}">${x.inner}</div>`;
     });
     return out;
+  }
+  // Spaltenbreiten der Tabellen eines Blocks angleichen (von rechts gezählt: Preis, Preis/Größe …) und auf min/max begrenzen
+  function alignCols(scope) {
+    const MM = 96 / 25.4, by = new Map();
+    (scope || document.getElementById("pages")).querySelectorAll(".pt[data-cw]").forEach((pt) => {
+      if (!by.has(pt.dataset.cw)) by.set(pt.dataset.cw, []);
+      by.get(pt.dataset.cw).push(pt);
+    });
+    for (const pts of by.values()) {
+      const d0 = pts[0].dataset, al = d0.ca === "1", mn = +d0.mn || 0, mx = +d0.mx || 0;
+      const ws = pts.map((pt) => getComputedStyle(pt).gridTemplateColumns.split(" ").map(parseFloat).filter((v) => !isNaN(v)).slice(1));
+      const common = [];
+      for (const w of ws) w.forEach((x, i) => { const j = w.length - i; common[j] = Math.max(common[j] || 0, x); });
+      pts.forEach((pt, n) => {
+        const w = ws[n];
+        const cols = w.map((x, i) => { let v = al ? common[w.length - i] : x; if (mn) v = Math.max(v, mn * MM); if (mx) v = Math.min(v, mx * MM); return `${v.toFixed(2)}px`; });
+        pt.style.gridTemplateColumns = ["1fr", ...cols].join(" ");
+        pt.dataset.al = "1";
+      });
+    }
   }
   // Spaltenlinien: mittig zwischen dem sichtbaren Inhalt zweier Spalten (rechter Rand der linken, linker Rand der rechten),
   // senkrecht vom Spaltenkopf (oder der ersten Produktzeile) bis zur letzten Zeile, plus Über-/Unterlänge in mm
@@ -842,7 +879,8 @@ function startEditor(host, getHass) {
       let html = "";
       for (let i = 0; i < tracks.length - 1; i++) {
         if (!(mode === "all" || +mode === i + 1)) continue;
-        const a = isFinite(ink[i].r) ? ink[i].r : starts[i] + tracks[i], z = isFinite(ink[i + 1].l) ? ink[i + 1].l : starts[i + 1];
+        const fix = pt.dataset.al === "1";
+        const a = !fix && isFinite(ink[i].r) ? ink[i].r : starts[i] + tracks[i], z = !fix && isFinite(ink[i + 1].l) ? ink[i + 1].l : starts[i + 1];
         html += `<i class="vl" style="left:${((a + z) / 2).toFixed(2)}px;top:${y0.toFixed(2)}px;height:${Math.max(0, y1 - y0).toFixed(2)}px"></i>`;
       }
       pt.insertAdjacentHTML("beforeend", html);
@@ -997,6 +1035,7 @@ function startEditor(host, getHass) {
       const folds = d.folds ? Array.from({ length: d.cols - 1 }, (_, i) => `<div class="fold" style="left:${(i + 1) * panelW}mm"></div>`).join("") : "";
       return `<div class="pwrap"><div class="pnum">${pi + 1}</div><div class="page" style="${vars}">${head}<div class="cols${d.rules ? " rules" : ""}" style="grid-template-columns:repeat(${d.cols},minmax(0,1fr))">${colHtml}</div>${frees}${folds}</div></div>`;
     }).join("");
+    alignCols(el);
     overflow = new Set();
     el.querySelectorAll(".col").forEach((c) => { const b = c.querySelector(".body"); if (b.scrollHeight > b.clientHeight + 2) { c.classList.add("over"); overflow.add(c.dataset.k); } });
     overWarn();
@@ -1515,7 +1554,7 @@ function startEditor(host, getHass) {
         const k = inp.dataset.k;
         let v = inp.type === "checkbox" ? inp.checked : inp.value;
         if (inp.hasAttribute("data-color") && v === "custom") v = inp.parentElement.querySelector("input[type=color]").value;
-        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? ((b && b.t === "hl" && k.startsWith("b.")) || k.startsWith("b.ds.") || k.startsWith("b.vl.") || ["b.sg", "b.sl", "b.hdB", "b.hdA"].includes(k) ? "" : 0) : +v;
+        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? ((b && b.t === "hl" && k.startsWith("b.")) || k.startsWith("b.ds.") || k.startsWith("b.vl.") || ["b.sg", "b.sl", "b.hdB", "b.hdA", "b.cwMin", "b.cwMax"].includes(k) ? "" : 0) : +v;
         const [scope, ...rest] = k.split("."), path = rest.join(".");
         if (k === "src") { if (v === "ids") { b.ids = blockItems(b).filter((i) => !i.gap).map((i) => i.id); delete b.exclude; delete b.range; } else delete b.ids; }
         else if (scope === "r") {
@@ -1526,11 +1565,12 @@ function startEditor(host, getHass) {
           if (path === "t" || path === "k") b[path] = v;
           else if (path === "cat") { b.cat = v; delete b.exclude; delete b.range; }
           else if (path === "vl.on") { b.vl = { ...(b.vl || {}) }; if (v) delete b.vl.on; else b.vl.on = false; }
+          else if (path === "mg" || path === "ca") { if (v) delete b[path]; else b[path] = false; }
           else setPath(b, path, v);
           if (b.title && !b.title.de && !b.title.en) delete b.title;
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
           if (b.ds && !Object.keys(b.ds).length) delete b.ds;
-          for (const x of ["sg", "sl", "hdB", "hdA", "hc"]) if (b[x] === "") delete b[x];
+          for (const x of ["sg", "sl", "hdB", "hdA", "hc", "cwMin", "cwMax"]) if (b[x] === "") delete b[x];
           if (b.vl) { for (const [x, y] of Object.entries(b.vl)) if (y === "") delete b.vl[x]; if (!Object.keys(b.vl).length) delete b.vl; }
         }
         else if (scope === "e") { if (path.startsWith("text")) e.text[path.split(".")[1]] = v; else if (path === "ls" || path === "upper") e[path] = v; else setPath(e, path, v); }
@@ -1661,11 +1701,12 @@ function startEditor(host, getHass) {
 
   /* ---------- Vorlagen-Editor: wie sehen neu eingefügte Blöcke aus ---------- */
   let tplSample = null;
-  function sampleBlock(t, tp) {
+  function sampleBlock(t, tp, catId) {
     const cats = DATA.categories.slice().sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
     const withItems = (pred) => cats.find((c) => pred(c) && itemsOf(c.id).length >= 2) || cats.find((c) => itemsOf(c.id).length) || {};
     let b;
-    if (t === "dishes") b = { t, cat: withItems((c) => c.type !== "drink" && itemsOf(c.id).some((i) => i.description)).id, range: [0, 3] };
+    if (catId && ["dishes", "list", "wine"].includes(t) && cats.some((c) => c.id === catId)) b = { t, cat: catId };
+    else if (t === "dishes") b = { t, cat: withItems((c) => c.type !== "drink" && itemsOf(c.id).some((i) => i.description)).id, range: [0, 3] };
     else if (t === "list") b = { t, cat: withItems((c) => c.type === "drink").id, range: [0, 4] };
     else if (t === "wine") { const ws = DATA.items.filter((i) => active(i) && i.origin).slice(0, 2); b = ws.length ? { t, ids: ws.map((i) => i.id), title: { de: "Weine", en: "Wines" } } : { t, cat: withItems(() => true).id, range: [0, 2] }; }
     else if (t === "hl") { const its = DATA.items.filter((i) => active(i) && mediaById[i.image_id]).slice(0, 2); b = { t, ids: (its.length ? its : DATA.items.filter(active).slice(0, 2)).map((i) => i.id) }; }
@@ -1680,11 +1721,21 @@ function startEditor(host, getHass) {
   function tplEditor() {
     const work = clone(SET.templates || {});
     let cur = (S.sel && TPL_TYPES.includes((doc().blocks.find((x) => x.id === S.sel) || {}).t)) ? doc().blocks.find((x) => x.id === S.sel).t : "dishes";
-    const back = dlg("Block-Vorlagen", `<div class="tpl"><div class="tpl-l"></div><div class="tsp" data-c="c1"></div><div class="tpl-m"></div><div class="tsp" data-c="c2"></div><div class="tpl-r"><div class="tpl-pv"></div></div></div>`, [
+    const back = dlg("Block-Vorlagen", `<div class="tpl"><div class="tpl-l"></div><div class="tsp" data-c="c1"></div><div class="tpl-m"></div><div class="tsp" data-c="c2"></div><div class="tpl-r"><div class="tpl-cat"></div><div class="tpl-pv"></div></div></div>`, [
       ["Abbrechen"],
       ["Speichern", "primary", () => { for (const k of Object.keys(work)) if (!Object.keys(work[k]).length) delete work[k]; SET.templates = work; saveSettings(); flash("Vorlagen gespeichert"); }],
     ], true);
     const L = back.querySelector(".tpl-l"), M = back.querySelector(".tpl-m"), PV = back.querySelector(".tpl-pv"), G = back.querySelector(".tpl");
+    const CB = back.querySelector(".tpl-cat"), pvCat = {};
+    // Auswahl der Beispiel-Kategorie über der Vorschau (nur für die Vorschau, wird nicht gespeichert)
+    const catBar = () => {
+      if (CB.dataset.t === cur) return;
+      CB.dataset.t = cur;
+      if (!["dishes", "list", "wine"].includes(cur)) { CB.innerHTML = ""; return; }
+      const cats = DATA.categories.slice().sort((a, c) => (a.sort ?? 0) - (c.sort ?? 0)).filter((c) => itemsOf(c.id).length);
+      CB.innerHTML = `<label class="f tpl-catf"><span>Beispiel-Kategorie</span><select><option value="">Automatisch</option>${cats.map((c) => `<option value="${esc(c.id)}"${pvCat[cur] === c.id ? " selected" : ""}>${esc(c.name || c.id)}</option>`).join("")}</select></label>`;
+      CB.querySelector("select").onchange = (ev) => { pvCat[cur] = ev.target.value; preview(); };
+    };
     // Spaltenbreiten (ziehbar, gemerkt)
     let cw = {}; try { cw = JSON.parse(localStorage.getItem("signage-print-tplcols") || "{}"); } catch (e) { cw = {}; }
     const applyCw = () => { if (cw.c1) G.style.setProperty("--c1", cw.c1 + "px"); if (cw.c2) G.style.setProperty("--c2", cw.c2 + "px"); };
@@ -1699,11 +1750,13 @@ function startEditor(host, getHass) {
     const sel = (k, opts, v) => `<select data-t="${k}">${opts.map(([o, l]) => `<option value="${o}"${(v ?? "") === o ? " selected" : ""}>${l}</option>`).join("")}</select>`;
     const preview = () => {
       const tp = work[cur] || {}, d = doc();
-      tplSample = sampleBlock(cur, tp);
+      catBar();
+      tplSample = sampleBlock(cur, tp, pvCat[cur]);
       const w = Math.min(d.w / d.cols - (d.cols > 1 ? d.colGap : 0) * 0.5, cur === "hl" ? 200 : 120);
       PV.innerHTML = `<div class="page" style="width:${w + 8}mm;height:auto;line-height:${d.lh || 1.28}"><div class="cols" style="padding:4mm"><div class="col"><div class="body" style="overflow:visible">${tplSample.half ? `<div class="halves"><div>${tplSample.half === "L" ? blk(tplSample) : ""}</div><div>${tplSample.half === "R" ? blk(tplSample) : ""}</div></div>` : blk(tplSample)}</div></div></div></div>`;
       const pg = PV.querySelector(".page"), avail = PV.parentElement.clientWidth - 28;
       PV.style.zoom = Math.max(0.5, Math.min(2.2, avail / pg.offsetWidth)).toFixed(3);
+      alignCols(PV);
       drawVLines(PV);
       drawGuides(PV);
     };
@@ -1778,7 +1831,7 @@ function startEditor(host, getHass) {
           tp.vl = { ...(tp.vl || {}) };
           if (v === "" || (kk === "on" && v === true)) delete tp.vl[kk]; else tp.vl[kk] = v;
           if (!Object.keys(tp.vl).length) delete tp.vl;
-        } else if (v === "") delete tp[k]; else tp[k] = v;
+        } else if (v === "" || (inp.type === "checkbox" && v === true)) delete tp[k]; else tp[k] = v;
         preview();
       }));
       const tvc = M.querySelector('[data-vlcol="t"]');

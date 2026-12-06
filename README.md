@@ -207,6 +207,12 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
   Senkrechte Linie mittig zwischen den Spalten – nur zwischen zwei Preisspalten oder zwischen allen Spalten; Farbe (Standard
   Akzent), Dicke, Art, Länge (ab Spaltenkopf oder erster Produktzeile, oben/unten verlängern oder kürzen), abschaltbar.
   Je Block und als Vorgabe in der Block-Vorlage.
+* Preislisten – Einzelgrößen einordnen (Standard an): Produkte mit nur einer Größe, die zu einem Spaltenkopf einer
+  Zwei-Größen-Tabelle passt (z. B. nur 0,3 l oder nur 0,5 l), stehen in dieser Tabelle in der passenden Spalte; die andere
+  Zelle bleibt leer. Andere Größen (z. B. 0,2 l, 0,75 l) stehen separat darunter. Größen werden tolerant verglichen
+  („0,3l“ = „0,3 L“ = „0,30 l“). Spaltenbreiten aller Tabellen eines Blocks werden angeglichen (abschaltbar), dazu
+  Mindest-/Höchstbreite in mm – die Linien stehen so in allen Tabellen untereinander.
+* Vorlagen-Editor: Über der Vorschau lässt sich die Beispiel-Kategorie wählen (nur für die Vorschau).
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
   (angelehnt an das Signage-Layout „Antonio (Foto links)“) – nur Produkte wählen, der Rest kommt vom Produkt.
   Foto links/rechts/abwechselnd (links oder rechts zuerst), Höhe je Produkt, Farben, Schriftgrößen einzeln,
