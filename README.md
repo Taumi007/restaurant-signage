@@ -219,6 +219,10 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
   Elementart alle Gestaltungs-Eigenschaften (nicht Position, Größe, Inhalt), Produktlisten auch die Spalten-Schriften;
   andere Art nur Deckkraft und Schatten.
 * Preislisten: Preis- und Größenspalten sind nur so breit wie nötig – mehr Platz für Namen und Kennzeichnungen.
+* Preislisten: einstellbarer Spaltenabstand und eine Zwischenspalte zwischen den zwei Preisen bzw. Größe und Preis
+  (Standard 10 pt, 0 = keine) – die Linie steht in deren Mitte, zusätzlich horizontal verschiebbar (mm).
+* Preislisten mit Beschreibung „Neben dem Produktnamen“: passt die Beschreibung nicht in die Zeile, steht sie automatisch
+  unter dem Namen (abschaltbar).
 * **Preis „ab“**: Checkbox im Produkt – die Speisekarte zeigt „ab 4,00“ (EN „from 4.00“). Für Signage-Layouts gibt es die
   Platzhalter {price_from} („ab“) und {price_from_en} („from“), z. B. „{price_from} {price}“.
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis

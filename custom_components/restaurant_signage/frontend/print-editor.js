@@ -548,7 +548,7 @@ function startEditor(host, getHass) {
   const SID = "pd__settings";
   let SET = { id: SID, kind: "settings", templates: {} };
   const TPL_TYPES = ["dishes", "list", "wine", "hl", "rec", "note", "head"];
-  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "dpos", "ds", "sg", "sl", "hdB", "hdA", "hc", "vl", "mg", "ca", "cwMin", "cwMax", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
+  const TPL_KEYS = ["box", "im", "desc", "flow", "sub", "subPos", "bold", "tag", "bottom", "half", "dpos", "ds", "sg", "sl", "hdB", "hdA", "hc", "vl", "mg", "ca", "cwMin", "cwMax", "cg", "sp", "dwrap", "rh", "bg", "ac", "side", "iw", "fs", "fsC", "fsD", "fsP", "noCat", "gap"];
   const tplOf = (t) => (SET.templates || {})[t] || {};
   // Vorlage auf einen (neuen) Block anwenden; Inhalt (Kategorie, Produkte, Text) bleibt
   function applyTpl(b, resetFirst) {
@@ -730,7 +730,9 @@ function startEditor(host, getHass) {
   function nameCell(b, it, descUsed) {
     const tag = showTag(b, it) ? `<span class="tag">${S.lang === "en" ? "alcohol-free" : "alkoholfrei"}</span>` : "";
     const d = descUsed ? "" : descOf(b, it);
-    return `<span class="nm${b.bold ? " b" : ""}">${esc(itemName(b, it))}${tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
+    const o = b.ds || {}, dw = b.dpos === "inline" && b.dwrap !== false
+      ? ` data-dw="1" data-bi="${o.indent != null && o.indent !== "" ? +o.indent : 0}" data-bt="${o.top != null && o.top !== "" ? +o.top : ""}"` : "";
+    return `<span class="nm${b.bold ? " b" : ""}">${esc(itemName(b, it))}${tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dw}${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
   }
   // Spaltenlinien der Preisliste: Standard an, nur zwischen Preisspalten, Akzentfarbe, 0,4 pt, vom Spaltenkopf bis zur letzten Zeile
   const VL0 = { on: true, mode: "prices", color: "green", w: 0.4, style: "solid", from: "head", ot: 0, ub: 0 };
@@ -747,6 +749,8 @@ function startEditor(host, getHass) {
       <p class="hint" style="margin-top:-6px">Produkte mit nur 0,3 l oder nur 0,5 l kommen in die Tabelle „0,3 l | 0,5 l“; andere Größen stehen separat darunter.</p>
       <label class="chk"><input type="checkbox" ${attr("ca")}${o.ca !== false ? " checked" : ""}>Spaltenbreiten aller Tabellen angleichen</label>
       <div class="f2"><label class="f"><span>Spaltenbreite min (mm)</span>${n("cwMin", o.cwMin, "auto")}</label><label class="f"><span>Spaltenbreite max (mm)</span>${n("cwMax", o.cwMax, "auto")}</label></div>
+      <div class="f2"><label class="f"><span>Spaltenabstand (mm)</span>${n("cg", o.cg, 4)}</label><label class="f"><span>Zwischenspalte Preise (pt)</span>${n("sp", o.sp, 10, 0.5)}</label></div>
+      <p class="hint" style="margin-top:-4px">Zwischenspalte: zusätzliche leere Spalte zwischen den zwei Preisen bzw. Größe und Preis (0 = keine); die Linie steht in ihrer Mitte.</p>
       <div class="f2"><label class="f"><span>Zwischen Tabellen (mm)</span>${n("sg", o.sg, "automatisch")}</label><label class="f"><span>Nach der letzten (mm)</span>${n("sl", o.sl, "automatisch")}</label></div>
       <p class="hint" style="margin-top:-4px">Gemessen von der letzten Produktzeile bis zur nächsten Tabelle bzw. zum nächsten Inhalt.</p>
       <div class="f2"><label class="f"><span>Köpfe: vor (mm)</span>${n("hdB", o.hdB, st.before || 0)}</label><label class="f"><span>Köpfe: nach (mm)</span>${n("hdA", o.hdA, st.after || 0)}</label></div>
@@ -756,6 +760,7 @@ function startEditor(host, getHass) {
       <label class="f"><span>Wo</span><select ${attr("vl.mode")}><option value="prices"${v.mode !== "all" ? " selected" : ""}>Nur zwischen Preisspalten (zwei Größen)</option><option value="all"${v.mode === "all" ? " selected" : ""}>Zwischen allen Spalten</option></select></label>
       <div class="f2"><label class="f"><span>Dicke (pt)</span>${n("vl.w", raw.w, VL0.w, 0.05)}</label><label class="f"><span>Art</span><select ${attr("vl.style")}>${[["solid", "Durchgezogen"], ["dashed", "Gestrichelt"], ["dotted", "Gepunktet"]].map(([k, l]) => `<option value="${k}"${v.style === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
       <label class="f"><span>Länge ab</span><select ${attr("vl.from")}><option value="head"${v.from !== "items" ? " selected" : ""}>Spaltenkopf</option><option value="items"${v.from === "items" ? " selected" : ""}>Erster Produktzeile (ohne Köpfe)</option></select></label>
+      <label class="f"><span>Versatz horizontal +/− (mm)</span>${n("vl.dx", raw.dx, 0)}</label>
       <div class="f2"><label class="f"><span>Länge oben +/− (mm)</span>${n("vl.ot", raw.ot, 0)}</label><label class="f"><span>Länge unten +/− (mm)</span>${n("vl.ub", raw.ub, 0)}</label></div>
       <p class="hint" style="margin-top:-4px">Positiv verlängert, negativ kürzt die Linie.</p>
       <div class="f"><span>Farbe</span><div class="colrow"><select ${attr("vl.color")}><option value="">Akzent (Standard)</option>${Object.entries(ROLES).filter(([r]) => r !== VL0.color).map(([r, [nm]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${nm}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-vlcol="${sc}" value="${swatch(v.color)}" title="Eigene Farbe wählen"></div></div>`;
@@ -770,7 +775,9 @@ function startEditor(host, getHass) {
     const vl = vlOf(b), num0 = (v) => v !== undefined && v !== null && v !== "" && !isNaN(+v), merge = b.mg !== false;
     const cwAttr = b.ca !== false || num0(b.cwMin) || num0(b.cwMax) ? ` data-cw="${esc(b.id || "")}" data-ca="${b.ca !== false ? 1 : 0}" data-mn="${num0(b.cwMin) ? +b.cwMin : ""}" data-mx="${num0(b.cwMax) ? +b.cwMax : ""}"` : "";
     // one section ("Bereich"): cols = grid columns, pb = boundary index between two price columns (0 = none)
-    const sect = (cols, inner, pb) => parts.push({ cols, inner, pb });
+    const sect = (cols, inner, pb, sp) => parts.push({ cols, inner, pb, sp });
+    // Zwischenspalte zwischen den Preisspalten (bzw. Größe und Preis), Breite in pt, 0 = keine
+    const spW = num0(b.sp) ? Math.max(0, +b.sp) : 10, SP = spW ? `<span class="sp"></span>` : "", c3 = spW ? `1fr auto ${spW}pt auto` : "1fr auto auto";
     let out = "";
     for (const seg of segs) {
       // Tabellen mit zwei Größen (Spaltenköpfe), Größen tolerant verglichen ("0,3l" = "0,3 L" = "0,30 l")
@@ -790,8 +797,8 @@ function startEditor(host, getHass) {
       }
       const pc = (it, v) => `<span class="p">${fp(it, v)}</span>`;
       for (const g of two.values()) {
-        sect("1fr auto auto", `<span class="h0"></span><span class="hd">${esc(g.l1)}</span><span class="hd">${esc(g.l2)}</span>` +
-          g.rows.map(({ it, c }) => { const p = priceAt(it); return nameCell(b, it) + (c === 0 ? pc(it, p.p) + pc(it, p.p2) : c === 1 ? pc(it, p.p) + pc(it, null) : pc(it, null) + pc(it, p.p)); }).join(""), 2);
+        sect(c3, `<span class="h0"></span><span class="hd">${esc(g.l1)}</span>${SP}<span class="hd">${esc(g.l2)}</span>` +
+          g.rows.map(({ it, c }) => { const p = priceAt(it); return nameCell(b, it) + (c === 0 ? pc(it, p.p) + SP + pc(it, p.p2) : c === 1 ? pc(it, p.p) + SP + pc(it, null) : pc(it, null) + SP + pc(it, p.p)); }).join(""), 2, spW ? 2 : 0);
       }
       if (rest.length) {
         const g = rest;
@@ -802,10 +809,10 @@ function startEditor(host, getHass) {
           sect("1fr auto", `<span class="h0"></span><span class="hd">${esc(units[0])}</span>` +
             g.map((it) => nameCell(b, it) + `<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0);
         } else if (units.some(Boolean) || g.some((i) => descOf(b, i) && descOf(b, i).length < 12)) {
-          sect("1fr auto auto", g.map((it) => {
+          sect(c3, g.map((it) => {
             const d = descOf(b, it), u = tr(it, "price_label") || (d && d.length < 12 ? d : "");
-            return nameCell(b, it, !tr(it, "price_label") && u === d) + `<span class="u">${esc(u)}</span><span class="p">${fp(it, priceAt(it).p)}</span>`;
-          }).join(""), 0);
+            return nameCell(b, it, !tr(it, "price_label") && u === d) + `<span class="u">${esc(u)}</span>${SP}<span class="p">${fp(it, priceAt(it).p)}</span>`;
+          }).join(""), 0, spW ? 2 : 0);
         } else {
           sect("1fr auto", g.map((it) => nameCell(b, it) + `<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0);
         }
@@ -820,16 +827,27 @@ function startEditor(host, getHass) {
       if (hc !== "style") st0.push(`--hdc:${colorOf(hc)}`);
       if (num0(b.hdB)) st0.push(`--hdb:${+b.hdB}mm`);
       if (num0(b.hdA)) st0.push(`--hda:${+b.hdA}mm`);
-      let attrs = "";
+      if (num0(b.cg)) st0.push(`column-gap:${+b.cg}mm`);
+      let attrs = x.sp ? ` data-sp="${x.sp}"` : "";
       if (vl.on && (vl.mode === "all" || x.pb)) {
         st0.push(`--vlc:${colorOf(vl.color)}`, `--vlw:${+vl.w || 0.4}pt`, `--vls:${vl.style || "solid"}`);
-        attrs = ` data-vl="${vl.mode === "all" ? "all" : x.pb}" data-vf="${vl.from === "items" ? "items" : "head"}" data-vo="${+vl.ot || 0}" data-vu="${+vl.ub || 0}"`;
+        attrs += ` data-vl="${vl.mode === "all" ? "all" : x.pb}" data-vf="${vl.from === "items" ? "items" : "head"}" data-vo="${+vl.ot || 0}" data-vu="${+vl.ub || 0}" data-dx="${+vl.dx || 0}"`;
       }
       out += `<div class="pt"${attrs}${cwAttr} style="${st0.join(";")}">${x.inner}</div>`;
     });
     return out;
   }
   // Spaltenbreiten der Tabellen eines Blocks angleichen (von rechts gezählt: Preis, Preis/Größe …) und auf min/max begrenzen
+  // „Neben dem Namen“: passt die Beschreibung nicht mehr in die Zeile (Umbruch), steht sie stattdessen unter dem Namen
+  function wrapDesc(scope) {
+    (scope || document.getElementById("pages")).querySelectorAll(".ds[data-dw]").forEach((ds) => {
+      const rs = ds.getClientRects();
+      if (rs.length < 2) return;
+      ds.classList.add("bl");
+      ds.style.marginLeft = `${+ds.dataset.bi || 0}mm`;
+      if (ds.dataset.bt !== "") ds.style.marginTop = `${+ds.dataset.bt}mm`;
+    });
+  }
   function alignCols(scope) {
     const MM = 96 / 25.4, by = new Map();
     (scope || document.getElementById("pages")).querySelectorAll(".pt[data-cw]").forEach((pt) => {
@@ -843,7 +861,8 @@ function startEditor(host, getHass) {
       for (const w of ws) w.forEach((x, i) => { const j = w.length - i; common[j] = Math.max(common[j] || 0, x); });
       pts.forEach((pt, n) => {
         const w = ws[n];
-        const cols = w.map((x, i) => { let v = al ? common[w.length - i] : x; if (mn) v = Math.max(v, mn * MM); if (mx) v = Math.min(v, mx * MM); return `${v.toFixed(2)}px`; });
+        const spI = +pt.dataset.sp || 0;
+        const cols = w.map((x, i) => { if (spI && i === spI - 1) return `${x.toFixed(2)}px`; let v = al ? common[w.length - i] : x; if (mn) v = Math.max(v, mn * MM); if (mx) v = Math.min(v, mx * MM); return `${v.toFixed(2)}px`; });
         pt.style.gridTemplateColumns = ["1fr", ...cols].join(" ");
         pt.dataset.al = "1";
       });
@@ -862,7 +881,7 @@ function startEditor(host, getHass) {
     let top = Infinity, top1 = Infinity, bot = -Infinity;
     const rg = document.createRange();
     for (const c of pt.children) {
-      if (c.tagName === "I") continue;
+      if (c.tagName === "I" || c.classList.contains("sp")) continue;
       const col = Math.max(0, starts.findIndex((x, i) => c.offsetLeft < (starts[i + 1] ?? Infinity) - 0.5));
       const head = c.classList.contains("hd") || c.classList.contains("h0");
       if (head) top = Math.min(top, c.offsetTop); else { top1 = Math.min(top1, c.offsetTop); bot = Math.max(bot, c.offsetTop + c.offsetHeight); }
@@ -900,13 +919,16 @@ function startEditor(host, getHass) {
       const ink = A ? tracks.map((_, i) => A[n - 1 - i]) : m.ink;
       const y0 = (pt.dataset.vf === "items" || !isFinite(top) ? top1 : Math.min(top, top1)) - (+pt.dataset.vo || 0) * MM;
       const y1 = bot + (+pt.dataset.vu || 0) * MM;
-      const mode = pt.dataset.vl;
-      let html = "";
+      const mode = pt.dataset.vl, spI = +pt.dataset.sp || 0, dx = (+pt.dataset.dx || 0) * MM, xs = [];
       for (let i = 0; i < n - 1; i++) {
-        if (!(mode === "all" || +mode === i + 1)) continue;
+        if (spI && (i === spI - 1 || i === spI)) continue; // Grenzen an der Zwischenspalte: Linie steht in deren Mitte
+        if (!(mode === "all" || (!spI && +mode === i + 1))) continue;
         const a = ink[i] && isFinite(ink[i].r) ? ink[i].r : starts[i] + tracks[i], z = ink[i + 1] && isFinite(ink[i + 1].l) ? ink[i + 1].l : starts[i + 1];
-        html += `<i class="vl" style="left:${((a + z) / 2).toFixed(2)}px;top:${y0.toFixed(2)}px;height:${Math.max(0, y1 - y0).toFixed(2)}px"></i>`;
+        xs.push((a + z) / 2);
       }
+      if (spI) xs.push(starts[spI] + tracks[spI] / 2);
+      let html = "";
+      for (const x of xs) html += `<i class="vl" style="left:${(x + dx).toFixed(2)}px;top:${y0.toFixed(2)}px;height:${Math.max(0, y1 - y0).toFixed(2)}px"></i>`;
       pt.insertAdjacentHTML("beforeend", html);
     }
   }
@@ -1060,6 +1082,7 @@ function startEditor(host, getHass) {
       return `<div class="pwrap"><div class="pnum">${pi + 1}</div><div class="page" style="${vars}">${head}<div class="cols${d.rules ? " rules" : ""}" style="grid-template-columns:repeat(${d.cols},minmax(0,1fr))">${colHtml}</div>${frees}${folds}</div></div>`;
     }).join("");
     alignCols(el);
+    wrapDesc(el);
     overflow = new Set();
     el.querySelectorAll(".col").forEach((c) => { const b = c.querySelector(".body"); if (b.scrollHeight > b.clientHeight + 2) { c.classList.add("over"); overflow.add(c.dataset.k); } });
     overWarn();
@@ -1419,6 +1442,7 @@ function startEditor(host, getHass) {
       if (b.t === "list" && b.desc !== "no") {
         const o = b.ds || {}, cv = o.color || "", custom = cv && !ROLES[cv];
         h += `<h4>Beschreibung</h4><label class="f"><span>Position</span><select data-k="b.dpos"><option value="">Unter dem Produktnamen</option><option value="inline"${b.dpos === "inline" ? " selected" : ""}>Neben dem Produktnamen</option></select></label>
+          ${b.dpos === "inline" ? `<label class="chk"><input type="checkbox" data-k="b.dwrap"${b.dwrap !== false ? " checked" : ""}>Passt sie nicht in die Zeile: unter den Namen setzen</label>` : ""}
           <div class="f2"><label class="f"><span>Größe (pt)</span><input type="number" step="0.1" min="0" data-k="b.ds.size" value="${o.size ?? ""}" placeholder="${doc().styles.desc.size}"></label><label class="f"><span>Einzug links (mm)</span><input type="number" step="0.1" data-k="b.ds.indent" value="${o.indent ?? ""}" placeholder="0"></label></div>
           <div class="f2"><label class="f"><span>Abstand zum Namen (mm)</span><input type="number" step="0.1" data-k="b.ds.top" value="${o.top ?? ""}" placeholder="0"></label><label class="f"><span>Zeilenhöhe</span><input type="number" step="0.05" min="0.8" data-k="b.ds.lh" value="${o.lh ?? ""}" placeholder="wie Dokument"></label></div>
           <div class="f"><span>Farbe</span><div class="colrow"><select data-k="b.ds.color"><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-dscol value="${swatch(cv || doc().styles.desc.color)}" title="Eigene Farbe wählen"></div></div>
@@ -1579,7 +1603,7 @@ function startEditor(host, getHass) {
         const k = inp.dataset.k;
         let v = inp.type === "checkbox" ? inp.checked : inp.value;
         if (inp.hasAttribute("data-color") && v === "custom") v = inp.parentElement.querySelector("input[type=color]").value;
-        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? ((b && b.t === "hl" && k.startsWith("b.")) || k.startsWith("b.ds.") || k.startsWith("b.vl.") || ["b.sg", "b.sl", "b.hdB", "b.hdA", "b.cwMin", "b.cwMax"].includes(k) ? "" : 0) : +v;
+        if ((inp.type === "number" || inp.type === "range") && k[0] !== "r") v = v === "" ? ((b && b.t === "hl" && k.startsWith("b.")) || k.startsWith("b.ds.") || k.startsWith("b.vl.") || ["b.sg", "b.sl", "b.hdB", "b.hdA", "b.cwMin", "b.cwMax", "b.cg", "b.sp"].includes(k) ? "" : 0) : +v;
         const [scope, ...rest] = k.split("."), path = rest.join(".");
         if (k === "src") { if (v === "ids") { b.ids = blockItems(b).filter((i) => !i.gap).map((i) => i.id); delete b.exclude; delete b.range; } else delete b.ids; }
         else if (scope === "r") {
@@ -1590,12 +1614,12 @@ function startEditor(host, getHass) {
           if (path === "t" || path === "k") b[path] = v;
           else if (path === "cat") { b.cat = v; delete b.exclude; delete b.range; }
           else if (path === "vl.on") { b.vl = { ...(b.vl || {}) }; if (v) delete b.vl.on; else b.vl.on = false; }
-          else if (path === "mg" || path === "ca") { if (v) delete b[path]; else b[path] = false; }
+          else if (path === "mg" || path === "ca" || path === "dwrap") { if (v) delete b[path]; else b[path] = false; }
           else setPath(b, path, v);
           if (b.title && !b.title.de && !b.title.en) delete b.title;
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
           if (b.ds && !Object.keys(b.ds).length) delete b.ds;
-          for (const x of ["sg", "sl", "hdB", "hdA", "hc", "cwMin", "cwMax"]) if (b[x] === "") delete b[x];
+          for (const x of ["sg", "sl", "hdB", "hdA", "hc", "cwMin", "cwMax", "cg", "sp"]) if (b[x] === "") delete b[x];
           if (b.vl) { for (const [x, y] of Object.entries(b.vl)) if (y === "") delete b.vl[x]; if (!Object.keys(b.vl).length) delete b.vl; }
         }
         else if (scope === "e") { if (path.startsWith("text")) e.text[path.split(".")[1]] = v; else if (path === "ls" || path === "upper") e[path] = v; else setPath(e, path, v); }
@@ -1782,6 +1806,7 @@ function startEditor(host, getHass) {
       const pg = PV.querySelector(".page"), avail = PV.parentElement.clientWidth - 28;
       PV.style.zoom = Math.max(0.5, Math.min(2.2, avail / pg.offsetWidth)).toFixed(3);
       alignCols(PV);
+      wrapDesc(PV);
       drawVLines(PV);
       drawGuides(PV);
     };
@@ -1797,6 +1822,7 @@ function startEditor(host, getHass) {
         const o = tp.ds || {}, cv = o.color || "", custom = cv && !ROLES[cv], ph = doc().styles.desc;
         const nf = (k, l, st, p) => `<label class="f"><span>${l}</span><input type="number" step="${st}" data-tds="${k}" value="${o[k] ?? ""}" placeholder="${p}"></label>`;
         h += `<h4>Beschreibung</h4><label class="f"><span>Position</span>${sel("dpos", [["", "Unter dem Produktnamen"], ["inline", "Neben dem Produktnamen"]], tp.dpos)}</label>
+          ${tp.dpos === "inline" ? `<label class="chk"><input type="checkbox" data-tpt="dwrap"${tp.dwrap !== false ? " checked" : ""}>Passt sie nicht in die Zeile: unter den Namen setzen</label>` : ""}
           <div class="f2">${nf("size", "Größe (pt)", 0.1, ph.size)}${nf("indent", "Einzug links (mm)", 0.1, 0)}</div>
           <div class="f2">${nf("top", "Abstand zum Namen (mm)", 0.1, 0)}${nf("lh", "Zeilenhöhe", 0.05, "wie Dokument")}</div>
           <div class="f"><span>Farbe</span><div class="colrow"><select data-tds="color"><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-tdscol value="${swatch(cv || ph.color)}" title="Eigene Farbe wählen"></div></div>
@@ -1818,7 +1844,7 @@ function startEditor(host, getHass) {
       M.querySelectorAll("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
         const k = inp.dataset.t, v = inp.type === "checkbox" ? inp.checked : inp.value;
         if (v === "" || v === false) delete tp[k]; else tp[k] = v;
-        if (k === "desc") { form(); return; }
+        if (k === "desc" || k === "dpos") { form(); return; }
         preview(); L.querySelector(`[data-tt="${cur}"]`).classList.add("on");
       }));
       M.querySelectorAll("[data-th]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" || inp.type === "checkbox" ? "change" : "input", () => {
