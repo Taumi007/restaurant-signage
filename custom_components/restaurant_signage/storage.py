@@ -60,6 +60,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "image_quality": 82,
     "ticker_style": {"background": "#000000cc", "color": "#ffffff", "size": 64},
     "palette": [],  # [{name, color}] global colour favourites
+    "notify_targets": [],  # [{id, name, service}] notify service or notify entity
+    "notify_rules": [],  # see notify.py
 }
 
 

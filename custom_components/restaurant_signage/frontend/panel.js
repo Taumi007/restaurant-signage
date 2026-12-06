@@ -3277,6 +3277,8 @@ class SignagePanel extends HTMLElement {
     s.cameras = s.cameras || [];
     s.ticker_style = s.ticker_style || {};
     s.palette = s.palette || [];
+    s.notify_targets = s.notify_targets || [];
+    s.notify_rules = s.notify_rules || [];
     let dirty = false;
     const origSettings = JSON.stringify(s);
     this.dirtyCheck = () => JSON.stringify(s) !== origSettings;
@@ -3286,6 +3288,8 @@ class SignagePanel extends HTMLElement {
       delete body.opening_hours; delete body.special_days;
       body.cameras = body.cameras.filter((c) => c.entity_id);
       body.palette = body.palette.filter((p) => p.color);
+      body.notify_targets = body.notify_targets.filter((t) => t.service);
+      for (const r of body.notify_rules) if (r.opts && r.opts.actions) r.opts.actions = r.opts.actions.filter((x) => x.title);
       await this.api("PUT", "/settings", body);
       dirty = false;
       await this.refresh(false);
@@ -3430,6 +3434,9 @@ class SignagePanel extends HTMLElement {
         }, "danger")),
       h("p", { class: "muted" }, "Große Exporte (über ca. 16 MB): ZIP nach /share kopieren und den Dienst ", h("span", { class: "pill mono" }, "restaurant_signage.import_backup"), " mit path: /share/<datei>.zip aufrufen."));
 
+    // ---------------------------------------------------------- Benachrichtigungen
+    const notify = this.notifySettings(s, mark, sec);
+
     // ---------------------------------------------------------- Home Assistant
     const ha = h("div", null,
       sec("Entitäten"),
@@ -3440,7 +3447,7 @@ class SignagePanel extends HTMLElement {
 
     // ---------------------------------------------------------- tabs
     const TABS = [["general", "Allgemein", general], ["pres", "Präsentationen", pres], ["colors", "Farben", colors],
-      ["cams", "Kameras", cams], ["exim", "Export / Import", exim], ["ha", "Home Assistant", ha]];
+      ["cams", "Kameras", cams], ["notify", "Benachrichtigungen", notify], ["exim", "Export / Import", exim], ["ha", "Home Assistant", ha]];
     if (!TABS.some(([k]) => k === this.settingsTab)) this.settingsTab = "general";
     const body = h("div");
     const tabBar = h("div", { class: "subtabs" });
@@ -3456,6 +3463,167 @@ class SignagePanel extends HTMLElement {
     return h("div", { class: "card" },
       h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Einstellungen"), saveBtn),
       tabBar, body);
+  }
+
+  // ================================================================== NOTIFICATIONS (settings tab)
+  notifySettings(s, mark, sec) {
+    const uid = (p) => p + Math.random().toString(36).slice(2, 9);
+    const NT = {
+      event_start: { label: "Event beginnt", title: "{event}", message: "„{event}“ beginnt in {minuten} Minuten ({start} Uhr).", lead: 15,
+        ph: ["event", "start", "ende", "zeit", "datum", "wochentag", "minuten", "beschreibung"] },
+      event_end: { label: "Event endet", title: "{event}", message: "„{event}“ endet in {minuten} Minuten ({ende} Uhr).", lead: 15,
+        ph: ["event", "start", "ende", "zeit", "datum", "wochentag", "minuten", "beschreibung"] },
+      event_ahead: { label: "Event am Vortag ankündigen", title: "Morgen: {event}", message: "{wochentag}, {datum}: „{event}“ {zeit}.", at: "18:00", days_ahead: 1,
+        ph: ["event", "start", "ende", "zeit", "datum", "wochentag", "wann", "beschreibung"] },
+      price_change: { label: "Geplante Preisumstellung", title: "Preisumstellung {wann}", message: "Am {datum} gelten neue Preise für {anzahl} Produkt(e): {produkte}", at: "09:00", days_ahead: 1,
+        ph: ["datum", "wochentag", "wann", "anzahl", "produkte"] },
+      display_off: { label: "Fernseher offline", title: "{display} offline", message: "Der Fernseher „{display}“ meldet sich seit {minuten} Minuten nicht.", delay: 10,
+        ph: ["display", "minuten"] },
+      daily: { label: "Tageszusammenfassung", title: "Heute im {restaurant}", message: "{oeffnungszeiten}\nEvents: {events}\nPreisänderungen: {preise}\nFernseher: {fernseher}", at: "10:00",
+        ph: ["datum", "wochentag", "oeffnungszeiten", "events", "anzahl_events", "preise", "fernseher"] },
+    };
+    const LEVELS = [["normal", "Normal"], ["passive", "Leise (ohne Ton/Aufwecken)"], ["time-sensitive", "Dringlich (zeitkritisch, durchbricht Fokus)"],
+      ["critical", "Kritisch (Ton auch bei Lautlos)"]];
+    const dl = "dl-notify-services";
+    const listEl = h("datalist", { id: dl });
+    this.api("POST", "/action", { action: "notify_services" }).then((r) => {
+      for (const e of [...(r.services || []), ...(r.entities || []), "persistent_notification.create"]) listEl.appendChild(h("option", { value: e }));
+    }).catch(() => {});
+    const test = async (rule, targets) => {
+      try {
+        const r = await this.api("POST", "/action", { action: "notify_test", rule, targets: targets || s.notify_targets.filter((t) => t.service) });
+        this.toast(`Testnachricht gesendet (${r.sent})`);
+      } catch (e) { this.toast(e.message, true); }
+    };
+
+    // ---- recipients
+    const tgtBox = h("div");
+    const drawTargets = () => {
+      tgtBox.innerHTML = "";
+      s.notify_targets.forEach((t, idx) => tgtBox.appendChild(h("div", { class: "row nrow", style: { marginBottom: "8px" } },
+        h("span", { style: { flex: "1", minWidth: "140px" } }, text(t, "name", { placeholder: "Name, z. B. Handy Chef" })),
+        h("span", { style: { flex: "2", minWidth: "220px" } }, text(t, "service", { placeholder: "notify.mobile_app_…", list: dl })),
+        btn("Test", () => test({ trigger: "", title: "Restaurant Signage", message: `Testnachricht von Restaurant Signage an „${t.name || t.service}“`, targets: [] },
+          [{ ...t, id: t.id }]), "small"),
+        iconBtn(I.del, "Entfernen", () => { s.notify_targets.splice(idx, 1); for (const r of s.notify_rules) r.targets = (r.targets || []).filter((x) => x !== t.id); mark(); drawTargets(); drawRules(); }, "danger"))));
+      if (!s.notify_targets.length) tgtBox.appendChild(h("p", { class: "muted" }, "Noch keine Empfänger."));
+      tgtBox.appendChild(btn("+ Empfänger", () => { s.notify_targets.push({ id: uid("nt_"), name: "", service: "" }); mark(); drawTargets(); drawRules(); }, "small"));
+    };
+
+    // ---- rules
+    const open = new Set();
+    const rulesBox = h("div");
+    const multi = (obj, key, options, onChange) => multiCheck(obj[key] || [], options, (v) => { obj[key] = v; mark(); onChange && onChange(); });
+    const ruleBody = (r) => {
+      const d = NT[r.trigger] || NT.event_start;
+      r.opts = r.opts || {};
+      const o = r.opts;
+      o.actions = o.actions || [];
+      const evOpts = this.data.events.map((e) => [e.id, e.title || "Event"]);
+      const dispOpts = this.data.displays.map((x) => [x.id, x.name || "TV"]);
+      const tgtOpts = s.notify_targets.map((t) => [t.id, t.name || t.service || "?"]);
+      const trigFields = [];
+      if (r.trigger === "event_start" || r.trigger === "event_end")
+        trigFields.push(field("Vorlauf (Minuten, 0 = genau dann)", num(r, "lead", { min: 0, placeholder: String(d.lead) })));
+      if (["event_ahead", "price_change", "daily"].includes(r.trigger))
+        trigFields.push(field("Uhrzeit", text(r, "at", { type: "time", placeholder: d.at })));
+      if (r.trigger === "event_ahead" || r.trigger === "price_change")
+        trigFields.push(field("Tage vorher", sel(r, "days_ahead", (r.trigger === "price_change" ? [["0", "am selben Tag"]] : []).concat([["1", "1 Tag vorher (morgen)"], ["2", "2 Tage vorher"], ["3", "3 Tage vorher"], ["7", "1 Woche vorher"]]),
+          { onChange: () => { r.days_ahead = Number(r.days_ahead); mark(); } })));
+      if (r.trigger === "display_off")
+        trigFields.push(field("Melden nach (Minuten offline)", num(r, "delay", { min: 1, placeholder: String(d.delay) })));
+      const actBox = h("div");
+      const drawActs = () => {
+        actBox.innerHTML = "";
+        o.actions.forEach((a, i) => actBox.appendChild(h("div", { class: "row nrow", style: { marginBottom: "6px" } },
+          h("span", { style: { flex: "1" } }, text(a, "title", { placeholder: "Beschriftung, z. B. Öffnen" })),
+          h("span", { style: { flex: "2" } }, text(a, "uri", { placeholder: "Link (optional), z. B. /restaurant-signage" })),
+          iconBtn(I.del, "Entfernen", () => { o.actions.splice(i, 1); mark(); drawActs(); }, "danger"))));
+        if (o.actions.length < 3) actBox.appendChild(btn("+ Aktion", () => { o.actions.push({ title: "", uri: "" }); mark(); drawActs(); }, "small"));
+      };
+      drawActs();
+      const msgArea = text(r, "message", { multiline: true, rows: 3, placeholder: d.message });
+      const chips = h("div", { class: "row", style: { gap: "4px", marginTop: "4px" } }, h("span", { class: "muted", style: { fontSize: "12px" } }, "Platzhalter:"),
+        [...d.ph, "restaurant"].map((p) => h("span", { class: "pill mono", style: { cursor: "pointer" }, title: "In die Nachricht einfügen",
+          onclick: () => { const v = r.message || ""; const at = msgArea.selectionStart ?? v.length; r.message = v.slice(0, at) + `{${p}}` + v.slice(at); msgArea.value = r.message; mark(); msgArea.focus(); } }, `{${p}}`)));
+      return h("div", { style: { padding: "4px 0 8px" } },
+        h("div", { class: "grid2" },
+          field("Auslöser", sel(r, "trigger", Object.entries(NT).map(([k, v]) => [k, v.label]), { onChange: (v) => {
+            const old = Object.values(NT).find((x) => x.title === r.title && x.message === r.message);
+            if (!r.title && !r.message || old) { r.title = NT[v].title; r.message = NT[v].message; }
+            if (!r.name || Object.values(NT).some((x) => x.label === r.name)) r.name = NT[v].label;
+            for (const k of ["lead", "at", "days_ahead", "delay"]) if ((r[k] === undefined || r[k] === null || r[k] === "") && NT[v][k] !== undefined) r[k] = NT[v][k];
+            if (v === "display_off" && r.only_open === undefined) { r.only_open = true; r.recover = true; }
+            mark(); drawRules();
+          } })),
+          ...trigFields),
+        r.trigger === "display_off" ? h("div", { class: "multicheck", style: { margin: "8px 0" } },
+          check(r, "only_open", "Nur während der Öffnungszeit und wenn der TV eingeschaltet sein soll", { onChange: mark }),
+          check(r, "recover", "Auch melden, wenn er wieder online ist", { onChange: mark })) : null,
+        r.trigger.startsWith("event") ? field("Nur für diese Events (keins gewählt = alle)", evOpts.length ? multi(r, "event_ids", evOpts) : h("span", { class: "muted" }, "Keine Events angelegt")) : null,
+        r.trigger === "display_off" ? field("Nur diese Fernseher (keiner gewählt = alle)", multi(r, "display_ids", dispOpts)) : null,
+        field("Empfänger (keiner gewählt = alle)", tgtOpts.length ? multi(r, "targets", tgtOpts) : h("span", { class: "muted" }, "Zuerst oben Empfänger anlegen")),
+        field("Titel", text(r, "title", { placeholder: d.title })),
+        field("Nachricht", msgArea), chips,
+        h("div", { class: "grid2", style: { marginTop: "8px" } },
+          field("Ruhezeit von", text(r, "quiet_from", { type: "time" }), "In dieser Zeit wird nichts gesendet (außer „Kritisch“)."),
+          field("Ruhezeit bis", text(r, "quiet_to", { type: "time" }))),
+        h("details", { class: "enbox", open: !!(o.level && o.level !== "normal") || Object.keys(o).some((k) => !["level", "actions"].includes(k) && o[k]) },
+          h("summary", null, ii(I.cog), h("span", { class: "grow" }, "Optionen für die Companion App"),
+            h("span", { class: "muted", style: { fontSize: "12px" } }, (LEVELS.find(([k]) => k === (o.level || "normal")) || LEVELS[0])[1])),
+          h("div", { class: "grid2" },
+            field("Dringlichkeit", sel(o, "level", LEVELS, { onChange: mark })),
+            field("Kanal (Android)", text(o, "channel", { placeholder: "z. B. Signage Alarm" }), "Ton/Vibration je Kanal in den Android-Einstellungen."),
+            field("Tag (ersetzt ältere gleiche Nachricht)", text(o, "tag", { placeholder: "automatisch je Regel/Event" })),
+            field("Gruppe", text(o, "group", { placeholder: "z. B. signage" })),
+            field("Bei Klick öffnen (URL/Pfad)", text(o, "url", { placeholder: "/restaurant-signage" })),
+            field("Bild (URL)", text(o, "image", { placeholder: "/local/… oder /api/…" })),
+            field("Icon (Android, mdi:…)", text(o, "icon", { placeholder: "mdi:television" })),
+            field("Farbe (Android)", text(o, "color", { placeholder: "#005028" })),
+            field("Automatisch entfernen nach (s)", num(o, "timeout", { min: 0, onChange: mark }))),
+          h("div", { class: "multicheck", style: { margin: "8px 0" } },
+            check(o, "sticky", "Bleibt nach Antippen bestehen (sticky)", { onChange: mark }),
+            check(o, "persistent", "Nicht wegwischbar (Android, persistent)", { onChange: mark })),
+          field("Aktions-Buttons (max. 3)", actBox)),
+        h("div", { class: "row", style: { marginTop: "8px" } },
+          btn("Testnachricht senden", () => test(r), "small"),
+          h("span", { class: "muted", style: { fontSize: "12px" } }, "Mit Beispielwerten, an die gewählten Empfänger – auch ungespeichert.")));
+    };
+    const drawRules = () => {
+      rulesBox.innerHTML = "";
+      s.notify_rules.forEach((r, idx) => {
+        const isOpen = open.has(r.id);
+        const d = NT[r.trigger] || {};
+        const head = h("div", { class: "row", style: { cursor: "pointer" }, onclick: (e) => { if (e.target.closest("input,button,label")) return; isOpen ? open.delete(r.id) : open.add(r.id); drawRules(); } },
+          ii(I.chev, { transform: isOpen ? "rotate(90deg)" : "", transition: ".15s" }),
+          check(r, "enabled", "", { onChange: mark }),
+          h("b", { class: "grow" }, r.name || d.label || "Regel"),
+          h("span", { class: "pill" }, d.label || r.trigger),
+          iconBtn(I.copy, "Duplizieren", () => { const c = clone(r); c.id = uid("nr_"); c.name = (r.name || d.label || "") + " (Kopie)"; s.notify_rules.splice(idx + 1, 0, c); open.add(c.id); mark(); drawRules(); }),
+          iconBtn(I.del, "Entfernen", async () => { if (await confirmBox(this.root, `Regel „${r.name || d.label}“ entfernen?`)) { s.notify_rules.splice(idx, 1); mark(); drawRules(); } }, "danger"));
+        rulesBox.appendChild(h("div", { class: "card", style: { padding: "10px 14px", margin: "0 0 10px", opacity: r.enabled === false ? 0.6 : 1 } },
+          head, isOpen ? h("div", null, field("Name", text(r, "name", { placeholder: d.label })), ruleBody(r)) : null));
+      });
+      if (!s.notify_rules.length) rulesBox.appendChild(h("p", { class: "muted" }, "Noch keine Regeln."));
+      const add = { trigger: "event_start" };
+      rulesBox.appendChild(h("div", { class: "row" }, sel(add, "trigger", Object.entries(NT).map(([k, v]) => [k, v.label])),
+        btn("+ Regel", () => {
+          const d = NT[add.trigger];
+          const r = { id: uid("nr_"), name: d.label, enabled: true, trigger: add.trigger, targets: [], title: d.title, message: d.message, opts: {} };
+          for (const k of ["lead", "at", "days_ahead", "delay"]) if (d[k] !== undefined) r[k] = d[k];
+          if (add.trigger === "display_off") { r.only_open = true; r.recover = true; }
+          s.notify_rules.push(r); open.add(r.id); mark(); drawRules();
+        }, "small")));
+    };
+    drawTargets();
+    drawRules();
+    return h("div", null, listEl,
+      sec("Empfänger"),
+      h("p", { class: "muted" }, "Benachrichtigungsdienste (notify.mobile_app_… der Companion App, Telegram …) oder Notify-Entitäten. Ohne Auswahl in einer Regel geht sie an alle Empfänger."),
+      tgtBox,
+      sec("Regeln"),
+      h("p", { class: "muted" }, "Wann was gesendet wird. Titel und Nachricht mit Platzhaltern in geschweiften Klammern. Jede Nachricht wird pro Anlass nur einmal gesendet."),
+      rulesBox);
   }
 
   async exportToShare(opts) {

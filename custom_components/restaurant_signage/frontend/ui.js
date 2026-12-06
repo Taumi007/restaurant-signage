@@ -519,6 +519,7 @@ tr.inactive td{opacity:.45}
 .thumb{width:64px;height:40px;object-fit:cover;border-radius:4px;background:#8883;display:block}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#999}
 .dot.on{background:var(--ok)}.dot.off{background:var(--err)}
+.nrow>span>input{width:100%;box-sizing:border-box}
 .pill{display:inline-block;padding:2px 8px;border-radius:10px;background:rgba(127,127,127,.15);font-size:12px;margin:1px}
 .pill.acc{background:var(--acc);color:#fff}
 .muted{color:var(--muted)}

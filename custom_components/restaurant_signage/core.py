@@ -40,6 +40,9 @@ class Signage:
         self._unsub_tick = None
         self.preview_image: bytes | None = None
         self.preview_entity_id = "camera.restaurant_signage_vorschau"
+        from .notify import Notifier
+
+        self.notifier = Notifier(hass, self)
 
     # ------------------------------------------------------------------ setup
     async def async_setup(self) -> None:
@@ -363,6 +366,10 @@ class Signage:
             from . import prices
             if any([prices.sync(i, now.date()) for i in self.data["items"]]):
                 self.store.save()
+        try:
+            await self.notifier.async_tick(now)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Benachrichtigungen")
         # refresh online sensors / current presentation sensors
         self.store.notify()
 

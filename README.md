@@ -104,6 +104,28 @@ Die Hauptreiter stehen direkt in der Titelleiste neben dem App-Icon, rechts der 
 Platz fällt zuerst der Name „Restaurant Signage“ weg, dann die Beschriftung des Druck-Knopfs; auf schmalen Geräten
 werden die Reiter zur Auswahlliste.
 
+### Benachrichtigungen
+
+Einstellungen → Benachrichtigungen. Oben die **Empfänger**: Benachrichtigungsdienste wie `notify.mobile_app_<handy>`
+(Companion App), Telegram usw. oder Notify-Entitäten (`notify.send_message`). Darunter die **Regeln**, jede mit Auslöser,
+Empfängern (keiner gewählt = alle), Titel und Nachricht mit Platzhaltern, optionaler Ruhezeit und „Testnachricht senden“:
+
+| Auslöser | Einstellung | Platzhalter |
+|---|---|---|
+| Event beginnt / endet | Vorlauf in Minuten, nur bestimmte Events | `{event} {start} {ende} {zeit} {datum} {wochentag} {minuten} {beschreibung}` |
+| Event am Vortag ankündigen | Uhrzeit, Tage vorher | wie oben, dazu `{wann}` (morgen, übermorgen …) |
+| Geplante Preisumstellung | Uhrzeit, am selben Tag oder Tage vorher | `{datum} {wochentag} {wann} {anzahl} {produkte}` |
+| Fernseher offline | Minuten offline, nur bestimmte TVs, nur zur Öffnungszeit, „wieder online“ melden | `{display} {minuten}` |
+| Tageszusammenfassung | Uhrzeit | `{oeffnungszeiten} {events} {anzahl_events} {preise} {fernseher} {datum} {wochentag}` |
+
+`{restaurant}` geht überall. Ganztägige Events werden nur über „am Vortag ankündigen“ gemeldet. Jede Nachricht geht pro
+Anlass nur einmal raus; nach einem Neustart wird eine fällige Nachricht noch bis zu 15 Minuten nachgeholt.
+
+**Optionen für die Companion App** je Regel: Dringlichkeit (leise, normal, zeitkritisch, kritisch – kritisch klingelt auch
+bei Lautlos und ignoriert die Ruhezeit), Android-Kanal, Tag (ersetzt die vorige Nachricht derselben Regel), Gruppe,
+Link beim Antippen, Bild, Icon, Farbe, automatisch entfernen nach x Sekunden, sticky, nicht wegwischbar und bis zu drei
+Aktions-Buttons mit Link.
+
 ### Druckkarten-Editor (Speisekarte, Flyer, Aushang)
 
 *Speisekarte → „Druckkarten-Editor“* öffnet einen eigenen Browser-Tab – ideal neben der Signage.

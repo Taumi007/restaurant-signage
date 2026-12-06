@@ -252,6 +252,23 @@ class ActionView(HomeAssistantView):
             if target is not None:
                 target["select_override"] = body.get("value") or "auto"
                 sig.store.save()
+        elif action == "notify_test":
+            rule = body.get("rule") or {}
+            fields = sig.notifier.sample_fields(rule)
+            try:
+                if body.get("targets") is not None:
+                    rule = {**rule, "_targets": body["targets"]}
+                count = await sig.notifier.async_send(rule, fields, "rs_test", test=True)
+            except Exception as err:  # noqa: BLE001
+                return self.json_message(f"Senden fehlgeschlagen: {err}", HTTPStatus.BAD_REQUEST)
+            if not count:
+                return self.json_message("Kein Empfänger gewählt bzw. gefunden", HTTPStatus.BAD_REQUEST)
+            return self.json({"ok": True, "sent": count})
+        elif action == "notify_services":
+            services = sorted(f"notify.{n}" for n in (sig.hass.services.async_services().get("notify") or {})
+                              if n not in ("send_message", "persistent_notification"))
+            entities = sorted(e for e in sig.hass.states.async_entity_ids("notify"))
+            return self.json({"services": services, "entities": entities})
         elif action == "new_token":
             display = sig.store.get("displays", body.get("display_id"))
             if display:
