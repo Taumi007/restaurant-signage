@@ -865,7 +865,8 @@ function startEditor(host, getHass) {
     const s = d.styles;
     css += `.page{font-family:${ffCss(R.split("|")[0])}}
 .page .h2{margin:${s.h.before}mm 0 ${s.h.after}mm}
-.page .h2i{margin:${-s.h.after + s.info.before}mm 0 ${s.info.after}mm}
+.page .h2:has(+ .h2i){margin-bottom:${+s.info.before || 0}mm}
+.page .h2i{margin:0 0 ${Math.round(((+s.h.after || 0) + (+s.info.after || 0)) * 100) / 100}mm}
 .page .body > .blk:first-child .h2,.page .body > .halves > div > .blk:first-child .h2{margin-top:0}
 .page .dish,.page .wine{margin:0;padding:${+s.name.before || 0}mm 0 ${+s.name.after || 0}mm}
 .page .dish:last-child,.page .wine:last-child{padding-bottom:0;margin-bottom:${+s.name.after || 0}mm}
