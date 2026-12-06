@@ -98,6 +98,12 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * *Preise ändern → Geplante Umstellung verschieben …*: alle Produkte einer vorgemerkten Umstellung auf ein anderes Datum schieben.
 * Direkte Preisänderungen (Produkt-Dialog, Inline-Bearbeitung, CSV, Dienst `set_item`) landen als Eintrag „ab heute“ im Verlauf.
 
+### Titelleiste
+
+Die Hauptreiter stehen direkt in der Titelleiste neben dem App-Icon, rechts der Knopf „Druckkarten-Editor“. Bei wenig
+Platz fällt zuerst der Name „Restaurant Signage“ weg, dann die Beschriftung des Druck-Knopfs; auf schmalen Geräten
+werden die Reiter zur Auswahlliste.
+
 ### Druckkarten-Editor (Speisekarte, Flyer, Aushang)
 
 *Speisekarte → „Druckkarten-Editor“* öffnet einen eigenen Browser-Tab – ideal neben der Signage.

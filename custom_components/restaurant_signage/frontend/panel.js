@@ -247,14 +247,19 @@ class SignagePanel extends HTMLElement {
     const style = h("style", null, STYLE);
     this.main = h("main");
     this.nav = h("nav");
+    this.navSel = h("select", { class: "navsel", title: "Bereich", onchange: (e) => { const v = e.target.value; e.target.value = this.tab; this.setTab(v); } });
+    this.titleEl = h("h1", null, "Restaurant Signage");
     this.updateBar = h("div", { class: "update-bar", style: "display:none" });
     this.root.append(style, h("div", { class: "app" },
       h("header", null,
         h("button", { class: "menu", onclick: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) }, icon(I.menu)),
-        h("h1", null, "Restaurant Signage"),
+        h("span", { class: "appico", title: "Restaurant Signage" }, icon("M21 3H3c-1.11 0-2 .89-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5c0-1.11-.9-2-2-2m0 14H3V5h18M16 11l-7 4V7")),
+        this.titleEl, this.nav, this.navSel,
         h("button", { class: "hbtn", title: "Speisekarten, Flyer und Aushänge zum Drucken gestalten – öffnet in einem eigenen Tab und aktualisiert sich live bei Produktänderungen",
           onclick: () => window.open("/restaurant-signage-print", "signage-print") }, icon(I.print), h("span", null, "Druckkarten-Editor"))),
-      this.updateBar, this.nav, this.main));
+      this.updateBar, this.main));
+    this.header = this.root.querySelector("header");
+    new ResizeObserver(() => this.fitHeader()).observe(this.header);
     try {
       await this.refresh();
       await loadFonts(this.fontList());
@@ -323,10 +328,22 @@ class SignagePanel extends HTMLElement {
     return !this.isDirty() || confirm(msg);
   }
 
+  // Titelleiste: Reiter neben dem App-Icon; Name nur bei genug Platz, sonst Auswahlliste
+  fitHeader() {
+    const hd = this.header;
+    if (!hd) return;
+    hd.classList.remove("notitle", "nolabel", "compact");
+    const over = () => this.nav.scrollWidth > this.nav.clientWidth + 1;
+    for (const c of ["notitle", "nolabel", "compact"]) { if (!over()) break; hd.classList.add(c); }
+  }
+
   render() {
     if (!this.data) return;
     this.nav.innerHTML = "";
     for (const [k, l] of TABS) this.nav.appendChild(h("button", { class: this.tab === k ? "on" : "", onclick: () => this.setTab(k) }, l));
+    this.navSel.innerHTML = "";
+    for (const [k, l] of TABS) this.navSel.appendChild(h("option", { value: k, selected: this.tab === k }, l));
+    this.fitHeader();
     if (this.editor) return;
     const scroll = this.main.scrollTop;
     this.main.innerHTML = "";

@@ -357,7 +357,18 @@ export const STYLE = `
 *{box-sizing:border-box}
 .app{display:flex;flex-direction:column;height:100%}
 header{display:flex;align-items:center;gap:12px;padding:0 16px;height:56px;background:var(--app-header-background-color,var(--acc));color:var(--app-header-text-color,#fff);flex-shrink:0}
-header h1{font-size:20px;font-weight:400;margin:0;flex:1}
+header h1{font-size:20px;font-weight:400;margin:0;white-space:nowrap;flex:none}
+header .appico svg{width:28px;height:28px;fill:currentColor;display:block}
+header nav{flex:1;min-width:0;height:100%;background:none;border:0;padding:0;overflow:hidden;align-items:stretch}
+header nav button{color:inherit;opacity:.78;border-bottom:3px solid transparent;padding:0 10px;display:flex;align-items:center}
+header nav button:hover{opacity:1}
+header nav button.on{color:inherit;opacity:1;border-color:currentColor}
+header .navsel{display:none;flex:1;min-width:0;max-width:260px;font:inherit;font-size:15px;color:inherit;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 8px}
+header .navsel option{color:#222;background:#fff}
+header.notitle h1{display:none}
+header.compact nav{visibility:hidden;flex:0 0 0;width:0}
+header.compact .navsel{display:block;margin-right:auto}
+header.nolabel .hbtn span,header.compact .hbtn span{display:none}
 header .hbtn{display:flex;align-items:center;gap:7px;font:inherit;font-size:14px;color:inherit;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 12px;cursor:pointer;white-space:nowrap}
 header .hbtn:hover{background:rgba(255,255,255,.24)}
 header .hbtn svg{width:18px;height:18px;fill:currentColor}
