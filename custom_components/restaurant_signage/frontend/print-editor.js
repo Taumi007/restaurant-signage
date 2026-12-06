@@ -213,6 +213,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .tag{display:inline-block;font-size:.72em;color:var(--green);border:.25mm solid currentColor;border-radius:1mm;padding:0 .9mm;margin-left:1.6mm;line-height:1.35;vertical-align:.08em;text-transform:lowercase;font-weight:400}
 .wine{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
 .wine .o,.wine .l{grid-column:1}
+.wine .u{min-width:12mm;text-align:right}
 .wine.flow .o,.wine.flow .l{grid-column:1 / -1}
 .rec{display:grid;grid-template-columns:1fr auto;column-gap:8mm}
 .halves{display:grid;grid-template-columns:1fr 1fr;column-gap:8mm}
@@ -476,7 +477,7 @@ function startEditor(host, getHass) {
     item: ["Preislisten: Namen", ".pt .nm"],
     desc: ["Beschreibungen", ".dish .d, .pt .ds"],
     price: ["Preise", ".dish .p, .pt .p, .wine .p, .rec .p"],
-    unit: ["Größen / Spaltenköpfe", ".pt .hd, .pt .u, .h2 small"],
+    unit: ["Größen / Spaltenköpfe", ".pt .hd, .pt .u, .wine .u, .h2 small"],
     origin: ["Wein-Herkunft", ".wine .o"],
     long: ["Wein-Langtext", ".wine .l"],
     note: ["Hinweise & Empfehlungen", ".note, .rec .rt, .h3"],
@@ -764,7 +765,12 @@ function startEditor(host, getHass) {
       return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
     if (b.t === "list") return h + empty + priceTable(b, its);
     if (b.t === "wine") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), lt = tr(it, "long_description") || tr(it, "description");
-      return `<div class="wine${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : ""}${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
+      const u1 = tr(it, "price_label"), two = p.p2 != null, u2 = two ? tr(it, "price2_label") : "";
+      const wu = its.some((i) => !i.gap && (tr(i, "price_label") || (i.price2 != null && tr(i, "price2_label"))));
+      const ws = wu ? ' style="grid-template-columns:1fr auto auto"' : "";
+      const o = tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : "";
+      return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${esc(itemName(b, it))}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fmt(p.p)}</span>` +
+        (two ? (b.flow === "full" ? "<span></span>" : o || "<span></span>") + (wu ? `<span class="u">${esc(u2)}</span>` : "") + `<span class="p">${fmt(p.p2)}</span>` + (b.flow === "full" ? o : "") : o) + `${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
     if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(T(b.text))}</span><span class="p">${active(byId[b.item]) ? fmt(priceAt(byId[b.item]).p) : ""}</span></div>`;
     if (b.t === "hl") return renderHl(b);
     if (b.t === "note") return `<div class="note">${esc(T(b.text))}</div>`;

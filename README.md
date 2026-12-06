@@ -170,7 +170,8 @@ Aktions-Buttons mit Link.
   „Zwischen“ fügt zusätzlich einen leeren Bereich nur zwischen zwei Produkten ein.
 * Vorlagen-Editor: „Auf alle Blöcke anwenden“ setzt alle Blöcke dieser Art im Dokument auf die Vorlage. Blöcke mit
   eigenen Einstellungen (z. B. engere Abstände) werden aufgelistet und nur nach Bestätigung je Einstellung geändert.
-* Weine: Herkunft & Langtext wahlweise vor dem Preis oder bis unter den Preis umbrechen.
+* Weine: Herkunft & Langtext wahlweise vor dem Preis oder bis unter den Preis umbrechen; die Größe (z. B. „0,75 l“) steht
+  links neben dem Preis, bei zweitem Preis (z. B. „1/8 l“) darunter.
 * Kontextmenüs (Rechtsklick) in Gliederung und Vorschau: einfügen, Umbrüche, verschieben, duplizieren,
   auf Standard zurücksetzen, als Vorlage speichern, zentrieren, entfernen.
 * „Neu“ legt ein leeres Dokument mit einer Seite an.
