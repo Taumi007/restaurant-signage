@@ -219,6 +219,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pt .ds{margin-left:1.6mm}
 .pt .ds.bl{display:block;margin-left:0}
 .tag{display:inline-block;font-size:.72em;color:var(--green);border:.25mm solid currentColor;border-radius:1mm;padding:0 .9mm;margin-left:1.6mm;line-height:1.35;vertical-align:.08em;text-transform:lowercase;font-weight:400;white-space:nowrap}
+.tgs{float:right;margin-left:2mm}.tgs .tag:first-child{margin-left:0}
 .tag .ti{width:1.1em;height:1.1em;vertical-align:-.18em;margin-right:.4mm}
 .wine{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
 .wine .o,.wine .l{grid-column:1}
@@ -546,7 +547,7 @@ function startEditor(host, getHass) {
   // Darstellungs-Optionen eines Blocks (gleich für Seitenleiste, Vorlagen und Format übertragen).
   // num = Zahl (leer = Standard), str = Auswahl/Text (leer = Standard), bool = Standard aus, on = Standard an
   const OPTS = {
-    box: { "*": "num" }, im: { "*": "num" }, desc: "str", flow: "str", sub: "str", subPos: "str", bold: "bool", tagx: "list", bottom: "bool", half: "str",
+    box: { "*": "num" }, im: { "*": "num" }, desc: "str", flow: "str", sub: "str", subPos: "str", bold: "bool", tagx: "list", tpos: "str", bottom: "bool", half: "str",
     dpos: "str", ds: { size: "num", indent: "num", top: "num", lh: "num", color: "str", bold: "bool", italic: "bool", upper: "bool" },
     sg: "num", sl: "num", hdB: "num", hdA: "num", hc: "str",
     vl: { on: "on", mode: "str", color: "str", w: "num", style: "str", from: "str", ot: "num", ub: "num", dx: "num" },
@@ -581,7 +582,8 @@ function startEditor(host, getHass) {
   function tagxFields(o, sc) {
     const dt = doc().tags || [], ex = new Set((o.tagx || []).map(tagKey));
     if (!dt.length) return `<p class="hint">Tags (z. B. scharf, vegan): unter „Dokument → Tags“ freigeben.</p>`;
-    return `<div class="f"><span>Tags in diesem Block ausblenden</span><div class="btns" style="margin:2px 0 4px">${dt.map((k) =>
+    return `<label class="f"><span>Position der Tags</span>${oSel(sc, "tpos", [["", "Wie im Dokument"], ["inline", "Direkt nach dem Namen"], ["right", "Rechtsbündig"]], o.tpos)}</label>
+      <div class="f"><span>Tags in diesem Block ausblenden</span><div class="btns" style="margin:2px 0 4px">${dt.map((k) =>
       `<label class="chk" style="margin:0"><input type="checkbox" ${oAttr(sc, "tagx")} value="${esc(k)}"${ex.has(k) ? " checked" : ""}>${esc(k)}</label>`).join("")}</div></div>`;
   }
   // Felder mit data-o="scope:pfad" (bzw. data-ocol für die Farbwähler) an scopes[scope] binden.
@@ -784,12 +786,17 @@ function startEditor(host, getHass) {
       seen.add(k); return true;
     });
   }
+  // Position der Tags: Block (tpos) > Dokument (tagPos); "right" = rechtsbündig in der Namensspalte
+  const tagRight = (b) => (b.tpos || doc().tagPos) === "right";
   function tagsHtml(b, it) {
-    return shownTags(b, it).map((t) => {
+    const h = shownTags(b, it).map((t) => {
       const st = tagStyle(DATA.settings, t);
       return `<span class="tag"${st.color ? ` style="color:${esc(st.color)}"` : ""}>${doc().tagIcons ? tagIconSvg(st) : ""}${esc(tagText(t))}</span>`;
     }).join("");
+    return h && tagRight(b) ? `<span class="tgs">${h}</span>` : h;
   }
+  // Name mit Tags: rechtsbündig stehen sie vorne (float), damit sie in der ersten Zeile rechts landen
+  const nameTags = (b, it) => { const t = tagsHtml(b, it); return tagRight(b) ? t + esc(itemName(b, it)) : esc(itemName(b, it)) + t; };
   // Beschreibung, die nur einen freigegebenen Tag wiederholt (z. B. „Alkoholfrei“), entfällt
   function descOf(b, it) {
     if (b.desc === "no") return "";
@@ -813,7 +820,7 @@ function startEditor(host, getHass) {
     const tag = tagsHtml(b, it), d = descOf(b, it);
     const o = b.ds || {}, dw = b.dpos === "inline" && b.dwrap !== false
       ? ` data-dw="1" data-bi="${o.indent != null && o.indent !== "" ? +o.indent : 0}" data-bt="${o.top != null && o.top !== "" ? +o.top : ""}"` : "";
-    return `<span class="nm${b.bold ? " b" : ""}">${esc(itemName(b, it))}${tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dw}${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
+    return `<span class="nm${b.bold ? " b" : ""}">${tagRight(b) ? tag + esc(itemName(b, it)) : esc(itemName(b, it)) + tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dw}${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
   }
   // Spaltenlinien der Preisliste: Standard an, nur zwischen Preisspalten, Akzentfarbe, 0,4 pt, vom Spaltenkopf bis zur letzten Zeile
   const VL0 = { on: true, mode: "prices", color: "green", w: 0.4, style: "solid", from: "head", ot: 0, ub: 0 };
@@ -1018,14 +1025,14 @@ function startEditor(host, getHass) {
     const h = `<div class="h2">${ht}</div>${info ? `<div class="h2i">${info}</div>` : ""}`;
     const empty = LISTS.includes(b.t) && !its.some((i) => !i.gap) ? `<div class="empty">Keine aktiven Produkte</div>` : "";
     if (b.t === "dishes") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), d = descOf(b, it);
-      return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}${tagsHtml(b, it)}</span><span class="p">${fp(it, p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
+      return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${nameTags(b, it)}</span><span class="p">${fp(it, p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
     if (b.t === "list") return h + empty + priceTable(b, its);
     if (b.t === "wine") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), lt = tr(it, "long_description") || tr(it, "description");
       const u1 = tr(it, "price_label"), two = p.p2 != null, u2 = two ? tr(it, "price2_label") : "";
       const wu = its.some((i) => !i.gap && (tr(i, "price_label") || (i.price2 != null && tr(i, "price2_label"))));
       const ws = wu ? ' style="grid-template-columns:1fr auto auto"' : "";
       const o = tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : "";
-      return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${esc(itemName(b, it))}${tagsHtml(b, it)}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fp(it, p.p)}</span>` +
+      return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${nameTags(b, it)}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fp(it, p.p)}</span>` +
         (two ? (b.flow === "full" ? "<span></span>" : o || "<span></span>") + (wu ? `<span class="u">${esc(u2)}</span>` : "") + `<span class="p">${fp(it, p.p2)}</span>` + (b.flow === "full" ? o : "") : o) + `${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
     if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(T(b.text))}</span><span class="p">${active(byId[b.item]) ? fp(byId[b.item], priceAt(byId[b.item]).p) : ""}</span></div>`;
     if (b.t === "hl") return renderHl(b);
@@ -1630,6 +1637,7 @@ function startEditor(host, getHass) {
       ${(() => { const on = docTags(), all = usedTags(DATA.items); return all.length ? `<div class="plist">${all.map((x) => { const st = tagStyle(DATA.settings, x.t);
         return `<label><input type="checkbox" data-dtag="${esc(x.key)}"${on.has(x.key) ? " checked" : ""}><span class="tag" style="margin-left:0${st.color ? `;color:${esc(st.color)}` : ""}">${tagIconSvg(st)}${esc(x.t)}</span><small>${x.n}</small></label>`; }).join("")}</div>` : `<p class="hint">Noch keine Tags an Produkten.</p>`; })()}
       <label class="chk"><input type="checkbox" data-k="d.tagIcons"${d.tagIcons ? " checked" : ""}>Symbol vor dem Text drucken</label>
+      <label class="f"><span>Position</span><select data-k="d.tagPos"><option value="">Direkt nach dem Namen</option><option value="right"${d.tagPos === "right" ? " selected" : ""}>Rechtsbündig (vor Größe/Preis)</option></select></label>
       <h4>Drucken</h4>
       <p class="hint">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
       <h4>Export / Import</h4>
@@ -1912,7 +1920,7 @@ function startEditor(host, getHass) {
   // Vorlage auf alle Blöcke einer Art anwenden. Blöcke, die von der bisherigen Vorlage abweichen (manuell
   // eingestellt, z. B. engere Abstände bei Pizza), werden nur nach ausdrücklicher Bestätigung je Einstellung geändert.
   const TPL_LABEL = { box: "Block-Abstände", im: "Abstand je Produkt", desc: "Beschreibungen", flow: "Umbruch", sub: "Kategorie-Untertitel", subPos: "Untertitel-Position",
-    bold: "Namen fett", tagx: "Ausgeblendete Tags", bottom: "Am Ende ausrichten", half: "Breite", rh: "Höhe je Produkt", bg: "Hintergrund", ac: "Akzent",
+    bold: "Namen fett", tagx: "Ausgeblendete Tags", tpos: "Position der Tags", bottom: "Am Ende ausrichten", half: "Breite", rh: "Höhe je Produkt", bg: "Hintergrund", ac: "Akzent",
     side: "Foto-Seite", iw: "Fotobreite", fs: "Schriftgröße Name", fsC: "Schriftgröße Kategorie", fsD: "Schriftgröße Beschreibung", fsP: "Schriftgröße Preis", noCat: "Kategoriezeile ausblenden", gap: "Abstand dazwischen" };
   const BOXN = { mt: "außen oben", mr: "außen rechts", mb: "außen unten", ml: "außen links", pt: "innen oben", pr: "innen rechts", pb: "innen unten", pl: "innen links", t: "vor", b: "nach", g: "zwischen" };
   const tplVal = (v) => v === undefined || v === "" ? "Standard" : v === true ? "ja" : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? (Object.entries(v).map(([k, x]) => `${BOXN[k] || k} ${fmtN(x)}`).join(", ") || "Standard") : String(v).replace(".", ",");

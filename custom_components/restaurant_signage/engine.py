@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -544,6 +545,23 @@ def category_fields(cat: dict[str, Any] | None) -> dict[str, str]:
     }
 
 
+def tag_list(item: dict[str, Any], settings: dict[str, Any]) -> list[dict[str, str]]:
+    """Tags of an item with colour, symbol (svg path) and English text from settings["tag_styles"] (frontend/tags.js)."""
+    styles = settings.get("tag_styles") or {}
+    raw = item.get("tags") or ""
+    parts = raw if isinstance(raw, list) else re.split(r"[,;]", str(raw))
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for tag in (str(p).strip() for p in parts):
+        key = tag.lower()
+        if not tag or key in seen:
+            continue
+        seen.add(key)
+        st = styles.get(key) or {}
+        out.append({"key": key, "t": tag, "en": st.get("en") or tag, "color": st.get("color") or "", "path": st.get("path") or ""})
+    return out
+
+
 def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day: date | None = None) -> dict[str, Any]:
     """Data fields of an item as used by layout templates (prices valid on ``day``)."""
     settings = data["settings"]
@@ -572,6 +590,7 @@ def item_fields(item: dict[str, Any], data: dict[str, Any], media_url: str, day:
         "price_from_en": "from" if item.get("price_from") else "",
         "allergens": _allergens(item.get("allergens", "")),
         "tags": item.get("tags", ""),
+        "tag_list": tag_list(item, settings),
         "badge": item.get("badge", ""),
         "image": image,
         "restaurant": settings.get("restaurant_name", ""),

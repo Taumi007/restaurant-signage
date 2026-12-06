@@ -5,7 +5,7 @@ import {
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening, englishItemFields, categoryFields } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
-import { tagList as tagsOfV, tagKey, tagStyle, usedTags as usedTagsOf, mdiPath, TAG_ICON_HINTS } from "./tags.js";
+import { tagList as tagsOfV, tagKey, tagStyle, tagItems, usedTags as usedTagsOf, mdiPath, TAG_ICON_HINTS } from "./tags.js";
 import { num_, priceHist, priceEntryAt, plannedPrices as plannedAt, formatPrice, PRICE_FROM } from "./prices.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
 
@@ -162,6 +162,7 @@ class SignagePanel extends HTMLElement {
       id: item.id, name: item.name || "", description: item.description || "",
       origin: item.origin || "", long_description: item.long_description || "",
       ...englishItemFields(item), ...categoryFields(this.data.categories.find((c) => c.id === item.category)),
+      tag_list: tagItems(item, this.data.settings),
       type: { food: "Speisen", drink: "Getränke" }[item.type] || item.type || "",
       category: this.catName(item.category), price: this.formatPrice(item.price), price_raw: item.price,
       price_regular: "", price2_regular: "", on_sale: false,

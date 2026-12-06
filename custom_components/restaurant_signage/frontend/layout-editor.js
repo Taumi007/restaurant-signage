@@ -1,9 +1,10 @@
 // Layer based layout editor.
 import { FONT_WEIGHTS, h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts, categoryFields } from "./render.js";
+import { usedTags } from "./tags.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
-const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste" };
+const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste", tags: "Tags" };
 const SIZE_PRESETS = [
   ["3840x2160", "4K Querformat 3840×2160"], ["2160x3840", "4K Hochformat 2160×3840"],
   ["1920x1080", "Full HD Querformat"], ["1080x1920", "Full HD Hochformat"], ["custom", "Benutzerdefiniert"],
@@ -12,7 +13,7 @@ const SHOW_IF = [
   ["", "Immer"], ["highlighted", "Nur bei Aktion/Hervorhebung"], ["not_highlighted", "Nur ohne Hervorhebung"],
   ["has_image", "Nur wenn Foto vorhanden"], ["no_image", "Nur wenn kein Foto"], ["has_description", "Nur mit Beschreibung"],
   ["has_origin", "Nur mit Herkunft"], ["has_long_description", "Nur mit Langtext"], ["no_long_description", "Nur ohne Langtext"],
-  ["has_price2", "Nur mit 2. Preis"], ["has_badge", "Nur mit Badge"], ["has_allergens", "Nur mit Allergenen"],
+  ["has_price2", "Nur mit 2. Preis"], ["has_badge", "Nur mit Badge"], ["has_allergens", "Nur mit Allergenen"], ["has_tags", "Nur mit Tags"],
   ["on_sale", "Nur bei Aktionspreis"], ["not_on_sale", "Nur ohne Aktionspreis"],
 ];
 const GENERIC_FONTS = ["sans-serif", "serif", "monospace", "system-ui", "cursive"];
@@ -29,6 +30,7 @@ const P = {
   ellipse: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z",
   line: "M4.2 18.4L18.4 4.2l1.4 1.4L5.6 19.8z",
   list: "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z",
+  tag: "M21.41 11.58l-9-9A2 2 0 0011 2H4a2 2 0 00-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58s1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41s-.23-1.06-.59-1.42zM5.5 7A1.5 1.5 0 014 5.5 1.5 1.5 0 015.5 4 1.5 1.5 0 017 5.5 1.5 1.5 0 015.5 7z",
   effect: "M11 2h2v20h-2zM2 11h20v2H2zM4.93 6.34l1.41-1.41 12.73 12.73-1.41 1.41zM17.66 4.93l1.41 1.41L6.34 19.07l-1.41-1.41z",
   alignLeft: "M3 4h18v2H3zM3 9h12v2H3zM3 14h18v2H3zM3 19h12v2H3z",
   alignCenter: "M3 4h18v2H3zM6 9h12v2H6zM3 14h18v2H3zM6 19h12v2H6z",
@@ -508,6 +510,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       line: { stroke: "#ffffff", stroke_width: 8, h: 0 },
       effect: { ...EFFECT_DEFAULTS, x: 0, y: 0, w: lay.width, h: lay.height, opacity: 0.8, name: "Schneefall" },
       list: listDefaults(),
+      tags: { font_family: "sans-serif", font_size: Math.round(lay.height / 27), font_weight: "600", style: "fill", icons: true, color: "#039be5",
+        text_color: "#ffffff", align: "left", valign: "top", h: Math.round(lay.height / 12) },
     }[type];
     const l = { ...base, ...defaults, ...extra };
     lay.layers.push(l);
@@ -515,6 +519,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     else if (type === "image") propTab = "image";
     else if (type === "effect") propTab = "effect";
     else if (type === "list") { propTab = "list"; listCol = 0; }
+    else if (type === "tags") propTab = "tags";
     else propTab = "shape";
     markDirty();
     select(l.id);
@@ -715,6 +720,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         tbb(P.ellipse, "Ellipse", () => addLayer("ellipse")),
         tbb(P.line, "Linie", () => addLayer("line")),
         tbb(P.effect, "Effekt (z. B. Schneefall, liegt immer ganz vorne)", () => addLayer("effect")),
+        lay.purpose === "list" ? null : tbb(P.tag, "Tags des Produkts (z. B. scharf, vegan) mit Farbe und Symbol", () => addLayer("tags")),
         lay.purpose === "list" ? tbb(P.list, "Produktliste (alle Produkte der Kategorie, eine Zeile pro Produkt)", () => addLayer("list")) : null),
     );
   }
@@ -794,6 +800,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (["rect", "ellipse", "line"].includes(l.type)) tabs.push(["shape", "Form"]);
     if (l.type === "effect") tabs.push(["effect", "Effekt"]);
     if (l.type === "list") tabs.push(["list", "Liste"]);
+    if (l.type === "tags") tabs.push(["tags", "Tags"]);
     tabs.push(["pos", "Position"]);
     if (!tabs.some(([k]) => k === propTab)) propTab = tabs[0][0];
     propPane.append(h("div", { class: "tabs" }, tabs.map(([k, label]) =>
@@ -807,6 +814,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (propTab === "shape") body.append(...shapeTab(l));
     if (propTab === "effect") body.append(...effectTab(l));
     if (propTab === "list") body.append(...listTab(l));
+    if (propTab === "tags") body.append(...tagsTab(l));
   }
 
   function effectTab(l) {
@@ -968,6 +976,32 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         field("Rahmen px", num(l, "stroke_width", { onChange: onCh }))),
       field("Hintergrund bei „Einpassen“", color(l, "fill", { onChange: onCh })),
     ].filter(Boolean);
+  }
+
+  function tagsTab(l) {
+    const rch = () => { onCh(); renderRibbon(); };
+    const used = usedTags(app.data.items).map((x) => [x.key, x.t]);
+    return [
+      h("p", { class: "muted", style: { fontSize: "12px", marginTop: 0 } }, "Zeigt die Tags des Produkts. Farbe, Symbol und englischer Text: Einstellungen → Tags."),
+      h("div", { class: "two" },
+        field("Schriftart", fontSelect(l, rch)),
+        field("Größe (px)", num(l, "font_size", { onChange: rch }))),
+      h("div", { class: "two" },
+        field("Stärke", sel(l, "font_weight", WEIGHTS, { onChange: rch })),
+        field("Sprache", sel(l, "lang", [["", "Deutsch"], ["en", "Englisch"]], { onChange: onCh }))),
+      field("Darstellung", sel(l, "style", [["fill", "Farbfläche (Pille)"], ["outline", "Rahmen in Tag-Farbe"], ["text", "Nur Text in Tag-Farbe"]], { onChange: onCh })),
+      h("div", { class: "multicheck", style: { margin: "-2px 0 8px" } },
+        check(l, "icons", "Symbol anzeigen", { onChange: onCh }),
+        check(l, "uppercase", "Großbuchstaben", { onChange: onCh })),
+      h("div", { class: "two" },
+        field("Horizontal", sel(l, "align", [["left", "Links"], ["center", "Mitte"], ["right", "Rechts"]], { onChange: onCh })),
+        field("Vertikal", sel(l, "valign", [["top", "Oben"], ["middle", "Mitte"], ["bottom", "Unten"]], { onChange: onCh }))),
+      field("Abstand zwischen Tags (px, leer = automatisch)", num(l, "gap", { onChange: onCh })),
+      h("div", { class: "two" },
+        field("Farbe ohne eigene Tag-Farbe", color(l, "color", { onChange: onCh })),
+        field("Schrift auf Farbfläche", color(l, "text_color", { onChange: onCh }))),
+      field("Nur diese Tags (leer = alle)", used.length ? multiCheck(l.only, used, (v) => { if (v.length) l.only = v; else delete l.only; onCh(); }) : h("span", { class: "muted" }, "Noch keine Tags an Produkten")),
+    ];
   }
 
   function shapeTab(l) {

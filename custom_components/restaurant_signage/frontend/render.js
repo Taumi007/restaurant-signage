@@ -124,6 +124,7 @@ export function layerVisible(layer, data) {
     case "has_price2": return !!d.price2;
     case "has_badge": return !!d.badge;
     case "has_allergens": return !!d.allergens;
+    case "has_tags": return Array.isArray(d.tag_list) && d.tag_list.length > 0;
     case "on_sale": return !!d.on_sale;
     case "not_on_sale": return !d.on_sale;
     default: return true;
@@ -264,6 +265,71 @@ function drawText(ctx, l, data) {
       if (l.strike) ctx.fillRect(lx, baseline - size * 0.3, w, t);
     }
   });
+}
+
+/**
+ * Tags of the product ({tag_list}: colour, symbol and English text from Einstellungen → Tags) as pills,
+ * outlined labels or coloured text; wraps into several rows within the layer's width.
+ */
+function drawTags(ctx, l, data, opts = {}) {
+  let list = Array.isArray(data && data.tag_list) ? data.tag_list : [];
+  const only = (l.only || []).map((t) => String(t).toLowerCase());
+  if (only.length) list = list.filter((t) => only.includes(t.key));
+  const ph = !list.length && opts.placeholders;
+  if (ph) list = [{ key: "", t: "Tags", en: "Tags", color: "", path: "" }];
+  if (!list.length) return;
+  const size = Number(l.font_size) || 40, style = l.style || "fill", icons = l.icons !== false;
+  ctx.font = fontString(l, size);
+  const padX = style === "text" ? 0 : size * 0.5, padY = style === "text" ? 0 : size * 0.28;
+  const ic = size * 1.05, icGap = size * 0.3, gap = l.gap !== undefined && l.gap !== "" && l.gap !== null ? Number(l.gap) : size * 0.4;
+  const lh = size * 1.25 + padY * 2;
+  const items = list.map((t) => {
+    let label = l.lang === "en" ? t.en || t.t : t.t;
+    if (l.uppercase) label = label.toUpperCase();
+    const hasIc = icons && !!t.path;
+    return { t, label, hasIc, w: padX * 2 + ctx.measureText(label).width + (hasIc ? ic + icGap : 0) };
+  });
+  const rows = [];
+  let row = [], rw = 0;
+  for (const it of items) {
+    if (row.length && rw + gap + it.w > l.w) { rows.push({ row, rw }); row = []; rw = 0; }
+    rw += (row.length ? gap : 0) + it.w;
+    row.push(it);
+  }
+  rows.push({ row, rw });
+  const total = rows.length * lh + (rows.length - 1) * gap;
+  let y = l.valign === "middle" ? l.y + (l.h - total) / 2 : l.valign === "bottom" ? l.y + l.h - total : l.y;
+  if (ph) ctx.globalAlpha *= 0.5;
+  for (const r of rows) {
+    let x = l.align === "center" ? l.x + (l.w - r.rw) / 2 : l.align === "right" ? l.x + l.w - r.rw : l.x;
+    for (const it of r.row) {
+      const col = cssColor(it.t.color || l.color || "#ffffff");
+      let fg = col;
+      if (style === "fill") {
+        roundRectPath(ctx, x, y, it.w, lh, lh / 2);
+        ctx.fillStyle = col; ctx.fill();
+        fg = cssColor(l.text_color || "#ffffff");
+      } else if (style === "outline") {
+        const bw = Math.max(1, size * 0.08);
+        roundRectPath(ctx, x + bw / 2, y + bw / 2, it.w - bw, lh - bw, (lh - bw) / 2);
+        ctx.strokeStyle = col; ctx.lineWidth = bw; ctx.stroke();
+      }
+      ctx.fillStyle = fg;
+      let tx = x + padX;
+      if (it.hasIc) {
+        ctx.save();
+        ctx.translate(tx, y + (lh - ic) / 2);
+        ctx.scale(ic / 24, ic / 24);
+        try { ctx.fill(new Path2D(it.t.path)); } catch (e) { /* ungültige Zeichnung */ }
+        ctx.restore();
+        tx += ic + icGap;
+      }
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(it.label, tx, y + lh / 2 + size * 0.04);
+      x += it.w + gap;
+    }
+    y += lh + gap;
+  }
 }
 
 /**
@@ -471,6 +537,9 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
           break;
         case "list":
           drawList(ctx, l, data, opts);
+          break;
+        case "tags":
+          drawTags(ctx, l, data, opts);
           break;
       }
     } catch (e) {

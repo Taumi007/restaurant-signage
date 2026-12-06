@@ -12,6 +12,18 @@ const cleanPath = (p) => String(p || "").replace(/[^0-9a-zA-Z .,-]/g, "");
 /** Symbol als SVG-Text (für innerHTML), "" ohne Symbol. */
 export const tagIconSvg = (st, cls = "ti") => st && st.path
   ? `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${cleanPath(st.path)}"/></svg>` : "";
+/** Tags eines Produkts für die Fernseher ({tag_list} der Datenfelder) – gleich wie engine.tag_list. */
+export function tagItems(item, settings) {
+  const st = (settings && settings.tag_styles) || {}, seen = new Set(), out = [];
+  for (const t of tagList(item && item.tags)) {
+    const k = tagKey(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const s = st[k] || {};
+    out.push({ key: k, t, en: s.en || t, color: s.color || "", path: s.path || "" });
+  }
+  return out;
+}
 /** Alle Tags der Produkte: [{ key, t (Schreibweise), n (Anzahl) }], häufigste zuerst. */
 export function usedTags(items) {
   const m = new Map();
