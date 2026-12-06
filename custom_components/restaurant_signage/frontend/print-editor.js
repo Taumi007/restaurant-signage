@@ -111,6 +111,9 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .menu{position:fixed;z-index:50;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:10px;padding:5px;box-shadow:0 10px 30px #000a;min-width:260px}
 .menu button{display:flex;width:100%;align-items:center;gap:9px;border:0;background:none;padding:6px 9px;border-radius:7px;cursor:pointer;text-align:left}
 .menu button:hover{background:var(--ui-panel2)}
+.menu.ctx{min-width:230px}
+.menu button:disabled{opacity:.4;cursor:default;background:none}
+.menu .msep{height:1px;background:var(--ui-line);margin:4px 6px}
 .modal-back{position:fixed;inset:0;background:#000a;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
 .modal{background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:12px;width:min(820px,100%);max-height:90vh;display:flex;flex-direction:column}
 .modal .mh{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--ui-line)}
@@ -203,6 +206,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .tag{display:inline-block;font-size:.72em;color:var(--green);border:.25mm solid currentColor;border-radius:1mm;padding:0 .9mm;margin-left:1.6mm;line-height:1.35;vertical-align:.08em;text-transform:lowercase;font-weight:400}
 .wine{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
 .wine .o,.wine .l{grid-column:1}
+.wine.flow .o,.wine.flow .l{grid-column:1 / -1}
 .rec{display:grid;grid-template-columns:1fr auto;column-gap:8mm}
 .halves{display:grid;grid-template-columns:1fr 1fr;column-gap:8mm}
 .hl{display:flex;flex-direction:column;gap:var(--hgap,0mm)}
@@ -219,13 +223,15 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .hlr .n{font-size:var(--hfs);line-height:1.08;margin:1.2mm 0 2.4mm}
 .hlr .ln{width:16mm;border-top:.7mm solid var(--hac);margin-bottom:2.6mm}
 .hlr .d{font-size:calc(var(--hfs) * .42);line-height:1.35;color:#e9e2d8}
-.hlr .p{color:var(--hac);font-size:calc(var(--hfs) * 1.05);font-weight:800;margin-top:auto;padding-top:3mm;font-variant-numeric:tabular-nums}
+.hlr .p{color:var(--hac);font-size:calc(var(--hfs) * 1.05);font-weight:800;padding-top:3mm;font-variant-numeric:tabular-nums}
 .hlr .ph{color:#fff8;font-size:9pt;display:flex;align-items:center;justify-content:center}
 .desk.dark .hlr{background:color-mix(in srgb,var(--hbg) 70%,#000)}
 .page .blk.im .dish,.page .blk.im .wine{padding:var(--it) 0 var(--ib)!important;margin:0!important}
 .page .blk.im .dish > :last-child,.page .blk.im .wine > :last-child{margin-bottom:0!important}
 .page .blk.im .dish .p{align-self:start}
-.page .blk.im .pt{row-gap:calc(var(--it) + var(--ib))!important;padding-top:var(--it)!important;margin-bottom:calc(var(--ib) + 1mm)!important}
+.page .blk.im .dish + .dish,.page .blk.im .wine + .wine{margin-top:var(--ig)!important}
+.page .blk.im .pt + .pt{margin-top:var(--ig)!important}
+.page .blk.im .pt{row-gap:calc(var(--it) + var(--ib) + var(--ig))!important;padding-top:var(--it)!important;margin-bottom:calc(var(--ib) + 1mm)!important}
 .empty{color:var(--muted);font-style:italic;font-size:8pt}
 .free{position:absolute;top:0;bottom:0;z-index:2}
 .free.sel{outline:1.5px dashed var(--green);outline-offset:-3px}
@@ -741,7 +747,7 @@ function startEditor(host, getHass) {
       return `<div class="dish${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${d ? `<span class="d">${esc(d)}</span>` : ""}</div>`; }).join("");
     if (b.t === "list") return h + empty + priceTable(b, its);
     if (b.t === "wine") return h + empty + its.filter((i) => !i.gap).map((it) => { const p = priceAt(it), lt = tr(it, "long_description") || tr(it, "description");
-      return `<div class="wine"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : ""}${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
+      return `<div class="wine${b.flow === "full" ? " flow" : ""}"><span class="n">${esc(itemName(b, it))}</span><span class="p">${fmt(p.p)}</span>${tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : ""}${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
     if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(T(b.text))}</span><span class="p">${active(byId[b.item]) ? fmt(priceAt(byId[b.item]).p) : ""}</span></div>`;
     if (b.t === "hl") return renderHl(b);
     if (b.t === "note") return `<div class="note">${esc(T(b.text))}</div>`;
@@ -770,7 +776,7 @@ function startEditor(host, getHass) {
     }).join("") + `</div>`;
   }
   // Abstand je Produkt (gleichmäßig, egal ob mit oder ohne Beschreibung): Block > Dokument
-  const imOf = (b) => { if (!["dishes", "list", "wine"].includes(b.t)) return null; const v = b.im || doc().im; return v && (v.t != null || v.b != null) ? { t: +v.t || 0, b: +v.b || 0 } : null; };
+  const imOf = (b) => { if (!["dishes", "list", "wine"].includes(b.t)) return null; const v = b.im || doc().im; return v && (v.t != null || v.b != null || v.g != null) ? { t: +v.t || 0, b: +v.b || 0, g: +v.g || 0 } : null; };
 
   // Außen-/Innenabstand je Block: Dokument-Standard (d.box), pro Block überschreibbar (b.box)
   const BOX = [["mt", "Oben"], ["mr", "Rechts"], ["mb", "Unten"], ["ml", "Links"], ["pt", "Oben"], ["pr", "Rechts"], ["pb", "Unten"], ["pl", "Links"]];
@@ -784,7 +790,7 @@ function startEditor(host, getHass) {
   const blk = (b) => {
     const im = imOf(b);
     let st0 = blkStyle(b);
-    if (im) { const v = `--it:${im.t}mm;--ib:${im.b}mm;`; st0 = st0 ? st0.replace(' style="', ` style="${v}`) : ` style="${v}"`; }
+    if (im) { const v = `--it:${im.t}mm;--ib:${im.b}mm;--ig:${im.g}mm;`; st0 = st0 ? st0.replace(' style="', ` style="${v}`) : ` style="${v}"`; }
     return `<div class="blk${S.sel === b.id && !S.el ? " sel" : ""}${im ? " im" : ""}" data-id="${b.id}"${st0}>${renderBlock(b)}</div>`;
   };
   function renderBody(bs) {
@@ -1223,7 +1229,7 @@ function startEditor(host, getHass) {
         <p class="hint" style="margin-top:-4px">„${esc(cat.subtitle)}“ – automatisch: kurze Zusätze in der Überschrift, längere Infotexte in der Zeile darunter, weg wenn gleich der Größe.</p>`;
       h += `<label class="f"><span>Wort am Namensanfang weglassen</span><input type="text" data-k="b.strip" placeholder="z. B. Spaghetti" value="${esc(b.strip || "")}"></label>`;
       h += `<label class="f"><span>Breite</span><select data-k="b.half"><option value="">Volle Breite</option><option value="L"${b.half === "L" ? " selected" : ""}>Halbe Breite – linke Spalte</option><option value="R"${b.half === "R" ? " selected" : ""}>Halbe Breite – rechte Spalte</option></select></label>`;
-      if (b.t === "dishes") h += `<label class="f"><span>Beschreibung umbrechen</span><select data-k="b.flow"><option value="">Vor dem Preis</option><option value="full"${b.flow === "full" ? " selected" : ""}>Bis unter den Preis</option></select></label>`;
+      if (b.t === "dishes" || b.t === "wine") h += `<label class="f"><span>${b.t === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span><select data-k="b.flow"><option value="">Vor dem Preis</option><option value="full"${b.flow === "full" ? " selected" : ""}>Bis unter den Preis</option></select></label>`;
       if (b.t !== "wine") h += `<label class="f"><span>Produktbeschreibungen</span><select data-k="b.desc"><option value="">Anzeigen</option><option value="no"${b.desc === "no" ? " selected" : ""}>Ausblenden</option></select></label>`;
       if (b.t === "list") {
         h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span><select data-k="b.tag"><option value="">Automatisch (nicht in alkoholfreien Kategorien)</option><option value="always"${b.tag === "always" ? " selected" : ""}>Immer</option><option value="never"${b.tag === "never" ? " selected" : ""}>Nie</option></select></label>`;
@@ -1250,8 +1256,9 @@ function startEditor(host, getHass) {
   }
   function imBlock(scope, v, dflt) {
     const ph = (k) => dflt[k] != null ? String(dflt[k]) : "Textstil";
-    return `<h4>Abstand je Produkt (mm)</h4><div class="f2"><label class="f"><span>Oben</span><input type="number" step="0.1" min="0" data-im="${scope}:t" value="${v.t ?? ""}" placeholder="${ph("t")}"></label><label class="f"><span>Unten</span><input type="number" step="0.1" min="0" data-im="${scope}:b" value="${v.b ?? ""}" placeholder="${ph("b")}"></label></div>
-      <p class="hint" style="margin-top:-4px">Fester Abstand über und unter jedem Produkt – gleich, ob es eine Beschreibung hat oder nicht. ${scope === "d" ? "Gilt für Gerichte, Preislisten und Weine; leer = Abstände aus den Textstilen." : "Leer = Standard aus „Dokument“ bzw. Textstile."}</p>`;
+    const f = (k, n) => `<label class="f"><span>${n}</span><input type="number" step="0.1" min="0" data-im="${scope}:${k}" value="${v[k] ?? ""}" placeholder="${k === "g" && dflt[k] == null ? "0" : ph(k)}"></label>`;
+    return `<h4>Abstand je Produkt (mm)</h4><div class="f3">${f("t", "Vor")}${f("b", "Nach")}${f("g", "Zwischen")}</div>
+      <p class="hint" style="margin-top:-4px">„Vor“/„Nach“: fester Abstand über und unter jedem Produkt – gleich, ob es eine Beschreibung hat oder nicht. „Zwischen“: zusätzlicher leerer Bereich nur zwischen zwei Produkten (nicht vor dem ersten, nicht nach dem letzten). ${scope === "d" ? "Gilt für Gerichte, Preislisten und Weine; leer = Abstände aus den Textstilen." : "Leer = Standard aus „Dokument“ bzw. Textstile."}</p>`;
   }
   function hlFields(b) {
     const ids = b.ids || [];
@@ -1548,7 +1555,7 @@ function startEditor(host, getHass) {
       const tp = work[cur] || (work[cur] = {});
       L.innerHTML = TPL_TYPES.map((t) => `<button class="row${t === cur ? " on" : ""}" data-tt="${t}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg><span class="t">${TYPES[t].n}</span>${Object.keys(work[t] || {}).length ? `<span class="m">angepasst</span>` : ""}</button>`).join("");
       let h = `<h3 style="margin-top:0">${TYPES[cur].n}</h3><p class="hint">So wird ein neu eingefügter Block dieser Art angelegt. Bestehende Blöcke ändern sich nicht – dort „Auf Standard zurücksetzen“.</p>`;
-      if (cur === "dishes") h += `<label class="f"><span>Beschreibung umbrechen</span>${sel("flow", [["", "Vor dem Preis"], ["full", "Bis unter den Preis"]], tp.flow)}</label>`;
+      if (cur === "dishes" || cur === "wine") h += `<label class="f"><span>${cur === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span>${sel("flow", [["", "Vor dem Preis"], ["full", "Bis unter den Preis"]], tp.flow)}</label>`;
       if (cur === "hl") h += hlOpts("t", tp, (k) => `data-th="${k}"`);
       if (cur === "dishes" || cur === "list") h += `<label class="f"><span>Produktbeschreibungen</span>${sel("desc", [["", "Anzeigen"], ["no", "Ausblenden"]], tp.desc)}</label>`;
       if (cur === "list") h += `<label class="f"><span>Kennzeichnung „alkoholfrei“</span>${sel("tag", [["", "Automatisch"], ["always", "Immer"], ["never", "Nie"]], tp.tag)}</label><label class="chk"><input type="checkbox" data-t="bold"${tp.bold ? " checked" : ""}>Produktnamen fett</label>`;
@@ -1560,7 +1567,8 @@ function startEditor(host, getHass) {
       const dflt = doc().box || {};
       h += `<h4>Abstände (mm)</h4>` + boxFields("t", tp.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
       h += `<p class="hint">Leer = Block-Abstände des Dokuments. Textgrößen und Abstände der Texte selbst: Reiter „Textstile“.</p>`;
-      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset><svg class="i s"><use href="#i-reset"/></svg>Vorlage leeren</button></div>`;
+      const nAll = doc().blocks.filter((x) => x.t === cur).length;
+      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset><svg class="i s"><use href="#i-reset"/></svg>Vorlage leeren</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Darstellung aller ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen; Kategorie, Produkte und Texte bleiben"><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
       M.innerHTML = h;
       L.querySelectorAll("[data-tt]").forEach((bt) => { bt.onclick = () => { cur = bt.dataset.tt; form(); }; });
       M.querySelectorAll("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
@@ -1595,6 +1603,12 @@ function startEditor(host, getHass) {
         preview();
       }));
       M.querySelector("[data-treset]").onclick = () => { work[cur] = {}; form(); };
+      M.querySelector("[data-tall]").onclick = () => {
+        const tp2 = work[cur] || {}, bs = doc().blocks.filter((x) => x.t === cur);
+        for (const x of bs) { for (const k of TPL_KEYS) delete x[k]; for (const k of TPL_KEYS) if (tp2[k] !== undefined && tp2[k] !== "") x[k] = clone(tp2[k]); }
+        save(); renderPages(); renderOutline(); inspector();
+        flash(`Vorlage auf ${bs.length} Block/Blöcke angewendet`);
+      };
       preview();
     };
     PV.addEventListener("mousemove", (e) => guideInfo(e, true));
@@ -1730,6 +1744,57 @@ function startEditor(host, getHass) {
     m.querySelectorAll("button").forEach((bt) => { bt.onclick = () => { m.remove(); const nb = opts[+bt.dataset.i][1](); if (nb.t === "header") { nb.id = newId("b"); nb.els.forEach((e) => { e.id = newId("e"); }); doc().blocks.unshift(nb); S.sel = nb.id; S.el = null; render(); } else addB(nb); }; });
     host.appendChild(m);
     setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
+  }
+  // Kontextmenü (Rechtsklick) in Gliederung und Vorschau
+  function ctxMenu(x, y, onItem) {
+    document.querySelectorAll(".menu").forEach((m) => m.remove());
+    const d = doc(), [b, e] = findEl(S.sel, S.el);
+    const act = (a) => () => { const n = document.querySelector(`#insp [data-act="${a}"]`); if (n) n.click(); };
+    const items = [];
+    const sep = () => items.push(null);
+    const add = (label, icon, fn, on = true) => items.push([label, icon, fn, on]);
+    const fakeAnchor = { getBoundingClientRect: () => ({ left: x, bottom: y }) };
+    if (onItem && e) {
+      add("Duplizieren", "i-copy", () => document.getElementById("tbDup").click());
+      add("Horizontal zentrieren", "i-ac", act("centerX"));
+      add("Vertikal zentrieren", "i-ac", act("centerY"));
+      sep(); add("Entfernen", "i-trash", () => document.getElementById("tbDel").click());
+    } else if (onItem && b) {
+      const i = d.blocks.indexOf(b);
+      add("Block danach einfügen …", "i-plus", () => addMenu(fakeAnchor));
+      add("Seitenumbruch danach", "i-break", () => addB(PB()));
+      add("Spaltenumbruch danach", "i-colbreak", () => addB(CB()));
+      sep();
+      add("Nach oben", "i-up", () => moveBlock(-1), i > 0 && b.t !== "header" && d.blocks[i - 1].t !== "header");
+      add("Nach unten", "i-down", () => moveBlock(1), i < d.blocks.length - 1 && b.t !== "header");
+      if (b.t !== "header" && b.t !== "break") add("Duplizieren", "i-copy", () => dupBlock(b));
+      if (TPL_TYPES.includes(b.t)) {
+        sep();
+        add("Auf Standard zurücksetzen", "i-reset", act("resetTpl"));
+        add("Als Vorlage speichern", "i-tpl", act("saveTpl"));
+        if (b.box && Object.keys(b.box).length) add("Abstände auf Standard", "i-guides", act("resetBox"));
+      }
+      sep(); add("Entfernen", "i-trash", () => document.getElementById("tbDel").click());
+    } else {
+      add("Block einfügen …", "i-plus", () => addMenu(fakeAnchor));
+      add("Seitenumbruch", "i-break", () => addB(PB()));
+      add("Spaltenumbruch", "i-colbreak", () => addB(CB()));
+      sep();
+      add(S.guides ? "Abstände ausblenden" : "Abstände anzeigen", "i-guides", () => document.getElementById("tbGuides").click());
+      add("Vorlagen …", "i-tpl", () => tplEditor());
+    }
+    while (items.length && items[items.length - 1] === null) items.pop();
+    const m = document.createElement("div");
+    m.className = "menu ctx";
+    m.innerHTML = items.map((it, n) => it === null ? `<div class="msep"></div>` : `<button data-i="${n}"${it[3] ? "" : " disabled"}><svg class="i s"><use href="#${it[1]}"/></svg>${it[0]}</button>`).join("");
+    m.querySelectorAll("button").forEach((bt) => { bt.onclick = () => { m.remove(); items[+bt.dataset.i][2](); }; });
+    host.appendChild(m);
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.min(x, window.innerWidth - r.width - 8) + "px";
+    m.style.top = Math.min(y, window.innerHeight - r.height - 8) + "px";
+    const off = (ev) => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off, true); document.removeEventListener("keydown", esc2, true); } };
+    const esc2 = (ev) => { if (ev.key === "Escape") { m.remove(); document.removeEventListener("pointerdown", off, true); document.removeEventListener("keydown", esc2, true); } };
+    setTimeout(() => { document.addEventListener("pointerdown", off, true); document.addEventListener("keydown", esc2, true); }, 0);
   }
   const insertAt = () => { const a = doc().blocks; return S.sel ? a.findIndex((x) => x.id === S.sel) + 1 : a.length; };
   const addB = (b) => { if (TPL_TYPES.includes(b.t)) { applyTpl(b); const tt = tplOf(b.t).text; if (tt && (tt.de || tt.en) && b.text) b.text = clone(tt); } b.id = newId("b"); (b.els || []).forEach((e) => { e.id = newId("e"); }); doc().blocks.splice(insertAt(), 0, b); S.sel = b.id; S.el = null; S.tab = "sel"; render(); };
@@ -1873,7 +1938,7 @@ function startEditor(host, getHass) {
       window.print();
     };
     document.getElementById("newDoc").onclick = () => {
-      const d = defaultDoc("Neues Dokument", "a4p");
+      const d = mkDoc("Neues Dokument", "a4p", []);
       DOCS[d.id] = d; S.doc = d.id; S.sel = S.el = null; S.tab = "doc"; render();
     };
     document.getElementById("addBreak").onclick = () => addB(PB());
@@ -1913,6 +1978,18 @@ function startEditor(host, getHass) {
       if (n) n.scrollIntoView({ behavior: "smooth", block: "end" });
     };
     document.getElementById("tbTpl").onclick = () => tplEditor();
+    host.addEventListener("contextmenu", (ev) => {
+      const row = ev.target.closest("#outline .row[data-id], #outline .row[data-el]");
+      const elN = ev.target.closest("#pages .el[data-el]");
+      const blkN = ev.target.closest("#pages .blk[data-id], #pages .free[data-id], #pages .head[data-id]");
+      const inPages = ev.target.closest("#pages, #desk");
+      if (!row && !elN && !blkN && !inPages) return;
+      ev.preventDefault();
+      if (row) select(row.dataset.id, row.dataset.el || null);
+      else if (elN) select(elN.dataset.b, elN.dataset.el);
+      else if (blkN) select(blkN.dataset.id, null);
+      ctxMenu(ev.clientX, ev.clientY, !!(row || elN || blkN));
+    });
     document.getElementById("tbGuides").onclick = () => { S.guides = !S.guides; saveUi(); drawGuides(); guideInfo(null); };
     document.getElementById("zoomIn").onclick = () => setZoom(Math.round(S.zoom * 1.2 * 20) / 20);
     document.getElementById("zoomOut").onclick = () => setZoom(Math.round(S.zoom / 1.2 * 20) / 20);

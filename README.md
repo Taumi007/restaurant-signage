@@ -135,6 +135,12 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
   Foto links/rechts/abwechselnd, Höhe je Produkt, Farben und Schriftgröße einstellbar.
 * **Abstand je Produkt** (Gerichte, Preislisten, Weine): fester Abstand über/unter jedem Produkt, damit Produkte mit
   und ohne Beschreibung gleichmäßig stehen – Standard unter *Dokument*, pro Block und in den Vorlagen überschreibbar.
+  „Zwischen“ fügt zusätzlich einen leeren Bereich nur zwischen zwei Produkten ein.
+* Vorlagen-Editor: „Auf alle Blöcke anwenden“ setzt alle Blöcke dieser Art im Dokument auf die Vorlage.
+* Weine: Herkunft & Langtext wahlweise vor dem Preis oder bis unter den Preis umbrechen.
+* Kontextmenüs (Rechtsklick) in Gliederung und Vorschau: einfügen, Umbrüche, verschieben, duplizieren,
+  auf Standard zurücksetzen, als Vorlage speichern, zentrieren, entfernen.
+* „Neu“ legt ein leeres Dokument mit einer Seite an.
 * **Export / Import** (*Dokument*): Vorlagen und wahlweise Dokumente als JSON, z. B. vom Echt- ins Testsystem.
   Fehlen nach dem Import Produkte oder Kategorien, listet ein Dialog sie auf und die Blöcke sind rot markiert.
 
