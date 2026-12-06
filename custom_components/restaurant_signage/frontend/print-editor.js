@@ -132,6 +132,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .tpl-r{overflow:auto;max-height:75vh;min-width:0;background:var(--desk);border-radius:8px;padding:14px}
 .tpl-pv{width:max-content;margin:0 auto}
 .tpl-pv .page{box-shadow:0 4px 18px rgba(0,0,0,.4)}
+.ovr{border:1px solid var(--ui-line);border-radius:8px;padding:7px 10px;margin:6px 0}
+.ovr .chk{margin:4px 0 0}
 .modal .mf{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--ui-line)}
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .mgrid button{border:1px solid var(--ui-line);background:repeating-conic-gradient(var(--ui-chk1) 0 25%,var(--ui-chk2) 0 50%) 0 0/14px 14px;border-radius:9px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:5px;align-items:center}
@@ -1587,7 +1589,7 @@ function startEditor(host, getHass) {
       h += `<h4>Abstände (mm)</h4>` + boxFields("t", tp.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
       h += `<p class="hint">Leer = Block-Abstände des Dokuments. Textgrößen und Abstände der Texte selbst: Reiter „Textstile“.</p>`;
       const nAll = doc().blocks.filter((x) => x.t === cur).length;
-      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset><svg class="i s"><use href="#i-reset"/></svg>Vorlage leeren</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Darstellung aller ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen; Kategorie, Produkte und Texte bleiben"><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
+      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset><svg class="i s"><use href="#i-reset"/></svg>Vorlage leeren</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
       M.innerHTML = h;
       L.querySelectorAll("[data-tt]").forEach((bt) => { bt.onclick = () => { cur = bt.dataset.tt; form(); }; });
       M.querySelectorAll("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
@@ -1623,12 +1625,7 @@ function startEditor(host, getHass) {
         preview();
       }));
       M.querySelector("[data-treset]").onclick = () => { work[cur] = {}; form(); };
-      M.querySelector("[data-tall]").onclick = () => {
-        const tp2 = work[cur] || {}, bs = doc().blocks.filter((x) => x.t === cur);
-        for (const x of bs) { for (const k of TPL_KEYS) delete x[k]; for (const k of TPL_KEYS) if (tp2[k] !== undefined && tp2[k] !== "") x[k] = clone(tp2[k]); }
-        save(); renderPages(); renderOutline(); inspector();
-        flash(`Vorlage auf ${bs.length} Block/Blöcke angewendet`);
-      };
+      M.querySelector("[data-tall]").onclick = () => applyTplAll(cur, work[cur] || {});
       preview();
     };
     PV.addEventListener("mousemove", (e) => guideInfo(e, true));
@@ -1636,6 +1633,50 @@ function startEditor(host, getHass) {
     const obs = new MutationObserver(() => { if (!back.isConnected) { tplSample = null; guideInfo(null); obs.disconnect(); } });
     obs.observe(host, { childList: true });
     form();
+  }
+
+  // Vorlage auf alle Blöcke einer Art anwenden. Blöcke, die von der bisherigen Vorlage abweichen (manuell
+  // eingestellt, z. B. engere Abstände bei Pizza), werden nur nach ausdrücklicher Bestätigung je Einstellung geändert.
+  const TPL_LABEL = { box: "Block-Abstände", im: "Abstand je Produkt", desc: "Beschreibungen", flow: "Umbruch", sub: "Kategorie-Untertitel", subPos: "Untertitel-Position",
+    bold: "Namen fett", tag: "Kennzeichnung alkoholfrei", bottom: "Am Ende ausrichten", half: "Breite", rh: "Höhe je Produkt", bg: "Hintergrund", ac: "Akzent",
+    side: "Foto-Seite", iw: "Fotobreite", fs: "Schriftgröße Name", fsC: "Schriftgröße Kategorie", fsD: "Schriftgröße Beschreibung", fsP: "Schriftgröße Preis", noCat: "Kategoriezeile ausblenden", gap: "Abstand dazwischen" };
+  const BOXN = { mt: "außen oben", mr: "außen rechts", mb: "außen unten", ml: "außen links", pt: "innen oben", pr: "innen rechts", pb: "innen unten", pl: "innen links", t: "vor", b: "nach", g: "zwischen" };
+  const tplVal = (v) => v === undefined || v === "" ? "Standard" : v === true ? "ja" : typeof v === "object" ? (Object.entries(v).map(([k, x]) => `${BOXN[k] || k} ${fmtN(x)}`).join(", ") || "Standard") : String(v).replace(".", ",");
+  const tplNorm = (v) => v === undefined || v === "" || v === false || (typeof v === "object" && v && !Object.keys(v).length) ? null : v;
+  const sameV = (a, b) => JSON.stringify(tplNorm(a)) === JSON.stringify(tplNorm(b));
+  function applyTplAll(t, tpNew) {
+    const tpOld = tplOf(t), bs = doc().blocks.filter((x) => x.t === t);
+    const setK = (x, k) => { if (tplNorm(tpNew[k]) === null) delete x[k]; else x[k] = clone(tpNew[k]); };
+    const plain = [], own = [];
+    for (const x of bs) {
+      const diff = TPL_KEYS.filter((k) => !sameV(x[k], tpOld[k]) && !sameV(x[k], tpNew[k]));
+      (diff.length ? own : plain).push([x, diff]);
+    }
+    const done = (nOwn) => {
+      save(); renderPages(); renderOutline(); inspector();
+      flash(`Vorlage angewendet: ${plain.length} Block/Blöcke${nOwn ? `, dazu ${nOwn} Einstellung(en) in angepassten Blöcken` : ""}`);
+    };
+    // Blöcke ohne eigene Einstellungen: komplett auf die neue Vorlage
+    for (const [x] of plain) for (const k of TPL_KEYS) setK(x, k);
+    if (!own.length) { done(0); return; }
+    // angepasste Blöcke: nur Einstellungen, die dort nicht überschrieben sind, automatisch; der Rest auf Nachfrage
+    for (const [x, diff] of own) for (const k of TPL_KEYS) if (!diff.includes(k)) setK(x, k);
+    save(); renderPages(); renderOutline(); inspector();
+    const body = `<p style="margin-top:0"><svg class="i" style="color:var(--ui-warn);vertical-align:-4px"><use href="#i-warn"/></svg> ${own.length} Block/Blöcke haben eigene Einstellungen, die von der bisherigen Vorlage abweichen. Diese bleiben erhalten – außer du hakst sie hier an.</p>
+      ${plain.length ? `<p class="hint">${plain.length} Block/Blöcke ohne eigene Einstellungen wurden bereits übernommen.</p>` : ""}
+      ${own.map(([x, diff], i) => `<div class="ovr"><b>${esc(blockLabel(x))}</b>${diff.map((k) => `<label class="chk"><input type="checkbox" data-ov="${i}:${k}"><span>${TPL_LABEL[k] || k}: <span class="hint">eigen</span> ${esc(tplVal(x[k]))} → <span class="hint">Vorlage</span> ${esc(tplVal(tpNew[k]))}</span></label>`).join("")}</div>`).join("")}
+      <div class="btns" style="margin-top:8px"><button class="btn sm" data-ovall>Alle anhaken</button><button class="btn sm" data-ovnone>Keine</button></div>`;
+    const bk = dlg("Vorlage anwenden: eigene Einstellungen", body, [
+      ["Eigene Einstellungen behalten", "", () => done(0)],
+      ["Angehakte übernehmen", "primary", (back) => {
+        const pick = [...back.querySelectorAll("[data-ov]:checked")].map((c) => c.dataset.ov.split(":"));
+        for (const [i, k] of pick) setK(own[+i][0], k);
+        done(pick.length);
+      }],
+    ], true);
+    bk.querySelector(".modal").style.width = "min(860px, calc(100vw - 40px))";
+    bk.querySelector("[data-ovall]").onclick = () => bk.querySelectorAll("[data-ov]").forEach((c) => { c.checked = true; });
+    bk.querySelector("[data-ovnone]").onclick = () => bk.querySelectorAll("[data-ov]").forEach((c) => { c.checked = false; });
   }
 
   /* ---------- Export / Import (Standardeinstellungen, optional Dokumente) ---------- */
