@@ -170,6 +170,14 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
 
 *Speisekarte → „Druckkarten-Editor“* öffnet einen eigenen Browser-Tab – ideal neben der Signage.
 
+* **Startseite:** alle Dokumente als Kacheln (Format, Spalten, Anzahl Blöcke) mit Bearbeiten, Umbenennen,
+  Duplizieren und Löschen, dazu „Neues Dokument“ (Name, Format, wahlweise mit Titelseite und allen Kategorien
+  gefüllt) sowie Export/Import. „Bearbeiten“ öffnet den Editor im selben Tab, der Pfeil oben links führt zurück.
+* Aufbau des Editors: Titelleiste mit Dokumentname, Vorschau Dunkel/Druck und Sprache (Mitte) sowie
+  „Drucken / PDF“ (rechts). Links die Gliederung mit „Einfügen“ (Blöcke, Seiten- und Spaltenumbruch), rechts die
+  Eigenschaften – beide Seitenleisten lassen sich einklappen und in der Breite ziehen (wird gemerkt); die rechte
+  klappt bei Auswahl eines Blocks wieder auf. Unter der Vorschau eine Statusleiste mit Speicherstatus und Zoom.
+
 * Vorlagen: A4 hoch, A4 quer 2-spaltig, Flyer 3-spaltig (Wickelfalz), Schaukasten 5-spaltig, A3, Tischaufsteller
   A5/A6, DL oder eigenes Format (Breite, Höhe, Spalten, Ränder frei einstellbar).
 * Blöcke: Gerichte mit Beschreibung, Preislisten (Größen werden automatisch gruppiert), Weine mit Herkunft und
@@ -182,10 +190,11 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
 * Dunkle Vorschau zum Arbeiten; gedruckt wird immer schwarz auf weiß. „Drucken / PDF“ öffnet den Druckdialog
   (für eine PDF „Als PDF speichern“, Ränder „Keine“).
 * Die Dokumente werden automatisch in Home Assistant gespeichert (knapp eine Sekunde nach jeder Änderung,
-  Anzeige oben rechts; Sammlung `print_docs`, auch im Export enthalten) – einen Speichern-Knopf braucht es nicht.
+  Anzeige links in der Statusleiste; Sammlung `print_docs`, auch im Export enthalten) – einen Speichern-Knopf braucht es nicht.
 * Rückgängig/Wiederholen (Strg/Cmd + Z, Strg/Cmd + Umschalt + Z) – auch im Layout-Editor.
-* Symbolleiste über der Vorschau: Rückgängig/Wiederholen, Block/Umbrüche einfügen, Block verschieben,
-  duplizieren, entfernen, Zoom.
+* Symbolleiste über der Vorschau: „Preise: Heute“ (Auswahl: heute, die nächsten geplanten Preisänderungen oder ein
+  beliebiges Datum), Rückgängig/Wiederholen, Block verschieben, duplizieren, entfernen, Format übertragen,
+  Abstände, Vorlagen.
 * **Abstände anzeigen:** färbt Außenabstand, Innenabstand und Zeilenabstand jedes Elements ein (ähnlich den
   Formatierungszeichen in Word); mit der Maus über ein Element zeigt die Werte in mm und woher sie kommen.
 * Block-Abstände (außen/innen, alle vier Seiten): Standard unter *Dokument*, pro Block unter *Auswahl* überschreibbar.
@@ -193,7 +202,13 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
   (ebenso im Layout-Editor, dort mit Knopf „Original-Seitenverhältnis“).
 * **Vorlagen** (Symbolleiste): legt fest, wie neu eingefügte Blöcke je Art aussehen (Abstände, Beschreibungen,
   Umbruch, Breite, Standardtext) – mit Vorschau und Abstandsanzeige. Im ausgewählten Block: „Auf Standard
-  zurücksetzen“ bzw. „Als Vorlage speichern“.
+  zurücksetzen“ bzw. „Als Vorlage speichern“. Die Vorlagen gelten **je Format**: A4 hoch und A4 quer teilen sich
+  einen Satz, Schaukasten, Flyer, A3, A5, A6, DL und eigenes Format haben jeweils einen eigenen. Eingebaute
+  Standardwerte (auf A4 abgestimmt) werden für die anderen Formate im Verhältnis der Textgrößen umgerechnet.
+  Die Vorschau zeigt den Block in der echten Spaltenbreite und im Zoom des aktuellen Dokuments.
+* Die **Breite** (halbe Spalte links/rechts) eines Blocks wird beim Überschreiben nie geändert – weder durch
+  „Auf Standard zurücksetzen“, „Auf alle Blöcke anwenden“ noch „Format übertragen“.
+* Neue Dokumente im Format A4 hoch oder A4 quer bekommen die Textstile der Antonio-Speisekarte A4.
 * Gliederung: Badge *angezeigt/gesamt* je Block – orange, wenn Produkte abgewählt oder inaktiv sind, rot, wenn ein
   eingebundenes Produkt bzw. eine Kategorie gelöscht wurde.
 * Läuft eine Seite über, warnt die Symbolleiste („Achtung: Seite n läuft über“, Klick springt hin); vor dem
@@ -246,8 +261,7 @@ Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neu
   links neben dem Preis, bei zweitem Preis (z. B. „1/8 l“) darunter.
 * Kontextmenüs (Rechtsklick) in Gliederung und Vorschau: einfügen, Umbrüche, verschieben, duplizieren,
   auf Standard zurücksetzen, als Vorlage speichern, zentrieren, entfernen.
-* „Neu“ legt ein leeres Dokument mit einer Seite an.
-* **Export / Import** (*Dokument*): Vorlagen und wahlweise Dokumente als JSON, z. B. vom Echt- ins Testsystem.
+* **Export / Import** (Startseite): Vorlagen und wahlweise Dokumente als JSON, z. B. vom Echt- ins Testsystem.
   Fehlen nach dem Import Produkte oder Kategorien, listet ein Dialog sie auf und die Blöcke sind rot markiert.
 
 ### Welche Präsentation läuft?

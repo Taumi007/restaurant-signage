@@ -27,8 +27,47 @@ button,select,input,textarea{font:inherit;color:inherit}
 svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 svg.i.s{width:15px;height:15px}
 .app{display:grid;grid-template-rows:auto 1fr;height:100vh}
-.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:9px 14px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}
-.top h1{font-size:16px;font-weight:700;margin:0 6px 0 0;display:flex;align-items:center;gap:8px}
+.app[hidden],.home[hidden]{display:none}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px 16px;padding:8px 14px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}
+.top > .grp:last-child{justify-content:flex-end}
+.top h1{font-size:16px;font-weight:700;margin:0;display:flex;align-items:center;gap:8px;min-width:0}
+.top h1 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top h1 small{font-weight:400;font-size:12.5px;color:var(--ui-muted);white-space:nowrap}
+/* Startseite */
+.home{display:grid;grid-template-rows:auto 1fr;height:100vh}
+.home .top{display:flex}
+.hbody{overflow:auto;padding:18px 18px 40px}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.dcard{border:1px solid var(--ui-line);background:var(--ui-panel);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.dcard:hover{border-color:var(--ui-accent)}
+.dcard .th{height:170px;background:var(--desk);display:flex;align-items:center;justify-content:center;cursor:pointer;border:0;width:100%;padding:12px}
+.dcard .pg{background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.35);display:grid;gap:6%;padding:7% 6%;max-height:100%;max-width:100%}
+.dcard .pg i{display:block;background:repeating-linear-gradient(#c9c9c9 0 2px,transparent 2px 9px);opacity:.8}
+.dcard .inf{padding:9px 12px 4px;cursor:pointer}
+.dcard .inf b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dcard .inf span{font-size:12px;color:var(--ui-muted)}
+.dcard .act{display:flex;gap:2px;padding:4px 8px 8px}
+.hempty{color:var(--ui-muted);padding:40px;text-align:center}
+/* Statusleiste, Seitenleisten einklappen/Breite */
+.sbar{display:flex;align-items:center;gap:12px;padding:3px 10px;min-height:34px;background:var(--ui-panel);border-top:1px solid var(--ui-line);font-size:12.5px;color:var(--ui-muted)}
+.sbar .tg{display:flex;align-items:center;gap:2px}
+.sbar input[type=range]{width:90px;margin:0 2px}
+#deskNote{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow:hidden;white-space:nowrap}
+#deskNote.flash{color:var(--ui-accent)}
+.side{position:relative}
+.rsz{position:absolute;top:0;bottom:0;width:7px;cursor:col-resize;z-index:4}
+.side.l .rsz{right:-4px}.side.r .rsz{left:-4px}
+.rsz:hover,.rsz.drag{background:color-mix(in srgb,var(--ui-accent) 45%,transparent)}
+.side.cl > *:not(.strip){display:none!important}
+.side .strip{display:none}
+.side.cl .strip{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0}
+.strip .vt{writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ui-muted);cursor:pointer}
+.tabs .tb{margin-left:auto;align-self:center}
+.dpop{min-width:250px}
+.dpop .dh{font-size:11.5px;color:var(--ui-muted);padding:6px 9px 2px;text-transform:uppercase;letter-spacing:.05em}
+.dpop button.on{color:var(--ui-accent);font-weight:700}
+.dpop .dcal{padding:6px 9px 4px}
+.dpop .dcal input{width:100%}
 .grp{display:flex;align-items:center;gap:7px}
 .lbl{color:var(--ui-muted);font-size:12.5px}
 .seg{display:inline-flex;background:var(--ui-panel2);border:1px solid var(--ui-line);border-radius:9px;padding:2px}
@@ -50,7 +89,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .zoomval{font-size:12.5px;color:var(--ui-muted);min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
 .status{font-size:12px;color:var(--ui-muted);display:flex;align-items:center;gap:6px;white-space:nowrap}
 .status.live{color:var(--ui-accent)}
-.main{display:grid;grid-template-columns:290px minmax(0,1fr) 340px;min-height:0}
+.main{display:grid;grid-template-columns:var(--wl,290px) minmax(0,1fr) var(--wr,340px);min-height:0}
 .side{display:flex;flex-direction:column;background:var(--ui-panel);min-height:0}
 .side.l{border-right:1px solid var(--ui-line)}
 .side.r{border-left:1px solid var(--ui-line)}
@@ -159,7 +198,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .tb.on{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
 .painting #pages .blk,.painting #pages .el,.painting #outline .row{cursor:copy}
 .tb:disabled{opacity:.35;cursor:default}
-.ptools input[type=range]{width:80px;margin:0 2px}
+
 .legend{display:none;align-items:center;gap:3px}
 .legend.on{display:inline-flex}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-left:5px}
@@ -176,9 +215,6 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .ginfo b{color:var(--ui-accent)}
 .ginfo .k{color:var(--ui-muted)}
 .desk{flex:1;overflow:auto;background:var(--desk);position:relative;overscroll-behavior:contain}
-.desk-note{position:sticky;top:10px;left:0;z-index:5;display:flex;justify-content:center;height:0;pointer-events:none}
-.desk-note span{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;background:rgba(26,31,29,.92);border:1px solid var(--ui-line);border-radius:99px;padding:5px 14px;font-size:12.5px;color:var(--ui-muted);height:max-content}
-.desk-note span.flash{color:var(--ui-accent);border-color:var(--ui-accent)}
 .pages{display:flex;flex-direction:column;align-items:center;gap:22px;zoom:var(--z,0.75);width:max-content;min-width:100%;padding:60px 60px 80px 70px}
 .pwrap{position:relative}
 .pnum{position:absolute;left:-40px;top:0;color:var(--ui-faint);font-size:13px;width:30px;text-align:right}
@@ -269,7 +305,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 
 @media print{
   html,body,restaurant-signage-print{background:#fff!important;height:auto}
-  .top,.side,.desk-note,.pnum,.guide,.rz,.fold,.menu,.modal-back,.ptools,.gl,.ginfo{display:none!important}
+  .top,.side,.sbar,.home,.pnum,.guide,.rz,.fold,.menu,.modal-back,.ptools,.gl,.ginfo{display:none!important}
   .app,.main{display:block;height:auto}
   .desk{overflow:visible;background:#fff}
   .pages{zoom:1!important;gap:0;display:block;padding:0}
@@ -293,6 +329,13 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
   <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-pl" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M9 10l2 2-2 2"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-break" viewBox="0 0 24 24"><path d="M4 12h3M10 12h4M17 12h3M6 4v4h12V4M6 20v-4h12v4"/></symbol>
   <symbol id="i-colbreak" viewBox="0 0 24 24"><path d="M12 3v3M12 10v4M12 18v3M4 5h4v14H4M20 5h-4v14h4"/></symbol>
@@ -331,50 +374,66 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
 </svg>`;
 
-const MARKUP = `<div class="app">
+const MARKUP = `<div class="home" id="home" hidden>
   <header class="top">
-    <h1><svg class="i"><use href="#i-book"/></svg>Druckkarten-Editor</h1>
-    <div class="grp"><span class="lbl">Dokument</span><select id="docSel" style="width:auto;max-width:260px"></select>
-      <button class="btn sm" id="newDoc" title="Neues Dokument"><svg class="i s"><use href="#i-plus"/></svg>Neu</button></div>
-    <div class="grp"><span class="lbl">Sprache</span>
-      <div class="seg" id="langSeg"><button data-v="de">Deutsch</button><button data-v="en">English</button></div></div>
-    <div class="grp"><span class="lbl">Preise gültig am</span>
-      <input type="date" id="pdate"><span id="dateChips" class="grp"></span></div>
+    <h1><svg class="i"><use href="#i-book"/></svg><span>Druckkarten</span></h1>
     <div class="spacer"></div>
-    <span class="status" id="status"></span>
-    <div class="grp"><span class="lbl">Vorschau</span>
-      <div class="seg" id="modeSeg"><button data-v="dark"><svg class="i s"><use href="#i-moon"/></svg>Dunkel</button><button data-v="light"><svg class="i s"><use href="#i-sun"/></svg>Druck</button></div></div>
-    <button class="btn primary" id="exportBtn" title="Druckdialog öffnen – dort „Als PDF speichern“ wählen, Ränder: Keine"><svg class="i"><use href="#i-print"/></svg>Drucken / PDF</button>
+    <button class="btn" id="hImport"><svg class="i s"><use href="#i-upload"/></svg>Importieren …</button>
+    <button class="btn" id="hExport"><svg class="i s"><use href="#i-download"/></svg>Exportieren …</button>
+    <button class="btn primary" id="hNew"><svg class="i s"><use href="#i-plus"/></svg>Neues Dokument</button>
   </header>
-  <div class="main">
-    <aside class="side l">
+  <div class="hbody"><div class="dgrid" id="dgrid"></div></div>
+</div>
+<div class="app" id="app" hidden>
+  <header class="top">
+    <div class="grp" style="min-width:0">
+      <button class="tb" id="backBtn" title="Zur Dokumentliste"><svg class="i"><use href="#i-back"/></svg></button>
+      <h1 id="docTitle"></h1>
+    </div>
+    <div class="grp">
+      <div class="seg" id="modeSeg" title="Vorschau: dunkel zum Arbeiten – gedruckt wird immer schwarz auf weiß"><button data-v="dark"><svg class="i s"><use href="#i-moon"/></svg>Dunkel</button><button data-v="light"><svg class="i s"><use href="#i-sun"/></svg>Druck</button></div>
+      <div class="seg" id="langSeg"><button data-v="de">Deutsch</button><button data-v="en">English</button></div>
+    </div>
+    <div class="grp">
+      <button class="btn primary" id="exportBtn" title="Druckdialog öffnen – dort „Als PDF speichern“ wählen, Ränder: Keine"><svg class="i"><use href="#i-print"/></svg>Drucken / PDF</button>
+    </div>
+  </header>
+  <div class="main" id="main">
+    <aside class="side l" id="sideL">
+      <div class="strip"><button class="tb" data-side="l" title="Gliederung einblenden"><svg class="i s"><use href="#i-pl"/></svg></button><span class="vt" data-side="l">Gliederung</span></div>
       <div class="side-h"><b>Gliederung</b>
-        <div class="grp"><button class="btn sm" id="addCol" title="Spaltenumbruch einfügen"><svg class="i s"><use href="#i-colbreak"/></svg></button>
-        <button class="btn sm" id="addBreak" title="Seitenumbruch einfügen"><svg class="i s"><use href="#i-break"/></svg></button>
-        <button class="btn sm" id="addBlock"><svg class="i s"><use href="#i-plus"/></svg>Block</button></div></div>
+        <div class="grp"><button class="btn sm" id="addBlock" title="Block, Seiten- oder Spaltenumbruch nach der Auswahl einfügen"><svg class="i s"><use href="#i-plus"/></svg>Einfügen</button>
+        <button class="tb" data-side="l" title="Gliederung ausblenden"><svg class="i s"><use href="#i-pl"/></svg></button></div></div>
       <div class="scroll"><div class="outline" id="outline"></div></div>
+      <div class="rsz" data-rsz="l" title="Breite ziehen"></div>
     </aside>
     <div class="center">
       <div class="ptools" id="ptools">
+        <div class="tg"><button class="tb txt" id="dateBtn" title="Preise gültig am – geplante Preisänderungen vorab ansehen"><svg class="i s"><use href="#i-cal"/></svg><span></span><svg class="i s"><use href="#i-chev"/></svg></button></div>
         <div class="tg"><button class="tb" id="undoBtn" title="Rückgängig (Strg/Cmd + Z)"><svg class="i s"><use href="#i-undo"/></svg></button><button class="tb" id="redoBtn" title="Wiederholen (Strg/Cmd + Umschalt + Z)"><svg class="i s"><use href="#i-redo"/></svg></button></div>
-        <div class="tg"><button class="tb txt" id="tbAdd" title="Block nach der Auswahl einfügen"><svg class="i s"><use href="#i-plus"/></svg>Block</button><button class="tb" id="tbBreak" title="Seitenumbruch einfügen"><svg class="i s"><use href="#i-break"/></svg></button><button class="tb" id="tbCol" title="Spaltenumbruch einfügen"><svg class="i s"><use href="#i-colbreak"/></svg></button></div>
         <div class="tg"><button class="tb" id="tbUp" title="Block nach oben"><svg class="i s"><use href="#i-up"/></svg></button><button class="tb" id="tbDown" title="Block nach unten"><svg class="i s"><use href="#i-down"/></svg></button><button class="tb" id="tbDup" title="Duplizieren"><svg class="i s"><use href="#i-copy"/></svg></button><button class="tb" id="tbDel" title="Entfernen (Entf)"><svg class="i s"><use href="#i-trash"/></svg></button></div>
         <div class="tg"><button class="tb txt" id="tbFmt" title="Format übertragen: Format des ausgewählten Blocks oder Textes auf einen anderen übertragen (Klick = einmal, Doppelklick = mehrmals, Esc beendet)"><svg class="i s"><use href="#i-brush"/></svg>Format</button></div>
         <div class="tg"><button class="tb txt" id="tbGuides" title="Abstände anzeigen: Außenabstand, Innenabstand und Zeilenabstand jedes Elements einfärben (wird nicht gedruckt) – Element mit der Maus zeigen für Details"><svg class="i s"><use href="#i-guides"/></svg>Abstände</button></div>
-        <div class="tg"><button class="tb txt" id="tbTpl" title="Vorlagen bearbeiten: so sehen neu eingefügte Blöcke aus"><svg class="i s"><use href="#i-tpl"/></svg>Vorlagen</button></div>
+        <div class="tg"><button class="tb txt" id="tbTpl" title="Vorlagen bearbeiten: so sehen neu eingefügte Blöcke in diesem Format aus"><svg class="i s"><use href="#i-tpl"/></svg>Vorlagen</button></div>
         <div class="spacer"></div>
         <button class="tb txt overwarn" id="overWarn" hidden><svg class="i s"><use href="#i-warn"/></svg><span></span></button>
-        <div class="tg" title="Zoom: auch Strg/Cmd + Mausrad"><button class="tb" id="zoomOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><input type="range" id="zoom" min="0.2" max="3" step="0.05"><button class="tb" id="zoomIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button><span class="zoomval" id="zoomVal"></span><button class="tb" id="fit" title="Breite einpassen"><svg class="i s"><use href="#i-fit"/></svg></button></div>
       </div>
       <section class="desk" id="desk">
-        <div class="desk-note"><span id="deskNote"></span></div>
         <div class="pages" id="pages"></div>
       </section>
+      <div class="sbar">
+        <span class="status" id="status"></span>
+        <span id="deskNote"></span>
+        <div class="spacer"></div>
+        <div class="tg" title="Zoom: auch Strg/Cmd + Mausrad"><button class="tb" id="zoomOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><input type="range" id="zoom" min="0.2" max="3" step="0.05"><button class="tb" id="zoomIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button><span class="zoomval" id="zoomVal"></span><button class="tb" id="fit" title="Breite einpassen"><svg class="i s"><use href="#i-fit"/></svg></button></div>
+      </div>
     </div>
     <div class="ginfo" id="ginfo"></div>
-    <aside class="side r">
-      <div class="tabs" id="tabs"><button data-v="sel">Auswahl</button><button data-v="doc">Dokument</button><button data-v="sty">Textstile</button></div>
+    <aside class="side r" id="sideR">
+      <div class="strip"><button class="tb" data-side="r" title="Eigenschaften einblenden"><svg class="i s"><use href="#i-pr"/></svg></button><span class="vt" data-side="r">Eigenschaften</span></div>
+      <div class="tabs" id="tabs"><button data-v="sel">Auswahl</button><button data-v="doc">Dokument</button><button data-v="sty">Textstile</button><button class="tb" data-side="r" title="Eigenschaften ausblenden"><svg class="i s"><use href="#i-pr"/></svg></button></div>
       <div class="scroll"><div class="insp" id="insp"></div></div>
+      <div class="rsz" data-rsz="r" title="Breite ziehen"></div>
     </aside>
   </div>
 </div>
@@ -642,7 +701,26 @@ function startEditor(host, getHass) {
       <div class="f"><span>Farbe</span><div class="colrow"><select ${oAttr(sc, "ds.color")}><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-ocol="${sc}:ds.color" value="${swatch(cv || ph.color)}" title="Eigene Farbe wählen"></div></div>
       <div class="btns" style="margin:4px 0 8px">${[["bold", "Fett"], ["italic", "Kursiv"], ["upper", "Großbuchstaben"]].map(([k, l]) => `<label class="chk" style="margin:0"><input type="checkbox" ${oAttr(sc, "ds." + k)}${s[k] ? " checked" : ""}>${l}</label>`).join("")}</div>`;
   }
-  const tplOf = (t) => (SET.templates || {})[t] || DEF_TPL[t] || {};
+  // Block-Vorlagen je Format: A4 hoch und quer teilen sich einen Satz (SET.templates, wie bisher),
+  // jedes andere Format hat einen eigenen (SET.fmtTpl[preset]). Eingebauter Standard: A4-Werte, umgerechnet.
+  const fmtGroup = (pk) => !pk || pk === "a4p" || pk === "a4l2" || !PRESETS[pk] ? "a4" : pk;
+  const fmtName = (g) => g === "a4" ? "A4 (hoch und quer)" : PRESETS[g].n;
+  const curFmt = () => fmtGroup(doc()?.preset);
+  const tplStored = (g) => (g === "a4" ? SET.templates : (SET.fmtTpl || {})[g]) || {};
+  const SCALE_K = new Set(["im", "box", "size", "indent", "top", "sg", "gap", "rh"]);
+  function scaleTpl(o, f, scale = false) {
+    if (typeof o === "number") return scale ? Math.round(o * f * 10) / 10 : o;
+    if (!o || typeof o !== "object" || Array.isArray(o)) return clone(o);
+    return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, scaleTpl(v, f, scale || SCALE_K.has(k))]));
+  }
+  const defTpl = (t, g = curFmt()) => DEF_TPL[t] && (g === "a4" ? clone(DEF_TPL[t]) : scaleTpl(DEF_TPL[t], tplFactor(g)));
+  // Verhältnis der Textgrößen dieses Formats zu A4 (Beschreibung: A4 13 pt, sonst stylesFor-Größe)
+  const tplFactor = (g) => stylesFor(PRESETS[g].scale || 1).desc.size / A4_STY().desc.size;
+  const tplOf = (t, g = curFmt()) => tplStored(g)[t] || defTpl(t, g) || {};
+  function setTplSet(g, tpls) {
+    if (g === "a4") SET.templates = tpls;
+    else { SET.fmtTpl = { ...(SET.fmtTpl || {}), [g]: tpls }; if (!Object.keys(tpls).length) delete SET.fmtTpl[g]; }
+  }
   // Vorlage auf einen (neuen) Block anwenden; Inhalt (Kategorie, Produkte, Text) bleibt
   function applyTpl(b, resetFirst) {
     const tp = tplOf(b.t);
@@ -1215,7 +1293,7 @@ function startEditor(host, getHass) {
     if (!bt) return;
     const t = overText();
     bt.hidden = !t;
-    bt.querySelector("span").textContent = t ? "Achtung: " + t : "";
+    bt.querySelector("span").textContent = t; bt.title = t ? `Achtung: ${t} – was nicht auf die Seite passt, fehlt im Ausdruck. Klick zeigt die Stelle.` : "";
     bt.title = "Inhalt passt nicht auf die Seite und wird abgeschnitten – Klick zeigt die Stelle";
   }
 
@@ -1345,6 +1423,8 @@ function startEditor(host, getHass) {
     });
   }
   const onKey = (ev) => {
+    if (ev.key === "Escape" && document.querySelector(".menu")) { document.querySelectorAll(".menu").forEach((m) => m.remove()); return; }
+    if (S.view !== "edit") return;
     if (ev.key === "Escape" && painter) { painter = null; syncFmt(); return; }
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && /^[zy]$/i.test(ev.key)) {
       const t = document.activeElement;
@@ -1444,7 +1524,6 @@ function startEditor(host, getHass) {
         render();
       });
     });
-    document.getElementById("addCol").style.display = d.cols > 1 ? "" : "none";
   }
 
   /* ---------- Rechte Seitenleiste ---------- */
@@ -1478,8 +1557,11 @@ function startEditor(host, getHass) {
     return `<div class="colrow"><select data-k="${k}" data-color>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === v ? " selected" : ""}>${n}</option>`).join("")}<option value="custom"${custom ? " selected" : ""}>Eigene Farbe …</option></select>
       <input type="color" data-k="${k}" value="${hex}" title="Eigene Farbe wählen"></div>${custom ? hexRow(k, hex) : ""}`;
   }
+  let lastSel = null;
   function inspector() {
-    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.tab));
+    if (S.sel && S.sel !== lastSel && LAY.cr) { LAY.cr = false; applyLayout(); }
+    lastSel = S.sel;
+    document.querySelectorAll("#tabs button[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === S.tab));
     const el = document.getElementById("insp");
     const sc = el.parentElement.scrollTop, openD = el.querySelector("details.sty[open]");
     if (openD) S.openSty = openD.dataset.sty;
@@ -1670,12 +1752,7 @@ function startEditor(host, getHass) {
       <label class="f"><span>Position</span><select data-k="d.tagPos"><option value="">Direkt nach dem Namen</option><option value="right"${d.tagPos === "right" ? " selected" : ""}>Rechtsbündig (vor Größe/Preis)</option></select></label>
       <h4>Drucken</h4>
       <p class="hint">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
-      <h4>Export / Import</h4>
-      <div class="btns"><button class="btn sm" data-act="exportDocs"><svg class="i s"><use href="#i-download"/></svg>Exportieren …</button><button class="btn sm" data-act="importDocs"><svg class="i s"><use href="#i-upload"/></svg>Importieren …</button></div>
-      <p class="hint">Standardeinstellungen (Block-Vorlagen) und auf Wunsch Dokumente als Datei – z. B. vom Echt- ins Testsystem. Fehlende Produkte werden nach dem Import gemeldet.</p>
-      <h4>Verwalten</h4>
-      <div class="btns"><button class="btn sm" data-act="dupDoc"><svg class="i s"><use href="#i-copy"/></svg>Dokument duplizieren</button>
-        ${Object.keys(DOCS).length > 1 ? `<button class="btn sm" data-act="delDoc"><svg class="i s"><use href="#i-trash"/></svg>Löschen</button>` : ""}</div>`;
+      <p class="hint">Duplizieren, Löschen, Export und Import: in der Dokumentliste (Pfeil links oben).</p>`;
   }
   function styPanel() {
     const d = doc();
@@ -1796,7 +1873,7 @@ function startEditor(host, getHass) {
       else if (a === "saveTpl") {
         const tp = {}; for (const k of TPL_KEYS) if (b[k] !== undefined && b[k] !== "") tp[k] = clone(b[k]);
         if (b.text && (b.t === "note" || b.t === "head" || b.t === "rec") && tplOf(b.t).text) tp.text = tplOf(b.t).text;
-        SET.templates = { ...(SET.templates || {}), [b.t]: tp }; saveSettings(); flash(`Vorlage „${TYPES[b.t].n}“ gespeichert`); return;
+        setTplSet(curFmt(), { ...tplStored(curFmt()), [b.t]: tp }); saveSettings(); flash(`Vorlage „${TYPES[b.t].n}“ für ${fmtName(curFmt())} gespeichert`); return;
       }
       else if (a === "lockRatio") {
         if (btn.checked) { delete e.free; delete e.h; }
@@ -1814,16 +1891,6 @@ function startEditor(host, getHass) {
       else if (a === "mvId") { const i = +btn.dataset.i; if (i > 0) b.ids.splice(i - 1, 0, ...b.ids.splice(i, 1)); }
       else if (a === "addGap") b.ids.push("|");
       else if (a === "resetSty") d.styles = stylesOf(d.preset);
-      else if (a === "exportDocs") { exportDlg(); return; }
-      else if (a === "importDocs") { importFile(); return; }
-      else if (a === "dupDoc") { const nd = clone(d); nd.id = newId("pd_"); nd.name += " (Kopie)"; DOCS[nd.id] = nd; S.doc = nd.id; }
-      else if (a === "delDoc") {
-        if (!confirm(`Dokument „${d.name}“ löschen?`)) return;
-        const id = S.doc;
-        delete DOCS[id]; pending.delete(id);
-        ws({ type: "restaurant_signage/delete", collection: "print_docs", ids: [id] }).catch((err) => setStatus("error", err.message));
-        S.doc = Object.keys(DOCS)[0]; S.sel = S.el = null;
-      }
       render();
     }; });
   }
@@ -1862,12 +1929,13 @@ function startEditor(host, getHass) {
     return b;
   }
   function tplEditor() {
-    const work = { ...clone(DEF_TPL), ...clone(SET.templates || {}) };
+    const g = curFmt(), dflt = Object.fromEntries(TPL_TYPES.filter((t) => DEF_TPL[t]).map((t) => [t, defTpl(t, g)]));
+    const work = { ...dflt, ...clone(tplStored(g)) };
     const same = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
     let cur = (S.sel && TPL_TYPES.includes((doc().blocks.find((x) => x.id === S.sel) || {}).t)) ? doc().blocks.find((x) => x.id === S.sel).t : "dishes";
-    const back = dlg("Block-Vorlagen", `<div class="tpl"><div class="tpl-l"></div><div class="tsp" data-c="c1"></div><div class="tpl-m"></div><div class="tsp" data-c="c2"></div><div class="tpl-r"><div class="tpl-cat"></div><div class="tpl-pv"></div></div></div>`, [
+    const back = dlg(`Block-Vorlagen – ${fmtName(g)}`, `<div class="tpl"><div class="tpl-l"></div><div class="tsp" data-c="c1"></div><div class="tpl-m"></div><div class="tsp" data-c="c2"></div><div class="tpl-r"><div class="tpl-cat"></div><div class="tpl-pv"></div></div></div>`, [
       ["Abbrechen"],
-      ["Speichern", "primary", () => { for (const k of Object.keys(work)) if (DEF_TPL[k] ? same(work[k], DEF_TPL[k]) : !Object.keys(work[k]).length) delete work[k]; SET.templates = work; saveSettings(); flash("Vorlagen gespeichert"); }],
+      ["Speichern", "primary", () => { for (const k of Object.keys(work)) if (dflt[k] ? same(work[k], dflt[k]) : !Object.keys(work[k]).length) delete work[k]; setTplSet(g, work); saveSettings(); flash("Vorlagen gespeichert"); }],
     ], true);
     const L = back.querySelector(".tpl-l"), M = back.querySelector(".tpl-m"), PV = back.querySelector(".tpl-pv"), G = back.querySelector(".tpl");
     const CB = back.querySelector(".tpl-cat"), pvCat = {};
@@ -1895,23 +1963,23 @@ function startEditor(host, getHass) {
       const tp = work[cur] || {}, d = doc();
       catBar();
       tplSample = sampleBlock(cur, tp, pvCat[cur]);
-      const w = Math.min(d.w / d.cols - (d.cols > 1 ? d.colGap : 0) * 0.5, cur === "hl" ? 200 : 120);
+      // echte Spaltenbreite und derselbe Zoom wie in der Hauptansicht – sieht aus wie auf der Seite
+      const w = Math.max(20, (d.w - d.margin.l - d.margin.r - (d.cols - 1) * d.colGap) / d.cols);
       PV.innerHTML = `<div class="page" style="width:${w + 8}mm;height:auto;line-height:${d.lh || 1.28}"><div class="cols" style="padding:4mm"><div class="col"><div class="body" style="overflow:visible">${tplSample.half ? `<div class="halves"><div>${tplSample.half === "L" ? blk(tplSample) : ""}</div><div>${tplSample.half === "R" ? blk(tplSample) : ""}</div></div>` : blk(tplSample)}</div></div></div></div>`;
-      const pg = PV.querySelector(".page"), avail = PV.parentElement.clientWidth - 28;
-      PV.style.zoom = Math.max(0.5, Math.min(2.2, avail / pg.offsetWidth)).toFixed(3);
+      PV.style.zoom = S.zoom;
       alignCols(PV);
       wrapDesc(PV);
       drawVLines(PV);
       drawGuides(PV);
     };
     const list = () => {
-      L.innerHTML = TPL_TYPES.map((t) => `<button class="row${t === cur ? " on" : ""}" data-tt="${t}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg><span class="t">${TYPES[t].n}</span>${same(work[t], DEF_TPL[t]) ? "" : `<span class="m">angepasst</span>`}</button>`).join("");
+      L.innerHTML = TPL_TYPES.map((t) => `<button class="row${t === cur ? " on" : ""}" data-tt="${t}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg><span class="t">${TYPES[t].n}</span>${same(work[t], dflt[t]) ? "" : `<span class="m">angepasst</span>`}</button>`).join("");
       L.querySelectorAll("[data-tt]").forEach((bt) => { bt.onclick = () => { cur = bt.dataset.tt; form(); }; });
     };
     const form = () => {
       const tp = work[cur] || (work[cur] = {});
       list();
-      let h = `<h3 style="margin-top:0">${TYPES[cur].n}</h3><p class="hint">So wird ein neu eingefügter Block dieser Art angelegt. Bestehende Blöcke ändern sich nicht – dort „Auf Standard zurücksetzen“.</p>`;
+      let h = `<h3 style="margin-top:0">${TYPES[cur].n}</h3><p class="hint">So wird ein neu eingefügter Block dieser Art in Dokumenten im Format „${esc(fmtName(g))}“ angelegt. Bestehende Blöcke ändern sich nicht – dort „Auf Standard zurücksetzen“. Vorschau in Spaltenbreite und Zoom des aktuellen Dokuments.</p>`;
       if (["rec", "note", "head"].includes(cur)) h += `<label class="f"><span>Standardtext DE</span><input type="text" data-tx="de" value="${esc(tp.text?.de || "")}" placeholder="${esc(sampleBlock(cur, {}).text.de)}"></label><label class="f"><span>Standardtext EN</span><input type="text" data-tx="en" value="${esc(tp.text?.en || "")}"></label>`;
       h += optFields(cur, tp, "t");
       h += boxSec("t", tp, "Abstände (mm)");
@@ -1925,7 +1993,7 @@ function startEditor(host, getHass) {
         if (!tp.text.de && !tp.text.en) delete tp.text;
         preview();
       }));
-      M.querySelector("[data-treset]").onclick = () => { work[cur] = clone(DEF_TPL[cur] || {}); form(); };
+      M.querySelector("[data-treset]").onclick = () => { work[cur] = clone(dflt[cur] || {}); form(); };
       M.querySelector("[data-tall]").onclick = () => applyTplAll(cur, work[cur] || {});
       preview();
     };
@@ -1997,7 +2065,7 @@ function startEditor(host, getHass) {
         const ids = [...back.querySelectorAll("[data-xd]:checked")].map((c) => c.dataset.xd);
         flush();
         const stamp = new Date().toISOString().slice(0, 10);
-        download(`druckkarten-${ids.length ? "dokumente" : "einstellungen"}-${stamp}.json`, { format: "restaurant-signage-print", v: 1, settings: { templates: SET.templates || {} }, docs: ids.map((id) => DOCS[id]) });
+        download(`druckkarten-${ids.length ? "dokumente" : "einstellungen"}-${stamp}.json`, { format: "restaurant-signage-print", v: 1, settings: { templates: SET.templates || {}, fmtTpl: SET.fmtTpl || {} }, docs: ids.map((id) => DOCS[id]) });
       }],
     ]);
   }
@@ -2014,7 +2082,7 @@ function startEditor(host, getHass) {
         ${docs.length ? `<h4>Dokumente</h4>${docs.map((d) => `<label class="chk"><input type="checkbox" data-id="${esc(d.id)}" checked>${esc(d.name)}${DOCS[d.id] ? ` <span class="badge warn">ersetzt vorhandenes</span>` : ` <span class="badge info">neu</span>`}</label>`).join("")}` : `<p class="hint">Keine Dokumente in der Datei.</p>`}`, [
         ["Abbrechen"],
         ["Importieren", "primary", (back) => {
-          if (back.querySelector("[data-is]").checked && data.settings) { SET.templates = clone(data.settings.templates || {}); saveSettings(); }
+          if (back.querySelector("[data-is]").checked && data.settings) { SET.templates = clone(data.settings.templates || {}); SET.fmtTpl = clone(data.settings.fmtTpl || {}); saveSettings(); }
           const take = [...back.querySelectorAll("[data-id]:checked")].map((c) => c.dataset.id);
           const got = docs.filter((d) => take.includes(d.id));
           for (const d of got) { DOCS[d.id] = clone(d); migrateTags(DOCS[d.id]); delete HIST[d.id]; pending.add(d.id); }
@@ -2102,8 +2170,11 @@ function startEditor(host, getHass) {
       ["free", () => ({ t: "free", name: "Freie Fläche", els: [txt(10, 20, 60, "Text", "", { align: "left" })] })],
     ];
     if (!doc().blocks.some((b) => b.t === "header")) opts.push(["header", () => ({ t: "header", h: 30, bg: "#005028", els: [txt(10, 8, 120, "Titel", "", { fs: 24, color: "white", align: "left", font: B })] })]);
-    m.innerHTML = opts.map(([t], i) => `<button data-i="${i}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg>${TYPES[t].n}</button>`).join("");
-    m.querySelectorAll("button").forEach((bt) => { bt.onclick = () => { m.remove(); const nb = opts[+bt.dataset.i][1](); if (nb.t === "header") { nb.id = newId("b"); nb.els.forEach((e) => { e.id = newId("e"); }); doc().blocks.unshift(nb); S.sel = nb.id; S.el = null; render(); } else addB(nb); }; });
+    m.innerHTML = opts.map(([t], i) => `<button data-i="${i}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg>${TYPES[t].n}</button>`).join("")
+      + `<div class="msep"></div><button data-br="page"><svg class="i s"><use href="#i-break"/></svg>Seitenumbruch</button>`
+      + (doc().cols > 1 ? `<button data-br="col"><svg class="i s"><use href="#i-colbreak"/></svg>Spaltenumbruch</button>` : "");
+    m.querySelectorAll("[data-br]").forEach((bt) => { bt.onclick = () => { m.remove(); addB(bt.dataset.br === "col" ? CB() : PB()); }; });
+    m.querySelectorAll("[data-i]").forEach((bt) => { bt.onclick = () => { m.remove(); const nb = opts[+bt.dataset.i][1](); if (nb.t === "header") { nb.id = newId("b"); nb.els.forEach((e) => { e.id = newId("e"); }); doc().blocks.unshift(nb); S.sel = nb.id; S.el = null; render(); } else addB(nb); }; });
     host.appendChild(m);
     setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
   }
@@ -2227,41 +2298,138 @@ function startEditor(host, getHass) {
   }
 
   /* ---------- Kopfleiste ---------- */
-  function futureDates() {
+  function futureDates(n = 3) {
     const t = today(), set = new Set();
     for (const it of DATA.items) for (const e of it.price_history || []) if (e.valid_from > t) set.add(e.valid_from);
-    return [...set].sort().slice(0, 3);
+    return [...set].sort().slice(0, n);
   }
   function syncTop() {
     document.querySelectorAll("#langSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.lang));
     document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.mode));
-    const chips = [[today(), "Heute"], ...futureDates().map((d) => [d, fmtDate(d)])];
-    const dc = document.getElementById("dateChips");
-    dc.innerHTML = chips.map(([d, l]) => `<button class="chip${d === S.date ? " on" : ""}" data-d="${d}" title="${d === today() ? "Aktuelle Preise" : "Geplante Preisänderung ab diesem Tag"}">${l}</button>`).join("");
-    dc.querySelectorAll("[data-d]").forEach((b) => { b.onclick = () => { S.date = b.dataset.d; S.keepDate = S.date !== today(); render(false); }; });
-    document.getElementById("pdate").value = S.date;
+    const db = document.getElementById("dateBtn");
+    db.querySelector("span").textContent = `Preise: ${S.date === today() ? "Heute" : fmtDate(S.date)}`;
+    db.classList.toggle("on", S.date !== today());
     syncZoom();
     desk.classList.toggle("dark", S.mode === "dark");
     deskNote();
-    document.getElementById("docSel").innerHTML = Object.values(DOCS).map((d) => `<option value="${d.id}"${d.id === S.doc ? " selected" : ""}>${esc(d.name)} · ${d.w}×${d.h} mm${d.cols > 1 ? ` · ${d.cols} Sp.` : ""}</option>`).join("");
+    const d = doc();
+    document.getElementById("docTitle").innerHTML = `<span>${esc(d.name)}</span><small>${esc(docInfo(d))}</small>`;
   }
+  const docInfo = (d) => `${PRESETS[d.preset]?.n || "Eigenes Format"} · ${d.w} × ${d.h} mm${d.cols > 1 ? ` · ${d.cols} Spalten` : ""}`;
+  // Preise gültig am: Heute, die nächsten geplanten Preisänderungen und ein Kalender
+  function datePop(anchor) {
+    document.querySelectorAll(".menu").forEach((m) => m.remove());
+    const r = anchor.getBoundingClientRect(), m = document.createElement("div");
+    m.className = "menu dpop";
+    const t = today(), fut = futureDates(6);
+    const row = (d, l, sub) => `<button data-d="${d}" class="${d === S.date ? "on" : ""}"><svg class="i s"><use href="#${d === t ? "i-sun" : "i-sync"}"/></svg>${l}${sub ? `<span class="hint" style="margin-left:auto">${sub}</span>` : ""}</button>`;
+    m.innerHTML = row(t, "Heute", "aktuelle Preise")
+      + (fut.length ? `<div class="dh">Geplante Preisänderungen</div>` + fut.map((d) => row(d, fmtDate(d), "ab diesem Tag")).join("") : "")
+      + `<div class="msep"></div><div class="dh">Anderes Datum</div><div class="dcal"><input type="date" value="${S.date}"></div>`;
+    const pick = (d) => { m.remove(); S.date = d || t; S.keepDate = S.date !== t; render(false); };
+    m.querySelectorAll("[data-d]").forEach((b) => { b.onclick = () => pick(b.dataset.d); });
+    m.querySelector("input").onchange = (e) => pick(e.target.value);
+    host.appendChild(m);
+    m.style.top = r.bottom + 6 + "px";
+    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, window.innerWidth - m.offsetWidth - 8)) + "px";
+    setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
+  }
+
+  /* ---------- Startseite: Dokumentliste ---------- */
+  function showView(v) {
+    if (v === "edit" && !DOCS[S.doc]) v = "home";
+    S.view = v; S.sel = S.el = null; painter = null;
+    document.getElementById("home").hidden = v !== "home";
+    document.getElementById("app").hidden = v !== "edit";
+    document.querySelectorAll(".menu").forEach((m) => m.remove());
+    if (v === "edit") { render(false); requestAnimationFrame(() => { desk.scrollTop = 0; }); } else { flush(); renderHome(); }
+  }
+  const openDoc = (id) => { S.doc = id; S.tab = "sel"; saveUi(); showView("edit"); };
+  function thumb(d) {
+    const f = Math.min(150 / d.h, 200 / d.w);
+    return `<div class="pg" style="width:${Math.round(d.w * f)}px;height:${Math.round(d.h * f)}px;grid-template-columns:repeat(${d.cols},1fr)">${"<i></i>".repeat(d.cols)}</div>`;
+  }
+  function renderHome() {
+    const el = document.getElementById("dgrid"), docs = Object.values(DOCS).sort((a, b) => a.name.localeCompare(b.name, "de"));
+    el.innerHTML = docs.length ? docs.map((d) => `<div class="dcard" data-d="${d.id}">
+      <button class="th" data-open title="Bearbeiten">${thumb(d)}</button>
+      <div class="inf" data-open><b>${esc(d.name)}</b><span>${esc(docInfo(d))}<br>${d.blocks.filter((b) => b.t !== "break").length} Blöcke</span></div>
+      <div class="act"><button class="tb txt" data-open><svg class="i s"><use href="#i-edit"/></svg>Bearbeiten</button><div class="spacer"></div>
+        <button class="tb" data-ren title="Umbenennen"><svg class="i s"><use href="#i-text"/></svg></button>
+        <button class="tb" data-dup title="Duplizieren"><svg class="i s"><use href="#i-copy"/></svg></button>
+        <button class="tb" data-del title="Löschen"><svg class="i s"><use href="#i-trash"/></svg></button></div></div>`).join("")
+      : `<div class="hempty">Noch kein Dokument – „Neues Dokument“ anlegen.</div>`;
+    el.querySelectorAll(".dcard").forEach((c) => {
+      const id = c.dataset.d, d = DOCS[id];
+      c.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => openDoc(id); });
+      c.querySelector("[data-dup]").onclick = () => { const nd = clone(d); nd.id = newId("pd_"); nd.name += " (Kopie)"; DOCS[nd.id] = nd; pending.add(nd.id); flush(); renderHome(); };
+      c.querySelector("[data-ren]").onclick = () => {
+        const bk = dlg("Umbenennen", `<label class="f"><span>Name</span><input type="text" value="${esc(d.name)}"></label>`, [["Abbrechen"], ["Speichern", "primary", (back) => {
+          const v = back.querySelector("input").value.trim(); if (!v) return; d.name = v; pending.add(id); flush(); renderHome(); }]]);
+        const inp = bk.querySelector("input"); inp.focus(); inp.select();
+        inp.onkeydown = (ev) => { if (ev.key === "Enter") bk.querySelector(".mf .primary").click(); };
+      };
+      c.querySelector("[data-del]").onclick = () => {
+        if (!confirm(`Dokument „${d.name}“ löschen?`)) return;
+        delete DOCS[id]; delete HIST[id]; pending.delete(id);
+        ws({ type: "restaurant_signage/delete", collection: "print_docs", ids: [id] }).catch((err) => setStatus("error", err.message));
+        if (S.doc === id) S.doc = Object.keys(DOCS)[0] || null;
+        renderHome();
+      };
+    });
+  }
+  function newDocDlg() {
+    const bk = dlg("Neues Dokument", `<label class="f"><span>Name</span><input type="text" data-n value="Speisekarte"></label>
+      <label class="f"><span>Format</span><select data-p>${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${p.n}</option>`).join("")}</select></label>
+      <label class="chk"><input type="checkbox" data-fill checked>Mit Titelseite und allen Kategorien füllen</label>
+      <p class="hint">Textstile und Block-Vorlagen kommen aus dem gewählten Format. Alles lässt sich danach ändern.</p>`, [["Abbrechen"], ["Anlegen", "primary", (back) => {
+      const name = back.querySelector("[data-n]").value.trim() || "Neues Dokument", pk = back.querySelector("[data-p]").value;
+      const d = back.querySelector("[data-fill]").checked ? defaultDoc(name, pk) : mkDoc(name, pk, []);
+      if (d.blocks.length) { const prev = S.doc; S.doc = d.id; DOCS[d.id] = d; d.blocks.forEach((b) => { if (TPL_TYPES.includes(b.t)) applyTpl(b); }); S.doc = prev; }
+      DOCS[d.id] = d; pending.add(d.id); flush(); openDoc(d.id);
+    }]]);
+    bk.querySelector("[data-n]").select();
+  }
+
+  /* ---------- Seitenleisten: einklappen und Breite ziehen (gemerkt) ---------- */
+  const LAY = { wl: 290, wr: 340, cl: false, cr: false };
+  try { Object.assign(LAY, JSON.parse(localStorage.getItem("signage-print-layout") || "{}")); } catch (e) { /* egal */ }
+  function applyLayout() {
+    const main = document.getElementById("main");
+    main.style.setProperty("--wl", LAY.cl ? "38px" : LAY.wl + "px");
+    main.style.setProperty("--wr", LAY.cr ? "38px" : LAY.wr + "px");
+    document.getElementById("sideL").classList.toggle("cl", LAY.cl);
+    document.getElementById("sideR").classList.toggle("cl", LAY.cr);
+    try { localStorage.setItem("signage-print-layout", JSON.stringify(LAY)); } catch (e) { /* egal */ }
+  }
+  function initSides() {
+    host.querySelectorAll("[data-side]").forEach((b) => { b.onclick = () => { const k = b.dataset.side === "l" ? "cl" : "cr"; LAY[k] = !LAY[k]; applyLayout(); }; });
+    host.querySelectorAll("[data-rsz]").forEach((h) => h.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault(); h.setPointerCapture(ev.pointerId); h.classList.add("drag");
+      const left = h.dataset.rsz === "l", k = left ? "wl" : "wr", x0 = ev.clientX, w0 = LAY[k];
+      const mv = (e2) => { LAY[k] = Math.max(200, Math.min(640, Math.round(w0 + (left ? 1 : -1) * (e2.clientX - x0)))); applyLayout(); };
+      const up = () => { h.classList.remove("drag"); h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up); };
+      h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up);
+    }));
+    applyLayout();
+  }
+
   let flashTimer = null, flashMsg = "";
   function deskNote() {
     const el = document.getElementById("deskNote");
     if (flashMsg) { el.className = "flash"; el.innerHTML = `<svg class="i s"><use href="#i-sync"/></svg>${esc(flashMsg)}`; return; }
     el.className = "";
     if (S.guides) { el.innerHTML = `<span class="legend on"><svg class="i s"><use href="#i-guides"/></svg>Abstände:<i class="lm"></i>Außen<i class="lp"></i>Innen<i class="lg"></i>Zeilen<i class="lc"></i>Inhalt · Element zeigen für Details</span>`; return; }
-    const when = S.date !== today() ? ` · Preise vom ${fmtDate(S.date)}` : "";
-    el.innerHTML = S.mode === "dark"
-      ? `<svg class="i s"><use href="#i-moon"/></svg>Dunkle Vorschau zum Arbeiten – gedruckt wird immer schwarz auf weiß${when}`
-      : `<svg class="i s"><use href="#i-sun"/></svg>Druckansicht – so sieht der Ausdruck aus${when}`;
+    el.innerHTML = "";
   }
   function flash(msg) {
     flashMsg = msg; deskNote();
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => { flashMsg = ""; deskNote(); }, 4000);
   }
-  function render(persist = true) { if (S.doc && DOCS[S.doc]) hist(); if (persist) save(); else saveUi(); syncTop(); renderPages(); renderOutline(); inspector(); undoBtns(); syncTools(); }
+  function render(persist = true) {
+    if (S.view !== "edit" || !DOCS[S.doc]) { if (persist) save(); else saveUi(); renderHome(); return; }
+    if (S.doc && DOCS[S.doc]) hist(); if (persist) save(); else saveUi(); syncTop(); renderPages(); renderOutline(); inspector(); undoBtns(); syncTools(); }
 
   /* ---------- Live-Aktualisierung ---------- */
   let liveOk = false, unsub = null, reloadTimer = null, dataVersion = null;
@@ -2276,6 +2444,7 @@ function startEditor(host, getHass) {
     try {
       await loadData(["items", "categories", "media", "fonts", "settings"]);
       await loadFonts(fontList());
+      if (S.view !== "edit") { renderHome(); return; }
       renderPages(); renderOutline(); syncTop();
       const ae = document.activeElement;
       if (!(ae && ae.closest && ae.closest("#insp") && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) inspector();
@@ -2347,9 +2516,13 @@ function startEditor(host, getHass) {
 
     document.getElementById("langSeg").querySelectorAll("button").forEach((b) => { b.onclick = () => { S.lang = b.dataset.v; render(false); }; });
     document.getElementById("modeSeg").querySelectorAll("button").forEach((b) => { b.onclick = () => { S.mode = b.dataset.v; render(false); }; });
-    document.querySelectorAll("#tabs button").forEach((b) => { b.onclick = () => { S.tab = b.dataset.v; saveUi(); inspector(); }; });
-    document.getElementById("pdate").onchange = (e) => { S.date = e.target.value || today(); S.keepDate = S.date !== today(); render(false); };
-    document.getElementById("docSel").onchange = (e) => { S.doc = e.target.value; S.sel = S.el = null; render(false); };
+    document.querySelectorAll("#tabs button[data-v]").forEach((b) => { b.onclick = () => { S.tab = b.dataset.v; saveUi(); inspector(); }; });
+    document.getElementById("dateBtn").onclick = (ev) => datePop(ev.currentTarget);
+    document.getElementById("backBtn").onclick = () => showView("home");
+    document.getElementById("hNew").onclick = () => newDocDlg();
+    document.getElementById("hExport").onclick = () => exportDlg();
+    document.getElementById("hImport").onclick = () => importFile();
+    initSides();
     document.getElementById("exportBtn").onclick = async () => {
       if (overflow.size && !(await new Promise((res) => {
         const bk = dlg("Achtung: Inhalt wird abgeschnitten", `<p style="margin-top:0"><svg class="i" style="color:var(--ui-warn);vertical-align:-4px"><use href="#i-warn"/></svg> ${esc(overText())} – was nicht mehr auf die Seite passt, fehlt im Ausdruck.</p>`, [
@@ -2361,12 +2534,6 @@ function startEditor(host, getHass) {
       if (document.fonts) await document.fonts.ready;
       window.print();
     };
-    document.getElementById("newDoc").onclick = () => {
-      const d = mkDoc("Neues Dokument", "a4p", []);
-      DOCS[d.id] = d; S.doc = d.id; S.sel = S.el = null; S.tab = "doc"; render();
-    };
-    document.getElementById("addBreak").onclick = () => addB(PB());
-    document.getElementById("addCol").onclick = () => addB(CB());
     document.getElementById("addBlock").onclick = (ev) => addMenu(ev.currentTarget);
     document.getElementById("zoom").oninput = (e) => setZoom(+e.target.value);
     document.getElementById("fit").onclick = () => { setZoom((desk.clientWidth - 160) / (doc().w * MM)); desk.scrollLeft = 0; };
@@ -2400,9 +2567,6 @@ function startEditor(host, getHass) {
       if (!applyFmt(r.dataset.id, r.dataset.el)) flash("Format passt nicht zu diesem Element");
     }, true);
     document.getElementById("undoBtn").onclick = () => stepHist(-1);
-    document.getElementById("tbAdd").onclick = (ev) => addMenu(ev.currentTarget);
-    document.getElementById("tbBreak").onclick = () => addB(PB());
-    document.getElementById("tbCol").onclick = () => addB(CB());
     document.getElementById("tbUp").onclick = () => moveBlock(-1);
     document.getElementById("tbDown").onclick = () => moveBlock(1);
     document.getElementById("tbDup").onclick = () => {
@@ -2440,11 +2604,12 @@ function startEditor(host, getHass) {
     document.getElementById("redoBtn").onclick = () => stepHist(1);
     host._cleanup = () => { document.removeEventListener("keydown", onKey); if (unsub) unsub(); flush(); };
 
-    render(false);
+    S.view = "home";
+    showView("home");
     if (pending.size) flush();
     await subscribe();
     await loadFonts(fontList());
     if (document.fonts) await document.fonts.ready;
-    renderPages(); renderOutline();
+    if (S.view === "edit") { renderPages(); renderOutline(); }
   })();
 }
