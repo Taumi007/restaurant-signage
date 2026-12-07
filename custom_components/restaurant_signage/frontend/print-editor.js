@@ -64,6 +64,22 @@ svg.i.s{width:15px;height:15px}
 .strip .vt{writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ui-muted);cursor:pointer}
 .tabs .tb{margin-left:auto;align-self:center}
 .dpop{min-width:250px}
+/* Infos als Tooltip, einklappbare Abschnitte, Produktauswahl */
+.ii{display:inline-flex;color:var(--ui-muted);cursor:help;vertical-align:-2px;margin-left:6px}
+.ii:hover{color:var(--ui-accent)}
+.ii svg.i{width:14px;height:14px}
+.tipf > span:first-child,.tipf > label > span:first-child,.tipf.chk{text-decoration:underline dotted color-mix(in srgb,var(--ui-muted) 70%,transparent);text-underline-offset:3px}
+[data-tip]{cursor:help}
+[data-tip] input,[data-tip] select,[data-tip] textarea{cursor:auto}
+.tip{position:fixed;z-index:120;max-width:320px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:8px;padding:7px 10px;font-size:12.5px;line-height:1.45;color:var(--ui-ink);box-shadow:0 8px 24px rgba(0,0,0,.45);pointer-events:none;white-space:pre-line;display:none}
+details.sec{margin:14px 0 4px}
+details.sec > summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;margin-bottom:6px}
+details.sec > summary::-webkit-details-marker{display:none}
+details.sec > summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--ui-muted);border-bottom:2px solid var(--ui-muted);transform:rotate(-45deg);transition:transform .15s;flex:none;margin-right:2px}
+details.sec[open] > summary::before{transform:rotate(45deg)}
+details.sec > summary h4{margin:0!important;display:flex;align-items:center}
+.psum{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--ui-line);border-radius:8px;padding:5px 6px 5px 10px}
+.pdl .plist{max-height:min(60vh,520px)}
 .dpop .dh{font-size:11.5px;color:var(--ui-muted);padding:6px 9px 2px;text-transform:uppercase;letter-spacing:.05em}
 .dpop button.on{color:var(--ui-accent);font-weight:700}
 .dpop .dcal{padding:6px 9px 4px}
@@ -329,6 +345,7 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
   <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
   <symbol id="i-pl" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/></symbol>
   <symbol id="i-pr" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M9 10l2 2-2 2"/></symbol>
@@ -675,6 +692,7 @@ function startEditor(host, getHass) {
       inp.addEventListener(re || inp.type === "checkbox" ? "change" : "input", () => {
         let v = type === "list" ? listVal(scopes[sc], path, inp) : optVal(type, inp);
         if (v === null) return;
+        if (typeof v === "number" && inp.min !== "" && v < +inp.min) { v = +inp.min; inp.value = v; }
         if (sc === "d" && path.startsWith("box.") && v === 0) v = undefined; // Dokument-Standard 0 = kein Eintrag
         setOpt(scopes[sc], path, v);
         after(re);
@@ -931,14 +949,14 @@ function startEditor(host, getHass) {
     const attr = (k) => oAttr(sc, k);
     const v = vlOf(o), raw = o.vl || {}, cv = raw.color || "", custom = cv && !ROLES[cv], st = doc().styles.unit;
     const hc = o.hc || "", hcCustom = hc && hc !== "style" && !ROLES[hc];
-    const n = (k, val, ph, step = 0.1) => `<input type="number" step="${step}" ${attr(k)} value="${val ?? ""}" placeholder="${ph}">`;
+    const n = (k, val, ph, step = 0.1, min) => `<input type="number" step="${step}"${min != null ? ` min="${min}"` : ""} ${attr(k)} value="${val ?? ""}" placeholder="${ph}">`;
     return `<h4>Tabellen & Spaltenköpfe</h4>
       <p class="hint" style="margin-top:0">Eine Tabelle = Gruppe mit eigenen Spaltenköpfen (z. B. 0,33 l | 0,5 l). Abstände in mm, leer = automatisch.</p>
       <label class="chk"><input type="checkbox" ${attr("mg")}${o.mg !== false ? " checked" : ""}>Einzelgrößen in passende Spalte einordnen</label>
       <p class="hint" style="margin-top:-6px">Produkte mit nur 0,3 l oder nur 0,5 l kommen in die Tabelle „0,3 l | 0,5 l“; andere Größen stehen separat darunter.</p>
       <label class="chk"><input type="checkbox" ${attr("ca")}${o.ca !== false ? " checked" : ""}>Spaltenbreiten aller Tabellen angleichen</label>
-      <div class="f2"><label class="f"><span>Spaltenbreite min (mm)</span>${n("cwMin", o.cwMin, "auto")}</label><label class="f"><span>Spaltenbreite max (mm)</span>${n("cwMax", o.cwMax, "auto")}</label></div>
-      <div class="f2"><label class="f"><span>Spaltenabstand (mm)</span>${n("cg", o.cg, 4)}</label><label class="f"><span>Zwischenspalte Preise (pt)</span>${n("sp", o.sp, 10, 0.5)}</label></div>
+      <div class="f2"><label class="f"><span>Spaltenbreite min (mm)</span>${n("cwMin", o.cwMin, "auto", 0.1, 0)}</label><label class="f"><span>Spaltenbreite max (mm)</span>${n("cwMax", o.cwMax, "auto", 0.1, 0)}</label></div>
+      <div class="f2"><label class="f"><span>Spaltenabstand (mm)</span>${n("cg", o.cg, 4, 0.1, 0)}</label><label class="f"><span>Zwischenspalte Preise (pt)</span>${n("sp", o.sp, 10, 0.5, 0)}</label></div>
       <p class="hint" style="margin-top:-4px">Zwischenspalte: zusätzliche leere Spalte zwischen den zwei Preisen bzw. Größe und Preis (0 = keine); die Linie steht in ihrer Mitte.</p>
       <div class="f2"><label class="f"><span>Zwischen Tabellen (mm)</span>${n("sg", o.sg, "automatisch")}</label><label class="f"><span>Nach der letzten (mm)</span>${n("sl", o.sl, "automatisch")}</label></div>
       <p class="hint" style="margin-top:-4px">Gemessen von der letzten Produktzeile bis zur nächsten Tabelle bzw. zum nächsten Inhalt.</p>
@@ -947,7 +965,7 @@ function startEditor(host, getHass) {
       <h4>Linien zwischen den Spalten</h4>
       <label class="chk"><input type="checkbox" ${attr("vl.on")}${v.on ? " checked" : ""}>Linie anzeigen</label>
       <label class="f"><span>Wo</span><select ${attr("vl.mode")}><option value="prices"${v.mode !== "all" ? " selected" : ""}>Nur zwischen Preisspalten (zwei Größen)</option><option value="all"${v.mode === "all" ? " selected" : ""}>Zwischen allen Spalten</option></select></label>
-      <div class="f2"><label class="f"><span>Dicke (pt)</span>${n("vl.w", raw.w, VL0.w, 0.05)}</label><label class="f"><span>Art</span><select ${attr("vl.style")}>${[["solid", "Durchgezogen"], ["dashed", "Gestrichelt"], ["dotted", "Gepunktet"]].map(([k, l]) => `<option value="${k}"${v.style === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
+      <div class="f2"><label class="f"><span>Dicke (pt)</span>${n("vl.w", raw.w, VL0.w, 0.05, 0)}</label><label class="f"><span>Art</span><select ${attr("vl.style")}>${[["solid", "Durchgezogen"], ["dashed", "Gestrichelt"], ["dotted", "Gepunktet"]].map(([k, l]) => `<option value="${k}"${v.style === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
       <label class="f"><span>Länge ab</span><select ${attr("vl.from")}><option value="head"${v.from !== "items" ? " selected" : ""}>Spaltenkopf</option><option value="items"${v.from === "items" ? " selected" : ""}>Erster Produktzeile (ohne Köpfe)</option></select></label>
       <label class="f"><span>Versatz horizontal +/− (mm)</span>${n("vl.dx", raw.dx, 0)}</label>
       <div class="f2"><label class="f"><span>Länge oben +/− (mm)</span>${n("vl.ot", raw.ot, 0)}</label><label class="f"><span>Länge unten +/− (mm)</span>${n("vl.ub", raw.ub, 0)}</label></div>
@@ -1557,6 +1575,67 @@ function startEditor(host, getHass) {
     return `<div class="colrow"><select data-k="${k}" data-color>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === v ? " selected" : ""}>${n}</option>`).join("")}<option value="custom"${custom ? " selected" : ""}>Eigene Farbe …</option></select>
       <input type="color" data-k="${k}" value="${hex}" title="Eigene Farbe wählen"></div>${custom ? hexRow(k, hex) : ""}`;
   }
+  // Seitenleiste aufräumen: Erklärtexte werden Tooltips (am Feld beim Überfahren, allgemeine als Info-Symbol an
+  // der Überschrift), Abschnitte (h4) werden einklappbar – der Zustand bleibt beim Wechsel zwischen Elementen.
+  const SECS = new Set(); try { JSON.parse(localStorage.getItem("signage-print-secs") || "[]").forEach((k) => SECS.add(k)); } catch (e) { /* egal */ }
+  const FIELDISH = ".f,.f2,.f3,.f4,.chk,.colrow,.plist";
+  function addIcon(h, txt) {
+    let ic = h.querySelector(":scope > .ii");
+    if (!ic) { ic = document.createElement("span"); ic.className = "ii"; ic.innerHTML = `<svg class="i s"><use href="#i-info"/></svg>`; h.appendChild(ic); }
+    ic.dataset.tip = ic.dataset.tip ? ic.dataset.tip + "\n\n" + txt : txt;
+  }
+  function tidy(root) {
+    root.querySelectorAll("p.hint:not(.keep)").forEach((p) => {
+      const txt = p.textContent.trim().replace(/\s+/g, " ");
+      if (!txt) return;
+      let t = p.previousElementSibling;
+      if (p.classList.contains("top")) t = root.querySelector("h3");
+      else if (t && t.matches(FIELDISH)) { t.dataset.tip = t.dataset.tip ? t.dataset.tip + "\n\n" + txt : txt; t.classList.add("tipf"); p.remove(); return; }
+      else { while (t && !/^H[34]$/.test(t.tagName)) t = t.previousElementSibling; }
+      if (!t) return; // keine passende Stelle: Text bleibt stehen
+      addIcon(t, txt); p.remove();
+    });
+    let cur = null;
+    for (const el of [...root.children]) {
+      if (el.tagName === "H4") {
+        const key = el.textContent.trim(), dt = document.createElement("details"), sm = document.createElement("summary");
+        dt.className = "sec"; dt.dataset.sec = key; dt.open = !SECS.has(key);
+        el.replaceWith(dt); sm.appendChild(el); dt.appendChild(sm); cur = dt;
+        dt.addEventListener("toggle", () => {
+          if (dt.open) SECS.delete(key); else SECS.add(key);
+          try { localStorage.setItem("signage-print-secs", JSON.stringify([...SECS])); } catch (e) { /* egal */ }
+        });
+        sm.addEventListener("click", (ev) => { if (ev.target.closest(".ii")) ev.preventDefault(); });
+        continue;
+      }
+      if (el.tagName === "H3" || el.classList.contains("endsec")) { cur = null; continue; }
+      if (cur) cur.appendChild(el);
+    }
+  }
+  let tipEl = null, tipTimer = null, tipFor = null;
+  function initTips() {
+    tipEl = document.createElement("div"); tipEl.className = "tip"; host.appendChild(tipEl);
+    const hide = () => { clearTimeout(tipTimer); tipFor = null; tipEl.style.display = "none"; };
+    host.addEventListener("mouseover", (ev) => {
+      const n = ev.target.closest && ev.target.closest("[data-tip]");
+      if (n === tipFor) return;
+      hide();
+      if (!n) return;
+      tipFor = n;
+      tipTimer = setTimeout(() => {
+        if (!n.isConnected) return;
+        tipEl.textContent = n.dataset.tip; tipEl.style.display = "block";
+        const r = n.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+        let x = r.left - w - 10, y = r.top;                       // bevorzugt links neben dem Feld (Seitenleiste rechts)
+        if (x < 8) { x = Math.min(window.innerWidth - w - 8, Math.max(8, r.left)); y = r.bottom + 6; }
+        if (y + h > window.innerHeight - 8) y = Math.max(8, window.innerHeight - h - 8);
+        tipEl.style.left = x + "px"; tipEl.style.top = y + "px";
+      }, n.classList.contains("ii") ? 120 : 450);
+    });
+    host.addEventListener("pointerdown", hide);
+    host.addEventListener("mouseleave", hide);
+  }
+
   let lastSel = null;
   function inspector() {
     if (S.sel && S.sel !== lastSel && LAY.cr) { LAY.cr = false; applyLayout(); }
@@ -1566,7 +1645,9 @@ function startEditor(host, getHass) {
     const sc = el.parentElement.scrollTop, openD = el.querySelector("details.sty[open]");
     if (openD) S.openSty = openD.dataset.sty;
     el.innerHTML = S.tab === "doc" ? docPanel() : S.tab === "sty" ? styPanel() : selPanel();
+    tidy(el);
     bindInputs(el);
+    if (prodRefresh) prodRefresh();
     el.parentElement.scrollTop = sc;
   }
   const catOptions = (cur) => DATA.categories.slice().sort((a, c) => (a.sort ?? 0) - (c.sort ?? 0))
@@ -1581,11 +1662,11 @@ function startEditor(host, getHass) {
   }
   function selPanel() {
     const b = doc().blocks.find((x) => x.id === S.sel);
-    if (!b) return `<h3>Auswahl</h3><p class="hint">Block oder Element in der Gliederung oder direkt in der Vorschau anklicken.</p>
-      <p class="hint">Blöcke per Ziehen in der Gliederung umsortieren. Seiten- und Spaltenumbrüche sind eigene Zeilen.</p>
-      <p class="hint">Freie Flächen (Titelseite, Rückseite, Kopfbereich): Elemente frei ziehen, blauer Punkt rechts unten ändert die Breite. Pfeiltasten verschieben um 0,5 mm, mit Umschalt um 5 mm.</p>
-      <p class="hint">Zoom: Strg/Cmd + Mausrad. Mausrad scrollt, mit Umschalt seitlich.</p>
-      <p class="hint">Produkte, Preise und Kategorien kommen live aus der Signage – Änderungen dort erscheinen hier sofort, mit den Preisen zum gewählten Datum.</p>`;
+    if (!b) return `<h3>Auswahl</h3><p class="hint keep">Block oder Element in der Gliederung oder direkt in der Vorschau anklicken.</p>
+      <p class="hint keep">Blöcke per Ziehen in der Gliederung umsortieren. Seiten- und Spaltenumbrüche sind eigene Zeilen.</p>
+      <p class="hint keep">Freie Flächen (Titelseite, Rückseite, Kopfbereich): Elemente frei ziehen, blauer Punkt rechts unten ändert die Breite. Pfeiltasten verschieben um 0,5 mm, mit Umschalt um 5 mm.</p>
+      <p class="hint keep">Zoom: Strg/Cmd + Mausrad. Mausrad scrollt, mit Umschalt seitlich.</p>
+      <p class="hint keep">Produkte, Preise und Kategorien kommen live aus der Signage – Änderungen dort erscheinen hier sofort, mit den Preisen zum gewählten Datum.</p>`;
     const ty = TYPES[b.t] || TYPES.note;
     if (S.el) { const e = (b.els || []).find((x) => x.id === S.el); if (e) return elPanel(b, e); }
     let h = `<h3><svg class="i"><use href="#${ty.i}"/></svg>${esc(ty.n)}</h3>`;
@@ -1607,25 +1688,18 @@ function startEditor(host, getHass) {
       if (!b.ids) {
         const all = itemsOf(b.cat), ex = b.exclude || [];
         h += `<label class="f"><span>Kategorie</span><select data-k="b.cat">${catOptions(b.cat)}</select></label>`;
-        h += `<div class="f"><span>Enthaltene Produkte (Häkchen weg = in dieser Karte weglassen)</span><div class="plist">${all.map((it, n) =>
-          `<label><input type="checkbox" data-ex="${it.id}"${ex.includes(it.id) ? "" : " checked"}>${esc(it.name)}<small>${n + 1}</small></label>`).join("") || `<span class="hint">Keine aktiven Produkte</span>`}</div></div>`;
+        const nOn = all.filter((it) => !ex.includes(it.id)).length;
+        h += `<div class="f"><span>Enthaltene Produkte</span><div class="psum"><span>${nOn === all.length ? `Alle ${all.length}` : `${nOn} von ${all.length}`}</span><button class="btn sm" data-act="prodDlg"><svg class="i s"><use href="#i-list"/></svg>Auswählen …</button></div></div>`;
         h += `<div class="f2"><label class="f"><span>Ab Produkt Nr.</span><input type="number" min="1" step="1" data-k="r.from" value="${b.range ? (b.range[0] || 0) + 1 : ""}" placeholder="1"></label>
           <label class="f"><span>Bis Produkt Nr.</span><input type="number" min="1" step="1" data-k="r.to" value="${b.range && b.range[1] != null && b.range[1] < 9999 ? b.range[1] : ""}" placeholder="alle"></label></div>
           <p class="hint" style="margin-top:-4px">Lange Kategorien aufteilen: denselben Block zweimal anlegen (z. B. 1–15 und ab 16) und dazwischen einen Spalten- oder Seitenumbruch.</p>`;
       } else {
-        h += `<div class="f"><span>Auswahl (auch aus anderen Kategorien, Reihenfolge wie hier)</span><div class="plist">${b.ids.map((id, n) => {
-          if (id === "|") return `<div class="pr gap">— Abstand / neue Tabelle —<button class="x" data-act="rmId" data-i="${n}" title="Entfernen"><svg class="i s"><use href="#i-x"/></svg></button></div>`;
-          const it = byId[id];
-          return `<div class="pr">${it ? esc(it.name) + (active(it) ? "" : ` <span class="badge warn">inaktiv</span>`) : `<span class="badge err">gelöscht</span>`}<small>${esc(it ? catById[it.category]?.name || "" : "")}</small>
-            <button class="x" data-act="mvId" data-i="${n}" title="Nach oben"><svg class="i s"><use href="#i-sync"/></svg></button><button class="x" data-act="rmId" data-i="${n}" title="Entfernen"><svg class="i s"><use href="#i-x"/></svg></button></div>`;
-        }).join("")}</div></div>
-        <label class="f"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>
-        <div class="btns"><button class="btn sm" data-act="addGap">Abstand einfügen</button></div>`;
+        h += psumHtml(b);
       }
       h += `<label class="f"><span>Wort am Namensanfang weglassen</span><input type="text" data-k="b.strip" placeholder="z. B. Spaghetti" value="${esc(b.strip || "")}"></label>`;
       const sub = !!cat?.subtitle && !(b.title && (b.title.de || b.title.en));
       h += optFields(b.t, b, "b", { sub, subHint: sub ? `<p class="hint" style="margin-top:-4px">„${esc(cat.subtitle)}“ – automatisch: kurze Zusätze in der Überschrift, längere Infotexte in der Zeile darunter, weg wenn gleich der Größe.</p>` : "" });
-      h += `<p class="hint">Preise kommen live aus den Produkten (Stand ${fmtDate(S.date)}). Texte ändert man am Produkt in der Signage, nicht in der Karte.</p>`;
+      h += `<p class="hint top">Preise kommen live aus den Produkten (Stand ${fmtDate(S.date)}). Texte ändert man am Produkt in der Signage, nicht in der Karte.</p>`;
     } else if (b.t === "hl") {
       h += hlFields(b);
     } else {
@@ -1647,16 +1721,51 @@ function startEditor(host, getHass) {
     return `<h4>Abstand je Produkt (mm)</h4><div class="f3">${f("t", "Vor")}${f("b", "Nach")}${f("g", "Zwischen")}</div>
       <p class="hint" style="margin-top:-4px">„Vor“/„Nach“: fester Abstand über und unter jedem Produkt – gleich, ob es eine Beschreibung hat oder nicht. „Zwischen“: zusätzlicher leerer Bereich nur zwischen zwei Produkten (nicht vor dem ersten, nicht nach dem letzten). ${scope === "d" ? "Gilt für Gerichte, Preislisten und Weine; leer = Abstände aus den Textstilen." : "Leer = Standard aus „Dokument“ bzw. Textstile."}</p>`;
   }
+  // Produktauswahl im Popup (Platz in der Seitenleiste sparen); in der Seitenleiste nur eine Zusammenfassung
+  function psumHtml(b) {
+    const ids = (b.ids || []).filter((id) => id !== "|"), bad = ids.filter((id) => !byId[id] || !active(byId[id])).length;
+    return `<div class="f"><span>${b.t === "hl" ? "Produkte" : "Auswahl (auch aus anderen Kategorien)"}</span><div class="psum"><span>${ids.length ? `${ids.length} Produkt${ids.length === 1 ? "" : "e"}` : "Noch keines"}${bad ? ` <span class="badge warn">${bad} inaktiv/gelöscht</span>` : ""}</span><button class="btn sm" data-act="prodDlg"><svg class="i s"><use href="#i-list"/></svg>Auswählen …</button></div></div>`;
+  }
+  function prodHtml(b) {
+    if (!b.ids) {
+      const all = itemsOf(b.cat), ex = b.exclude || [];
+      return `<p class="hint keep" style="margin-top:0">Häkchen weg = in dieser Karte weglassen. Neue Produkte der Kategorie „${esc(catById[b.cat]?.name || "")}“ kommen automatisch dazu.</p>
+        <div class="btns" style="margin-bottom:8px"><button class="btn sm" data-exall>Alle</button><button class="btn sm" data-exnone>Keine</button></div>
+        <div class="plist">${all.map((it, n) => `<label><input type="checkbox" data-ex="${it.id}"${ex.includes(it.id) ? "" : " checked"}>${esc(it.name)}<small>${n + 1}</small></label>`).join("") || `<span class="hint">Keine aktiven Produkte</span>`}</div>`;
+    }
+    const hl = b.t === "hl";
+    return `<p class="hint keep" style="margin-top:0">${hl ? "Ein Abschnitt je Produkt, Reihenfolge wie hier." : "Auch aus anderen Kategorien, Reihenfolge wie hier. „Abstand“ beginnt eine neue Tabelle."}</p>
+      <div class="plist">${b.ids.map((id, n) => {
+        if (id === "|") return `<div class="pr gap">— Abstand / neue Tabelle —<button class="x" data-act="rmId" data-i="${n}" title="Entfernen"><svg class="i s"><use href="#i-x"/></svg></button></div>`;
+        const it = byId[id];
+        return `<div class="pr">${it ? esc(it.name) + (active(it) ? "" : ` <span class="badge warn">inaktiv</span>`) + (hl && !mediaById[it.image_id] ? ` <span class="badge warn">ohne Foto</span>` : "") : `<span class="badge err">gelöscht</span>`}<small>${esc(it ? catById[it.category]?.name || "" : "")}</small>
+          <button class="x" data-act="mvId" data-i="${n}" title="Nach oben"><svg class="i s"><use href="#i-up"/></svg></button><button class="x" data-act="rmId" data-i="${n}" title="Entfernen"><svg class="i s"><use href="#i-x"/></svg></button></div>`;
+      }).join("") || `<span class="hint">Noch kein Produkt</span>`}</div>
+      <label class="f" style="margin-top:10px"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>
+      ${hl ? "" : `<div class="btns"><button class="btn sm" data-act="addGap">Abstand einfügen</button></div>`}`;
+  }
+  let prodRefresh = null;
+  function prodDlg(b) {
+    const bk = dlg(`Produkte – ${esc(blockLabel(b))}`, `<div class="pdl"></div>`, [["Fertig", "primary"]]);
+    const body = bk.querySelector(".pdl");
+    const fill = () => {
+      if (!bk.isConnected || !doc().blocks.includes(b)) { prodRefresh = null; bk.remove(); return; }
+      const pl = body.querySelector(".plist"), sc = pl ? pl.scrollTop : 0;
+      body.innerHTML = prodHtml(b);
+      bindInputs(body);
+      const ea = body.querySelector("[data-exall]"), en = body.querySelector("[data-exnone]");
+      if (ea) ea.onclick = () => { delete b.exclude; save(); renderPages(); renderOutline(); inspector(); };
+      if (en) en.onclick = () => { b.exclude = itemsOf(b.cat).map((i) => i.id); save(); renderPages(); renderOutline(); inspector(); };
+      const npl = body.querySelector(".plist"); if (npl) npl.scrollTop = sc;
+    };
+    prodRefresh = fill;
+    fill();
+  }
   function hlFields(b) {
     const ids = b.ids || [];
     let h = `<div class="f2"><label class="f"><span>Überschrift DE (optional)</span><input type="text" data-k="b.title.de" value="${esc(b.title?.de || "")}" placeholder="z. B. Unsere Empfehlung"></label><label class="f"><span>Überschrift EN</span><input type="text" data-k="b.title.en" value="${esc(b.title?.en || "")}"></label></div>`;
     h += `<p class="hint" style="margin-top:-4px">Ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis – wie das Signage-Layout „Antonio (Foto links)“. Foto und Texte kommen vom Produkt.</p>`;
-    h += `<div class="f"><span>Produkte (Reihenfolge wie hier)</span><div class="plist">${ids.map((id, n) => {
-      const it = byId[id];
-      return `<div class="pr">${it ? esc(it.name) + (active(it) ? "" : ` <span class="badge warn">inaktiv</span>`) + (mediaById[it.image_id] ? "" : ` <span class="badge warn">ohne Foto</span>`) : `<span class="badge err">gelöscht</span>`}
-        <button class="x" data-act="mvId" data-i="${n}" title="Nach oben"><svg class="i s"><use href="#i-up"/></svg></button><button class="x" data-act="rmId" data-i="${n}" title="Entfernen"><svg class="i s"><use href="#i-x"/></svg></button></div>`;
-    }).join("") || `<span class="hint">Noch kein Produkt</span>`}</div></div>
-      <label class="f"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>`;
+    h += psumHtml(b);
     h += `<div class="f2"><label class="f"><span>Kategoriezeile DE</span><input type="text" data-k="b.cl.de" value="${esc(b.cl?.de || "")}" placeholder="leer = Kategorie des Produkts"></label><label class="f"><span>Kategoriezeile EN</span><input type="text" data-k="b.cl.en" value="${esc(b.cl?.en || "")}"></label></div>`;
     return h + optFields("hl", b, "b");
   }
@@ -1699,7 +1808,7 @@ function startEditor(host, getHass) {
       <p class="hint" style="margin-top:-4px">Schriftarten aus den Textstilen (Überschriften, Beschreibungen, Preise).</p>
       <label class="chk"><input type="checkbox" ${attr("noCat")}${o.noCat ? " checked" : ""}>Kategoriezeile über dem Namen ausblenden</label>`;
   }
-  const delBtn = (dup) => `<div class="btns" style="margin-top:12px">${dup ? `<button class="btn sm" data-act="dupBlock"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button>` : ""}<button class="btn sm" data-act="del"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
+  const delBtn = (dup) => `<div class="btns endsec" style="margin-top:12px">${dup ? `<button class="btn sm" data-act="dupBlock"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button>` : ""}<button class="btn sm" data-act="del"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
   function elPanel(b, e) {
     let h = `<h3><svg class="i"><use href="#${e.k === "img" ? "i-img" : "i-text"}"/></svg>${e.k === "img" ? "Bild" : "Text"} <span style="text-transform:none;font-weight:400">in „${esc(blockLabel(b))}“</span></h3>`;
     h += `<div class="f3"><label class="f"><span>X (mm)</span>${num("e.x", e.x)}</label><label class="f"><span>Y (mm)</span>${num("e.y", e.y)}</label><label class="f"><span>Breite (mm)</span>${num("e.w", e.w)}</label></div>`;
@@ -1751,8 +1860,8 @@ function startEditor(host, getHass) {
       <label class="chk"><input type="checkbox" data-k="d.tagIcons"${d.tagIcons ? " checked" : ""}>Symbol vor dem Text drucken</label>
       <label class="f"><span>Position</span><select data-k="d.tagPos"><option value="">Direkt nach dem Namen</option><option value="right"${d.tagPos === "right" ? " selected" : ""}>Rechtsbündig (vor Größe/Preis)</option></select></label>
       <h4>Drucken</h4>
-      <p class="hint">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
-      <p class="hint">Duplizieren, Löschen, Export und Import: in der Dokumentliste (Pfeil links oben).</p>`;
+      <p class="hint top">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
+      <p class="hint top">Duplizieren, Löschen, Export und Import: in der Dokumentliste (Pfeil links oben).</p>`;
   }
   function styPanel() {
     const d = doc();
@@ -1767,7 +1876,7 @@ function startEditor(host, getHass) {
         ${k === "name" ? `<p class="hint">Abstand nach = Abstand zwischen den Gerichten.</p>` : k === "item" ? `<p class="hint">Abstand nach = Zeilenabstand in Preislisten.</p>` : ""}
       </div></details>`;
     }).join("");
-    h += `<p class="hint">Weitere Schriften in der Signage unter Einstellungen → Schriften hochladen.</p>`;
+    h += `<p class="hint top">Weitere Schriften in der Signage unter Einstellungen → Schriften hochladen.</p>`;
     h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-act="resetSty"><svg class="i s"><use href="#i-reset"/></svg>Alle Textstile auf Standard</button></div>`;
     return h;
   }
@@ -1788,7 +1897,7 @@ function startEditor(host, getHass) {
       const ex = new Set(b.exclude || []);
       if (inp.checked) ex.delete(inp.dataset.ex); else ex.add(inp.dataset.ex);
       if (ex.size) b.exclude = [...ex]; else delete b.exclude;
-      save(); renderPages(); renderOutline();
+      save(); renderPages(); renderOutline(); inspector();
     }));
     root.querySelectorAll("[data-dtag]").forEach((inp) => inp.addEventListener("change", () => {
       const on = docTags();
@@ -1836,7 +1945,7 @@ function startEditor(host, getHass) {
           if (r) r.textContent = "RGB " + rgbOf(v);
         }
         save(); renderPages(); renderOutline();
-        if (evn === "change" && inp.tagName === "SELECT" && (scope === "b" || scope === "d" || ((scope === "s" || scope === "e") && inp.hasAttribute("data-color")))) inspector();
+        if (evn === "change" && inp.tagName === "SELECT" && (k === "src" || scope === "b" || scope === "d" || ((scope === "s" || scope === "e") && inp.hasAttribute("data-color")))) inspector();
       });
     });
     bindOpts(root, { b, d }, (re) => { save(); renderPages(); renderOutline(); if (re) inspector(); });
@@ -1863,6 +1972,7 @@ function startEditor(host, getHass) {
       const a = btn.dataset.act;
       if (a === "del") { d.blocks.splice(d.blocks.indexOf(b), 1); S.sel = null; }
       else if (a === "dupBlock") { dupBlock(b); return; }
+      else if (a === "prodDlg") { prodDlg(b); return; }
       else if (a === "addText") { const ne = { id: newId("e"), k: "text", x: 10, y: 20, w: 80, text: { de: "Neuer Text", en: "" }, fs: 10, font: R, color: b.t === "header" ? "white" : "ink", align: "left" }; b.els.push(ne); S.el = ne.id; }
       else if (a === "addImg") { const ne = { id: newId("e"), k: "img", src: "", x: 10, y: 4, w: 30 }; b.els.push(ne); S.el = ne.id; render(); pickMedia((id) => { ne.src = id; render(); }); return; }
       else if (a === "pickImg") { pickMedia((id) => { e.src = id; render(); }); return; }
@@ -1985,8 +2095,9 @@ function startEditor(host, getHass) {
       h += boxSec("t", tp, "Abstände (mm)");
       h += `<p class="hint">Leer = Block-Abstände des Dokuments. Textgrößen und Abstände der Texte selbst: Reiter „Textstile“.</p>`;
       const nAll = doc().blocks.filter((x) => x.t === cur).length;
-      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset title="Eingebaute Standardwerte dieser Blockart"><svg class="i s"><use href="#i-reset"/></svg>Eingebauter Standard</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
+      h += `<div class="btns endsec" style="margin-top:10px"><button class="btn sm" data-treset title="Eingebaute Standardwerte dieser Blockart"><svg class="i s"><use href="#i-reset"/></svg>Eingebauter Standard</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
       M.innerHTML = h;
+      tidy(M);
       bindOpts(M, { t: tp }, (re) => { if (re) form(); else { preview(); list(); } });
       M.querySelectorAll("[data-tx]").forEach((inp) => inp.addEventListener("input", () => {
         tp.text = { ...(tp.text || {}), [inp.dataset.tx]: inp.value };
@@ -2523,6 +2634,7 @@ function startEditor(host, getHass) {
     document.getElementById("hExport").onclick = () => exportDlg();
     document.getElementById("hImport").onclick = () => importFile();
     initSides();
+    initTips();
     document.getElementById("exportBtn").onclick = async () => {
       if (overflow.size && !(await new Promise((res) => {
         const bk = dlg("Achtung: Inhalt wird abgeschnitten", `<p style="margin-top:0"><svg class="i" style="color:var(--ui-warn);vertical-align:-4px"><use href="#i-warn"/></svg> ${esc(overText())} – was nicht mehr auf die Seite passt, fehlt im Ausdruck.</p>`, [

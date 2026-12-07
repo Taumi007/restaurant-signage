@@ -233,6 +233,10 @@ wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
   einen Satz, Schaukasten, Flyer, A3, A5, A6, DL und eigenes Format haben jeweils einen eigenen. Eingebaute
   Standardwerte (auf A4 abgestimmt) werden für die anderen Formate im Verhältnis der Textgrößen umgerechnet.
   Die Vorschau zeigt den Block in der echten Spaltenbreite und im Zoom des aktuellen Dokuments.
+* Rechte Seitenleiste aufgeräumt: Erklärungen zu einem Feld erscheinen als Tooltip beim Überfahren (Beschriftung
+  gepunktet unterstrichen), allgemeine Hinweise über das Info-Symbol an der Überschrift. Abschnitte wie „Abstand je
+  Produkt“ oder „Abstände dieses Blocks“ lassen sich einklappen; der Zustand bleibt beim Wechsel zwischen Blöcken.
+  Die Produktauswahl (Häkchen bzw. eigene Reihenfolge) öffnet sich als Popup über „Auswählen …“.
 * Die **Breite** (halbe Spalte links/rechts) eines Blocks wird beim Überschreiben nie geändert – weder durch
   „Auf Standard zurücksetzen“, „Auf alle Blöcke anwenden“ noch „Format übertragen“.
 * Neue Dokumente im Format A4 hoch oder A4 quer bekommen die Textstile der Antonio-Speisekarte A4.
