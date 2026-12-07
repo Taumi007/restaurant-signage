@@ -8,6 +8,7 @@ import { layoutEditor } from "./layout-editor.js";
 import { tagList as tagsOfV, tagKey, tagStyle, tagItems, usedTags as usedTagsOf, mdiPath, TAG_ICON_HINTS } from "./tags.js";
 import { num_, priceHist, priceEntryAt, plannedPrices as plannedAt, formatPrice, PRICE_FROM } from "./prices.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
+import { isVideoFile, fmtDur, uploadFiles, UPLOAD_STYLE } from "./upload.js";
 
 const API = "/api/restaurant_signage";
 const MEDIA_URL = "/restaurant_signage_media";
@@ -17,32 +18,6 @@ const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schi
 const MODES = [["theme", "Tags aktivieren (Layouts & Overlays)"], ["poster", "Plakat / Folie einblenden"],
   ["promo_items", "Aktion (Produkte)"], ["promo_cat", "Aktion (Kategorie)"], ["highlight", "Produkt hervorheben"], ["override", "Präsentation ersetzen"]];
 const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
-const VIDEO_RE = /\.(mp4|m4v|webm|mov)$/i;
-const isVideoFile = (f) => VIDEO_RE.test(f.name || "") || String(f.type || "").startsWith("video/");
-const fmtDur = (s) => { s = Math.round(+s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-// Maße, Länge und ein Standbild (nach ~1 s) eines Videos im Browser ermitteln – der Server braucht dafür kein ffmpeg
-function videoMeta(file) {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file), v = document.createElement("video");
-    let done = false;
-    const finish = (r) => { if (done) return; done = true; URL.revokeObjectURL(url); v.removeAttribute("src"); v.load(); resolve(r); };
-    const base = () => ({ width: v.videoWidth, height: v.videoHeight, duration: isFinite(v.duration) ? v.duration : 0 });
-    v.muted = true; v.playsInline = true; v.preload = "auto";
-    v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 0) / 3); };
-    v.onseeked = () => {
-      try {
-        const sc = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight, 1));
-        const c = document.createElement("canvas");
-        c.width = Math.max(1, Math.round(v.videoWidth * sc)); c.height = Math.max(1, Math.round(v.videoHeight * sc));
-        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-        c.toBlob((b) => finish({ ...base(), poster: b }), "image/jpeg", 0.85);
-      } catch (e) { finish(base()); }
-    };
-    v.onerror = () => finish({});
-    setTimeout(() => finish(v.readyState ? base() : {}), 15000);
-    v.src = url;
-  });
-}
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
 const TABS = [
   ["overview", "Übersicht"], ["items", "Speisekarte"], ["media", "Medien"], ["layouts", "Layouts"],
@@ -257,23 +232,7 @@ class SignagePanel extends HTMLElement {
   }
 
   async upload(files, kind = "image", extra = {}) {
-    const out = [];
-    for (const f of files) {
-      const fd = new FormData();
-      const vid = isVideoFile(f);
-      fd.append("kind", vid ? "video" : kind);
-      for (const [k, v] of Object.entries(extra)) fd.append(k, v);
-      if (vid) {
-        this.toast(`${f.name}: Video wird hochgeladen …`);
-        const meta = await videoMeta(f);
-        for (const k of ["width", "height", "duration"]) fd.append(k, String(meta[k] || 0));
-        if (meta.poster) fd.append("poster", meta.poster, "poster.jpg");
-      }
-      fd.append("file", f, f.name);
-      try {
-        out.push(await this.api("POST", "/upload", fd, true));
-      } catch (e) { this.toast(`${f.name}: ${e.message}`, true); }
-    }
+    const out = await uploadFiles({ hass: this._hass, root: this.root, toast: (m, e) => this.toast(m, e) }, files, kind, extra);
     await this.refresh(false);
     if (out.length) this.toast(`${out.length} Datei(en) hochgeladen`);
     return out;
@@ -291,7 +250,7 @@ class SignagePanel extends HTMLElement {
   }
 
   async init() {
-    const style = h("style", null, STYLE);
+    const style = h("style", null, STYLE + UPLOAD_STYLE);
     this.main = h("main");
     this.nav = h("nav");
     this.navSel = h("select", { class: "navsel", title: "Bereich", onchange: (e) => { const v = e.target.value; e.target.value = this.tab; this.setTab(v); } });
@@ -306,7 +265,7 @@ class SignagePanel extends HTMLElement {
           icon(I.search), h("span", null, "Suchen")),
         h("button", { class: "hbtn", title: "Speisekarten, Flyer und Aushänge zum Drucken gestalten – öffnet in einem eigenen Tab und aktualisiert sich live bei Produktänderungen",
           onclick: () => window.open("/restaurant-signage-print", "signage-print") }, icon(I.print), h("span", null, "Druckkarten-Editor"))),
-      this.updateBar, this.main));
+      this.updateBar, this.phoneHint(), this.main));
     this.header = this.root.querySelector("header");
     if (!this._keyK) {
       this._keyK = (e) => {
@@ -335,6 +294,20 @@ class SignagePanel extends HTMLElement {
         if (!busy) { this.status = st; this.render(); }
       } catch (e) { /* ignore */ }
     }, 10000);
+  }
+
+  // Auf dem Handy: Hinweis auf die eigene Smartphone-Seite (ausblendbar)
+  phoneHint() {
+    let off = false;
+    try { off = localStorage.getItem("signage_phone_hint") === "off"; } catch (e) { /* ignore */ }
+    if (off || Math.min(window.innerWidth, screen.width || 9999) > 760) return null;
+    const bar = h("div", { class: "update-bar" }, icon(I.phone), h("span", null, "Für das Handy gibt es eine eigene, einfachere Ansicht."),
+      icoBtn(I.right, "Öffnen", () => { location.href = "/restaurant-signage-mobile"; }, "primary"),
+      iconBtn("M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z", "Nicht mehr anzeigen", () => {
+        try { localStorage.setItem("signage_phone_hint", "off"); } catch (e) { /* ignore */ }
+        bar.remove();
+      }));
+    return bar;
   }
 
   // Notice when a (HACS) update has been installed: new UI files only need a reload, new Python code a restart.

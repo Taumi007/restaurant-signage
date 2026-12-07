@@ -4,9 +4,7 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 
 ## Smartphone
 
-- **Eigene Smartphone-Seite** (statt die PC-Oberfläche umzubauen): Verwaltung für unterwegs – Speisekarte
-  (Preise, aktiv/ausverkauft, Fotos), Kalender, Öffnungszeiten/Sondertage und Bedienung der laufenden
-  Präsentationen (Fernseher ein/aus, Folie weiter, Präsentation wechseln, Lauftext). Kein Layout-Editor.
+- „Folie weiter“ / aktuelle Folie am Handy anzeigen (braucht eine Player-Erweiterung).
 
 ## Gäste
 
@@ -21,3 +19,5 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 ## Erledigt
 
 - Datenfeld „Stand des Drucks“: `{stand}` / `{heute}` in Druckkarten-Texten (1.30.0b1).
+- Smartphone-Seite „Signage Handy“ (1.30.0b2).
+- Upload mit Fortschrittsanzeige (1.30.0b2).

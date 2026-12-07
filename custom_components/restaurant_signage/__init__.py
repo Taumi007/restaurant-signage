@@ -17,7 +17,7 @@ import homeassistant.helpers.config_validation as cv
 
 from . import live, websocket
 from .api import async_import_file, export_json, register_views, write_export
-from .const import DOMAIN, PANEL_URL, PRINT_PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC_V
+from .const import DOMAIN, MOBILE_PANEL_URL, PANEL_URL, PRINT_PANEL_URL, URL_MEDIA, URL_ORIGINAL, URL_STATIC_V
 from .core import Signage
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,6 +72,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> b
         config={},
     )
 
+    # smartphone page: own sidebar entry (also in the companion app), no layout/print editor
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=MOBILE_PANEL_URL,
+        webcomponent_name="restaurant-signage-mobile",
+        module_url=f"{live.URL_STATIC_LIVE}/mobile.js",
+        sidebar_title="Signage Handy",
+        sidebar_icon="mdi:cellphone-cog",
+        require_admin=True,
+        config={},
+    )
+
     _register_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     from .entity import link_devices
@@ -88,6 +100,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> 
 
         frontend.async_remove_panel(hass, PANEL_URL)
         frontend.async_remove_panel(hass, PRINT_PANEL_URL)
+        frontend.async_remove_panel(hass, MOBILE_PANEL_URL)
         await entry.runtime_data.async_unload()
         for service in hass.services.async_services_for_domain(DOMAIN):
             hass.services.async_remove(DOMAIN, service)

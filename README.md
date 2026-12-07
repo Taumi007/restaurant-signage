@@ -105,6 +105,22 @@ Die Hauptreiter stehen direkt in der Titelleiste neben dem App-Icon, rechts die 
 Platz fällt zuerst der Name „Restaurant Signage“ weg, dann die Beschriftung des Druck-Knopfs; auf schmalen Geräten
 werden die Reiter zur Auswahlliste.
 
+### Smartphone-Seite „Signage Handy“
+
+Eigene Seite für unterwegs (Seitenleiste „Signage Handy“, auch in der Home-Assistant-App), gebaut für kleine Bildschirme –
+die PC-Oberfläche bleibt unverändert. Öffnet man die PC-Oberfläche am Handy, weist ein Balken auf die Handy-Seite hin.
+
+| Bereich | Was geht |
+|---|---|
+| Jetzt | Geöffnet/geschlossen, alle Fernseher ein/aus, Laufschrift (alle oder je Gruppe, mit Dauer), je Gruppe Ein/Aus-Schalter, Präsentation wählen, Player neu laden; Tippen auf einen Fernseher: Status, eigene Präsentation, ein/aus |
+| Karte | Suche, Speisen/Getränke, Kategorien; Produkt aktiv/ausverkauft per Schalter; Bearbeiten von Name, Beschreibung, Preisen (geplante Preisänderungen werden angezeigt), Kategorie, Tags, Badge, Allergene, Englisch; **Foto direkt mit der Kamera** hochladen oder aus den Medien wählen; neue Produkte |
+| Kalender | Nächste 14 Tage (geschlossene Tage rot), Events mit Aktiv-Schalter; neue Events „Plakat / Folie“ (Bilder, Plakate, Videos) und „Präsentation ersetzen“; bei Aktionen/Tags lassen sich Titel, Zeitraum und Aktiv ändern, der Rest am PC |
+| Zeiten | Wochenzeiten und Sondertage (geschlossen oder eigene Zeiten, Notiz) |
+| Medien | Ordner, Hochladen (Fotos und Videos), umbenennen, Ordner wechseln, löschen |
+
+Layout-Editor, Präsentationen, Druckkarten und Einstellungen gibt es nur am PC. Beim Hochladen zeigt ein Fenster den
+Fortschritt in Prozent (abbrechbar) – auf beiden Oberflächen.
+
 ### Benachrichtigungen
 
 Einstellungen → Benachrichtigungen. Oben die **Empfänger**: Benachrichtigungsdienste wie `notify.mobile_app_<handy>`

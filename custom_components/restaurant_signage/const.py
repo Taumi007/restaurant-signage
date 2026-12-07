@@ -1,7 +1,7 @@
 """Constants for Restaurant Signage."""
 
 DOMAIN = "restaurant_signage"
-VERSION = "1.30.0b1"
+VERSION = "1.30.0b2"
 
 STORAGE_KEY = f"{DOMAIN}.data"
 STORAGE_VERSION = 1
@@ -17,6 +17,7 @@ URL_API = "/api/restaurant_signage"
 URL_PLAYER = "/signage"
 PANEL_URL = "restaurant-signage"
 PRINT_PANEL_URL = "restaurant-signage-print"
+MOBILE_PANEL_URL = "restaurant-signage-mobile"
 
 COLLECTIONS = (
     "displays",
