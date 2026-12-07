@@ -499,6 +499,16 @@ function startEditor(host, getHass) {
     };
   }
 
+  // Eingebaute Textstile für A4 (abgestimmt an der Speisekarte A4); andere Formate skaliert aus stylesFor
+  const A4_STY = () => ({
+    h: st(21.5, B, "green", 14, 4, true), info: st(11.5, R, "green"),
+    name: st(14.5, B, "ink"), item: st(14, R, "ink"), desc: st(13, R, "ink", -1, 0),
+    price: st(14.5, R, "ink"), unit: st(13.6, B.replace(/\|normal$/, "|italic"), "green"), origin: st(14, R, "ink"), long: st(11.5, R, "muted"),
+    note: st(14, R, "ink"),
+  });
+  const PRESET_STY = { a4p: A4_STY, a4l2: A4_STY };
+  const stylesOf = (pk) => PRESET_STY[pk] ? PRESET_STY[pk]() : stylesFor(PRESETS[pk]?.scale || 1);
+
   /* ---------- Dokumente ---------- */
   const PRESETS = {
     a4p: { n: "A4 hoch", w: 210, h: 297, cols: 1, margin: { t: 17, r: 18, b: 14, l: 20 }, scale: 1 },
@@ -516,7 +526,7 @@ function startEditor(host, getHass) {
   const txt = (x, y, w, de, en, o = {}) => ({ k: "text", x, y, w, text: { de, en }, fs: 9.5, font: R, color: "ink", align: "center", ...o });
   function mkDoc(name, pk, blocks) {
     const p = PRESETS[pk];
-    return { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesFor(p.scale), tags: [], blocks };
+    return { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesOf(pk), tags: [], blocks };
   }
   function numberIds(d) { d.blocks.forEach((b) => { b.id = b.id || newId("b"); (b.els || []).forEach((e) => { e.id = e.id || newId("e"); }); }); }
   const r5 = (v) => Math.round(v * 2) / 2;
@@ -555,6 +565,18 @@ function startEditor(host, getHass) {
     rh: "num", bg: "str", ac: "str", side: "str", iw: "num", fs: "num", fsC: "num", fsD: "num", fsP: "num", noCat: "bool", gap: "num",
   };
   const TPL_KEYS = Object.keys(OPTS);
+  // Beim Überschreiben (Auf Standard, Vorlage auf alle, Format übertragen) bleibt die Breite immer, wie sie ist –
+  // halbe Spalten sind immer Absicht (Seitenaufteilung). Für neu eingefügte Blöcke gilt die Vorlage.
+  const TPL_KEEP = ["half"], TPL_OVR = TPL_KEYS.filter((k) => !TPL_KEEP.includes(k));
+  // Eingebaute Block-Vorlagen (gelten, solange keine eigene gespeichert ist; abgestimmt auf A4)
+  const DEF_TPL = {
+    dishes: { im: { g: 4.5 } },
+    list: { im: { g: 1 }, ds: { indent: 3, size: 12, top: 0, color: "muted", italic: true }, dpos: "inline", sg: 5, vl: { w: 1 } },
+    wine: { im: { g: 5 }, flow: "full" },
+    hl: { gap: 8.5, iw: 58 },
+    rec: { box: { mt: 5 } },
+    note: { box: { mt: 5 }, bottom: true },
+  };
   const optType = (path) => path.split(".").reduce((t, k) => (t && typeof t === "object" ? t[k] || t["*"] : undefined), OPTS);
   // Wert setzen; undefined = Eintrag entfernen, leere Unterobjekte (ds, vl, box, im) verschwinden mit
   function setOpt(obj, path, v) {
@@ -620,12 +642,12 @@ function startEditor(host, getHass) {
       <div class="f"><span>Farbe</span><div class="colrow"><select ${oAttr(sc, "ds.color")}><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-ocol="${sc}:ds.color" value="${swatch(cv || ph.color)}" title="Eigene Farbe wählen"></div></div>
       <div class="btns" style="margin:4px 0 8px">${[["bold", "Fett"], ["italic", "Kursiv"], ["upper", "Großbuchstaben"]].map(([k, l]) => `<label class="chk" style="margin:0"><input type="checkbox" ${oAttr(sc, "ds." + k)}${s[k] ? " checked" : ""}>${l}</label>`).join("")}</div>`;
   }
-  const tplOf = (t) => (SET.templates || {})[t] || {};
+  const tplOf = (t) => (SET.templates || {})[t] || DEF_TPL[t] || {};
   // Vorlage auf einen (neuen) Block anwenden; Inhalt (Kategorie, Produkte, Text) bleibt
   function applyTpl(b, resetFirst) {
     const tp = tplOf(b.t);
-    if (resetFirst) for (const k of TPL_KEYS) delete b[k];
-    for (const k of TPL_KEYS) if (tp[k] !== undefined && tp[k] !== "" && !(k === "box" && !Object.keys(tp.box || {}).length)) b[k] = clone(tp[k]);
+    if (resetFirst) for (const k of TPL_OVR) delete b[k];
+    for (const k of resetFirst ? TPL_OVR : TPL_KEYS) if (tp[k] !== undefined && tp[k] !== "" && !(k === "box" && !Object.keys(tp.box || {}).length)) b[k] = clone(tp[k]);
     return b;
   }
 
@@ -1791,7 +1813,7 @@ function startEditor(host, getHass) {
       else if (a === "rmId") b.ids.splice(+btn.dataset.i, 1);
       else if (a === "mvId") { const i = +btn.dataset.i; if (i > 0) b.ids.splice(i - 1, 0, ...b.ids.splice(i, 1)); }
       else if (a === "addGap") b.ids.push("|");
-      else if (a === "resetSty") d.styles = stylesFor(PRESETS[d.preset]?.scale || 1);
+      else if (a === "resetSty") d.styles = stylesOf(d.preset);
       else if (a === "exportDocs") { exportDlg(); return; }
       else if (a === "importDocs") { importFile(); return; }
       else if (a === "dupDoc") { const nd = clone(d); nd.id = newId("pd_"); nd.name += " (Kopie)"; DOCS[nd.id] = nd; S.doc = nd.id; }
@@ -1840,11 +1862,12 @@ function startEditor(host, getHass) {
     return b;
   }
   function tplEditor() {
-    const work = clone(SET.templates || {});
+    const work = { ...clone(DEF_TPL), ...clone(SET.templates || {}) };
+    const same = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
     let cur = (S.sel && TPL_TYPES.includes((doc().blocks.find((x) => x.id === S.sel) || {}).t)) ? doc().blocks.find((x) => x.id === S.sel).t : "dishes";
     const back = dlg("Block-Vorlagen", `<div class="tpl"><div class="tpl-l"></div><div class="tsp" data-c="c1"></div><div class="tpl-m"></div><div class="tsp" data-c="c2"></div><div class="tpl-r"><div class="tpl-cat"></div><div class="tpl-pv"></div></div></div>`, [
       ["Abbrechen"],
-      ["Speichern", "primary", () => { for (const k of Object.keys(work)) if (!Object.keys(work[k]).length) delete work[k]; SET.templates = work; saveSettings(); flash("Vorlagen gespeichert"); }],
+      ["Speichern", "primary", () => { for (const k of Object.keys(work)) if (DEF_TPL[k] ? same(work[k], DEF_TPL[k]) : !Object.keys(work[k]).length) delete work[k]; SET.templates = work; saveSettings(); flash("Vorlagen gespeichert"); }],
     ], true);
     const L = back.querySelector(".tpl-l"), M = back.querySelector(".tpl-m"), PV = back.querySelector(".tpl-pv"), G = back.querySelector(".tpl");
     const CB = back.querySelector(".tpl-cat"), pvCat = {};
@@ -1882,7 +1905,7 @@ function startEditor(host, getHass) {
       drawGuides(PV);
     };
     const list = () => {
-      L.innerHTML = TPL_TYPES.map((t) => `<button class="row${t === cur ? " on" : ""}" data-tt="${t}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg><span class="t">${TYPES[t].n}</span>${Object.keys(work[t] || {}).length ? `<span class="m">angepasst</span>` : ""}</button>`).join("");
+      L.innerHTML = TPL_TYPES.map((t) => `<button class="row${t === cur ? " on" : ""}" data-tt="${t}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg><span class="t">${TYPES[t].n}</span>${same(work[t], DEF_TPL[t]) ? "" : `<span class="m">angepasst</span>`}</button>`).join("");
       L.querySelectorAll("[data-tt]").forEach((bt) => { bt.onclick = () => { cur = bt.dataset.tt; form(); }; });
     };
     const form = () => {
@@ -1894,7 +1917,7 @@ function startEditor(host, getHass) {
       h += boxSec("t", tp, "Abstände (mm)");
       h += `<p class="hint">Leer = Block-Abstände des Dokuments. Textgrößen und Abstände der Texte selbst: Reiter „Textstile“.</p>`;
       const nAll = doc().blocks.filter((x) => x.t === cur).length;
-      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset><svg class="i s"><use href="#i-reset"/></svg>Vorlage leeren</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
+      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset title="Eingebaute Standardwerte dieser Blockart"><svg class="i s"><use href="#i-reset"/></svg>Eingebauter Standard</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
       M.innerHTML = h;
       bindOpts(M, { t: tp }, (re) => { if (re) form(); else { preview(); list(); } });
       M.querySelectorAll("[data-tx]").forEach((inp) => inp.addEventListener("input", () => {
@@ -1902,7 +1925,7 @@ function startEditor(host, getHass) {
         if (!tp.text.de && !tp.text.en) delete tp.text;
         preview();
       }));
-      M.querySelector("[data-treset]").onclick = () => { work[cur] = {}; form(); };
+      M.querySelector("[data-treset]").onclick = () => { work[cur] = clone(DEF_TPL[cur] || {}); form(); };
       M.querySelector("[data-tall]").onclick = () => applyTplAll(cur, work[cur] || {});
       preview();
     };
@@ -1927,7 +1950,7 @@ function startEditor(host, getHass) {
     const setK = (x, k) => { if (tplNorm(tpNew[k]) === null) delete x[k]; else x[k] = clone(tpNew[k]); };
     const plain = [], own = [];
     for (const x of bs) {
-      const diff = TPL_KEYS.filter((k) => !sameV(x[k], tpOld[k]) && !sameV(x[k], tpNew[k]));
+      const diff = TPL_OVR.filter((k) => !sameV(x[k], tpOld[k]) && !sameV(x[k], tpNew[k]));
       (diff.length ? own : plain).push([x, diff]);
     }
     const done = (nOwn) => {
@@ -1935,10 +1958,10 @@ function startEditor(host, getHass) {
       flash(`Vorlage angewendet: ${plain.length} Block/Blöcke${nOwn ? `, dazu ${nOwn} Einstellung(en) in angepassten Blöcken` : ""}`);
     };
     // Blöcke ohne eigene Einstellungen: komplett auf die neue Vorlage
-    for (const [x] of plain) for (const k of TPL_KEYS) setK(x, k);
+    for (const [x] of plain) for (const k of TPL_OVR) setK(x, k);
     if (!own.length) { done(0); return; }
     // angepasste Blöcke: nur Einstellungen, die dort nicht überschrieben sind, automatisch; der Rest auf Nachfrage
-    for (const [x, diff] of own) for (const k of TPL_KEYS) if (!diff.includes(k)) setK(x, k);
+    for (const [x, diff] of own) for (const k of TPL_OVR) if (!diff.includes(k)) setK(x, k);
     save(); renderPages(); renderOutline(); inspector();
     const body = `<p style="margin-top:0"><svg class="i" style="color:var(--ui-warn);vertical-align:-4px"><use href="#i-warn"/></svg> ${own.length} Block/Blöcke haben eigene Einstellungen, die von der bisherigen Vorlage abweichen. Diese bleiben erhalten – außer du hakst sie hier an.</p>
       ${plain.length ? `<p class="hint">${plain.length} Block/Blöcke ohne eigene Einstellungen wurden bereits übernommen.</p>` : ""}
@@ -2172,7 +2195,7 @@ function startEditor(host, getHass) {
       for (const k of EL_FMT) { if (painter.data[k] === undefined) delete e[k]; else e[k] = clone(painter.data[k]); }
     } else {
       if (eid || ["break", "header"].includes(b.t)) return false;
-      for (const k of b.t === painter.t ? TPL_KEYS : BLK_ANY) { if (painter.data[k] === undefined) delete b[k]; else b[k] = clone(painter.data[k]); }
+      for (const k of b.t === painter.t ? TPL_OVR : BLK_ANY) { if (painter.data[k] === undefined) delete b[k]; else b[k] = clone(painter.data[k]); }
     }
     if (!painter.sticky) painter = null;
     S.sel = bid; S.el = eid || null;
