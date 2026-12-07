@@ -556,6 +556,14 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         font_family: "sans-serif", font_size: Math.round((l.row_height || 100) * 0.35), font_weight: "400", font_style: "normal", color: "#ffffff", align: "left", valign: "middle", line_height: 1.15 });
       listCol = l.columns.length - 1; refresh();
     };
+    // Tag-Spalte: Tags des Produkts als Pillen/Rahmen/Text in der Zeile (gleiche Einstellungen wie das Tags-Element)
+    const addTagCol = () => {
+      const rh = l.row_height || 100;
+      l.columns.push({ id: "c" + Math.random().toString(36).slice(2, 7), kind: "tags", x: Math.round(l.w * 0.45), y: 0, w: Math.round(l.w * 0.3), h: rh,
+        font_family: "sans-serif", font_size: Math.round(rh * 0.22), font_weight: "600", style: "fill", icons: true, color: "#039be5",
+        text_color: "#ffffff", align: "left", valign: "middle", show_if: "has_tags" });
+      listCol = l.columns.length - 1; refresh();
+    };
     const rows = Math.max(1, Math.floor((l.h + 0.5) / Math.max(10, Number(l.row_height) || 120)));
     return [
       h("div", { class: "two" },
@@ -573,8 +581,9 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       h("div", { class: "lbl muted", style: { fontSize: "12px", margin: "8px 0 4px" } }, "Spalten einer Zeile (Position relativ zur Zeile)"),
       h("div", { class: "row", style: { gap: "4px", flexWrap: "wrap" } },
         l.columns.map((col, i) => h("button", { class: "tgl" + (i === listCol ? " on" : ""), title: col.text, onclick: () => { listCol = i; renderProps(); } },
-          (col.text || "").replace(/[{}]/g, "") || `Spalte ${i + 1}`)),
-        iconBtn(I.add || "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z", "Spalte hinzufügen", addCol)),
+          col.kind === "tags" ? "Tags" : (col.text || "").replace(/[{}]/g, "") || `Spalte ${i + 1}`)),
+        iconBtn(I.add || "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z", "Text-Spalte hinzufügen", addCol),
+        iconBtn(P.tag, "Tag-Spalte hinzufügen (Tags des Produkts mit Farbe und Symbol)", addTagCol)),
       c ? h("div", { class: "listcol" },
         h("div", { class: "row", style: { gap: "4px", margin: "8px 0" } },
           h("b", { class: "grow" }, `Spalte ${listCol + 1}`),
@@ -586,7 +595,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
           field("X in der Zeile", num(c, "x", { onChange: onCh })), field("Y in der Zeile", num(c, "y", { onChange: onCh })),
           field("Breite", num(c, "w", { onChange: onCh })), field("Höhe", num(c, "h", { onChange: onCh }))),
         field("Bedingung", sel(c, "show_if", SHOW_IF, { onChange: onCh })),
-        ...textTab(c)) : h("p", { class: "muted" }, "Noch keine Spalte – mit + hinzufügen."),
+        ...(c.kind === "tags" ? tagsTab(c) : textTab(c))) : h("p", { class: "muted" }, "Noch keine Spalte – mit + hinzufügen."),
     ];
   }
 
@@ -989,7 +998,9 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       h("div", { class: "two" },
         field("Stärke", sel(l, "font_weight", WEIGHTS, { onChange: rch })),
         field("Sprache", sel(l, "lang", [["", "Deutsch"], ["en", "Englisch"]], { onChange: onCh }))),
-      field("Darstellung", sel(l, "style", [["fill", "Farbfläche (Pille)"], ["outline", "Rahmen in Tag-Farbe"], ["text", "Nur Text in Tag-Farbe"]], { onChange: onCh })),
+      field("Darstellung", sel(l, "style", [["fill", "Farbfläche (Pille)"], ["light", "Helle Fläche, Schrift in Tag-Farbe"], ["outline", "Rahmen in Tag-Farbe"], ["text", "Nur Text in Tag-Farbe"]], { onChange: () => { onCh(); renderProps(); } })),
+      l.style === "light" ? field("Farbe der hellen Fläche", color(l, "pill_bg", { onChange: onCh })) : null,
+      l.style === "light" ? h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, "Gut auf farbigen Hintergründen, z. B. ein grüner Tag auf grünem Layout. Leer = Weiß.") : null,
       h("div", { class: "multicheck", style: { margin: "-2px 0 8px" } },
         check(l, "icons", "Symbol anzeigen", { onChange: onCh }),
         check(l, "uppercase", "Großbuchstaben", { onChange: onCh })),
@@ -1001,7 +1012,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         field("Farbe ohne eigene Tag-Farbe", color(l, "color", { onChange: onCh })),
         field("Schrift auf Farbfläche", color(l, "text_color", { onChange: onCh }))),
       field("Nur diese Tags (leer = alle)", used.length ? multiCheck(l.only, used, (v) => { if (v.length) l.only = v; else delete l.only; onCh(); }) : h("span", { class: "muted" }, "Noch keine Tags an Produkten")),
-    ];
+
+    ].filter(Boolean);
   }
 
   function shapeTab(l) {

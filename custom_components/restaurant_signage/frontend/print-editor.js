@@ -2,7 +2,7 @@
 // Eigenes HA-Panel ohne Seitenleisten-Eintrag, läuft in einem iframe (embed_iframe) -> eigenes Dokument:
 // globale Styles, @page und window.print() betreffen nur die Karte. Daten live über restaurant_signage/subscribe.
 import { loadFonts } from "./render.js";
-import { priceEntryAt, formatNumber, PRICE_FROM } from "./prices.js";
+import { priceEntryAt, formatNumber, formatPrice, PRICE_FROM } from "./prices.js";
 import { tagList, tagKey, tagStyle, tagIconSvg, usedTags } from "./tags.js";
 
 const MEDIA_URL = "/restaurant_signage_media";
@@ -297,6 +297,10 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .hlr .n{font-size:var(--hfs);line-height:1.08;margin:1.2mm 0 2.4mm}
 .hlr .ln{width:16mm;border-top:.7mm solid var(--hac);margin-bottom:2.6mm}
 .hlr .d{font-size:var(--hfd);line-height:1.35;color:#e9e2d8}
+.hlr .tg{display:flex;flex-wrap:wrap;gap:1.2mm;margin:0 0 2.6mm;font-size:var(--hft)}
+.hlr.t .tg{justify-content:center}
+.hlr .tg span{display:inline-flex;align-items:center;gap:.25em;background:#fff;color:var(--tc,#005028);border-radius:99px;padding:.18em .7em .14em;font-weight:700;line-height:1.1;white-space:nowrap}
+.hlr .tg .ti{width:1.15em;height:1.15em;flex:none}
 .hlr .p{color:var(--hac);font-size:var(--hfp);font-weight:800;padding-top:3mm;font-variant-numeric:tabular-nums}
 .hlr .ph{color:#fff8;font-size:9pt;display:flex;align-items:center;justify-content:center}
 .desk.dark .hlr{background:color-mix(in srgb,var(--hbg) 70%,#000)}
@@ -1163,7 +1167,11 @@ function startEditor(host, getHass) {
     return "";
   }
   // Highlight: je Produkt ein Abschnitt mit großem Foto (wie Signage-Layout „Antonio (Foto links)“)
-  const HL = { rh: 80, bg: "#005028", ac: "#d9a441", side: "L", iw: 50, fs: 22, fsC: 9, fsD: 9.5, fsP: 23, gap: 0 };
+  const HL = { rh: 80, bg: "#005028", ac: "#d9a441", side: "L", iw: 50, fs: 22, fsC: 9, fsD: 9.5, fsT: 8, fsP: 23, gap: 0 };
+  // Preis im Highlight immer mit Währung (Einstellungen, sonst €)
+  const hlPrice = (it, v) => { if (v == null || v === "") return ""; const s = DATA.settings || {}; const t = formatPrice(v, s.currency ? s : { ...s, currency: "€", currency_position: "after" }); return (it && it.price_from ? `<span class="pf">${PRICE_FROM[S.lang] || PRICE_FROM.de}</span> ` : "") + esc(t); };
+  // Tags im Highlight: alle Tags des Produkts als Pillen mit Symbol (außer im Block ausgeblendet)
+  const hlTags = (b, it) => { if (b.noTags) return ""; const ex = new Set((b.tagx || []).map(tagKey)), seen = new Set(); const h = tagList(it.tags).filter((t) => { const k = tagKey(t); if (seen.has(k) || ex.has(k)) return false; seen.add(k); return true; }).map((t) => { const st = tagStyle(DATA.settings, t); return `<span${st.color ? ` style="--tc:${esc(st.color)}"` : ""}>${tagIconSvg(st)}${esc(tagText(t))}</span>`; }).join(""); return h ? `<div class="tg" style="${fontCss("desc", 700)}">${h}</div>` : ""; };
   const hlv = (b, k) => b[k] ?? HL[k];
   function fontCss(sk, w) {
     const st0 = doc().styles[sk];
@@ -1176,11 +1184,11 @@ function startEditor(host, getHass) {
     if (!its.length) return `<div class="empty">Highlight: Produkt auswählen (Auswahl → Produkte)</div>`;
     const side = hlv(b, "side");
     const title = b.title && (b.title.de || b.title.en) ? `<div class="h2">${esc(T(b.title))}</div>` : "";
-    return title + `<div class="hl" style="--hbg:${hlv(b, "bg")};--hac:${hlv(b, "ac")};--iw:${hlv(b, "iw")}%;--hfs:${hlv(b, "fs")}pt;--hfc:${hlv(b, "fsC")}pt;--hfd:${hlv(b, "fsD")}pt;--hfp:${hlv(b, "fsP")}pt;--hgap:${hlv(b, "gap")}mm">` + its.map((it, n) => {
+    return title + `<div class="hl" style="--hbg:${hlv(b, "bg")};--hac:${hlv(b, "ac")};--iw:${hlv(b, "iw")}%;--hfs:${hlv(b, "fs")}pt;--hfc:${hlv(b, "fsC")}pt;--hfd:${hlv(b, "fsD")}pt;--hft:${hlv(b, "fsT")}pt;--hfp:${hlv(b, "fsP")}pt;--hgap:${hlv(b, "gap")}mm">` + its.map((it, n) => {
       const m = mediaById[it.image_id], src = mediaUrl(m), top = side === "T", right = !top && (side === "R" || ((side === "alt" || side === "altL") && n % 2 === 1) || (side === "altR" && n % 2 === 0));
       const cat = catById[it.category], d = tr(it, "description"), p = priceAt(it);
       return `<div class="hlr${top ? " t" : right ? " r" : ""}${src ? "" : " noimg"}" style="height:${hlv(b, "rh")}mm">${src ? `<div class="im" style="background-image:url('${src}')"></div>` : ""}
-        <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(tr(it, "name"))}</div><div class="ln"></div>${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}<div class="p" style="${fontCss("price", 800)}">${fp(it, p.p)}</div></div></div>`;
+        <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(tr(it, "name"))}</div><div class="ln"></div>${hlTags(b, it)}${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}<div class="p" style="${fontCss("price", 800)}">${hlPrice(it, p.p)}</div></div></div>`;
     }).join("") + `</div>`;
   }
   // Abstand je Produkt (gleichmäßig, egal ob mit oder ohne Beschreibung): Block > Dokument
@@ -1810,8 +1818,10 @@ function startEditor(host, getHass) {
       <div class="f2"><label class="f"><span>Hintergrund (Hex)</span>${col("bg")}</label><label class="f"><span>Akzent (Hex)</span>${col("ac")}</label></div>
       <h4>Schriftgrößen (pt)</h4>
       <div class="f4"><label class="f"><span>Kategorie</span>${nm("fsC", 0.5)}</label><label class="f"><span>Name</span>${nm("fs", 0.5)}</label><label class="f"><span>Beschreibung</span>${nm("fsD", 0.5)}</label><label class="f"><span>Preis</span>${nm("fsP", 0.5)}</label></div>
+      <div class="f4"><label class="f"><span>Tags</span>${nm("fsT", 0.5)}</label></div>
       <p class="hint" style="margin-top:-4px">Schriftarten aus den Textstilen (Überschriften, Beschreibungen, Preise).</p>
-      <label class="chk"><input type="checkbox" ${attr("noCat")}${o.noCat ? " checked" : ""}>Kategoriezeile über dem Namen ausblenden</label>`;
+      <label class="chk"><input type="checkbox" ${attr("noCat")}${o.noCat ? " checked" : ""}>Kategoriezeile über dem Namen ausblenden</label>
+      <label class="chk"><input type="checkbox" ${attr("noTags")}${o.noTags ? " checked" : ""}>Tags ausblenden</label>`;
   }
   const delBtn = (dup) => `<div class="btns endsec" style="margin-top:12px">${dup ? `<button class="btn sm" data-act="dupBlock"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button>` : ""}<button class="btn sm" data-act="del"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
   function elPanel(b, e) {

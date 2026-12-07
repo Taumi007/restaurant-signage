@@ -309,6 +309,10 @@ function drawTags(ctx, l, data, opts = {}) {
         roundRectPath(ctx, x, y, it.w, lh, lh / 2);
         ctx.fillStyle = col; ctx.fill();
         fg = cssColor(l.text_color || "#ffffff");
+      } else if (style === "light") {
+        // helle Fläche, Schrift und Symbol in der Tag-Farbe – lesbar auf farbigem Hintergrund (z. B. grüner Tag auf Grün)
+        roundRectPath(ctx, x, y, it.w, lh, lh / 2);
+        ctx.fillStyle = cssColor(l.pill_bg || "#ffffff"); ctx.fill();
       } else if (style === "outline") {
         const bw = Math.max(1, size * 0.08);
         roundRectPath(ctx, x + bw / 2, y + bw / 2, it.w - bw, lh - bw, (lh - bw) / 2);
@@ -352,7 +356,8 @@ function drawList(ctx, l, data, opts = {}) {
     for (const col of l.columns || []) {
       if (!layerVisible(col, rowData)) continue;
       ctx.save();
-      drawText(ctx, { ...col, x: l.x + (Number(col.x) || 0), y: oy + (Number(col.y) || 0) }, rowData);
+      const cl = { ...col, x: l.x + (Number(col.x) || 0), y: oy + (Number(col.y) || 0) };
+      if (col.kind === "tags") drawTags(ctx, cl, rowData, opts); else drawText(ctx, cl, rowData);
       ctx.restore();
     }
     if (sw > 0 && l.separator_color && (i < rows.length - 1 || l.separator_last)) {
