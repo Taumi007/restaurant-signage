@@ -287,6 +287,10 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .hlr .im::after{content:"";position:absolute;top:0;bottom:0;right:0;width:22%;background:linear-gradient(90deg,transparent,var(--hbg))}
 .hlr.r .im::after{right:auto;left:0;background:linear-gradient(270deg,transparent,var(--hbg))}
 .hlr.noimg{grid-template-columns:1fr}
+.hlr.t{grid-template-columns:1fr;grid-template-rows:var(--iw,50%) minmax(0,1fr)}
+.hlr.t .im::after{top:auto;left:0;width:auto;height:22%;background:linear-gradient(180deg,transparent,var(--hbg))}
+.hlr.t .tx{padding:3mm 6mm 5mm;align-items:center;text-align:center}
+.hlr.t .ln{margin-left:auto;margin-right:auto}
 .hlr .tx{display:flex;flex-direction:column;justify-content:center;padding:4mm 7mm 4mm 5mm;min-width:0}
 .hlr.r .tx{padding:4mm 5mm 4mm 7mm}
 .hlr .c{color:var(--hac);text-transform:uppercase;letter-spacing:.15em;font-size:var(--hfc)}
@@ -1173,9 +1177,9 @@ function startEditor(host, getHass) {
     const side = hlv(b, "side");
     const title = b.title && (b.title.de || b.title.en) ? `<div class="h2">${esc(T(b.title))}</div>` : "";
     return title + `<div class="hl" style="--hbg:${hlv(b, "bg")};--hac:${hlv(b, "ac")};--iw:${hlv(b, "iw")}%;--hfs:${hlv(b, "fs")}pt;--hfc:${hlv(b, "fsC")}pt;--hfd:${hlv(b, "fsD")}pt;--hfp:${hlv(b, "fsP")}pt;--hgap:${hlv(b, "gap")}mm">` + its.map((it, n) => {
-      const m = mediaById[it.image_id], src = mediaUrl(m), right = side === "R" || ((side === "alt" || side === "altL") && n % 2 === 1) || (side === "altR" && n % 2 === 0);
+      const m = mediaById[it.image_id], src = mediaUrl(m), top = side === "T", right = !top && (side === "R" || ((side === "alt" || side === "altL") && n % 2 === 1) || (side === "altR" && n % 2 === 0));
       const cat = catById[it.category], d = tr(it, "description"), p = priceAt(it);
-      return `<div class="hlr${right ? " r" : ""}${src ? "" : " noimg"}" style="height:${hlv(b, "rh")}mm">${src ? `<div class="im" style="background-image:url('${src}')"></div>` : ""}
+      return `<div class="hlr${top ? " t" : right ? " r" : ""}${src ? "" : " noimg"}" style="height:${hlv(b, "rh")}mm">${src ? `<div class="im" style="background-image:url('${src}')"></div>` : ""}
         <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(tr(it, "name"))}</div><div class="ln"></div>${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}<div class="p" style="${fontCss("price", 800)}">${fp(it, p.p)}</div></div></div>`;
     }).join("") + `</div>`;
   }
@@ -1800,7 +1804,8 @@ function startEditor(host, getHass) {
     const sel = (k, opts) => { const cv = String(o[k] ?? HL[k]) === "alt" ? "altL" : String(o[k] ?? HL[k]); return `<select ${attr(k)}>${opts.map(([x, l]) => `<option value="${x}"${cv === x ? " selected" : ""}>${l}</option>`).join("")}</select>`; };
     const nm = (k, step) => `<input type="number" step="${step}" min="0" ${attr(k)} value="${v(k)}" placeholder="${HL[k]}">`;
     const col = (k) => `<input type="text" ${attr(k)} value="${v(k)}" placeholder="${HL[k]}" style="font-variant-numeric:tabular-nums">`;
-    return `<div class="f2"><label class="f"><span>Foto</span>${sel("side", [["L", "Links"], ["R", "Rechts"], ["altL", "Abwechselnd – links zuerst"], ["altR", "Abwechselnd – rechts zuerst"]])}</label><label class="f"><span>Fotobreite (%)</span>${nm("iw", 1)}</label></div>
+    return `<div class="f2"><label class="f"><span>Foto</span>${sel("side", [["L", "Links"], ["R", "Rechts"], ["T", "Oben"], ["altL", "Abwechselnd – links zuerst"], ["altR", "Abwechselnd – rechts zuerst"]])}</label><label class="f"><span>Fotoanteil (%)</span>${nm("iw", 1)}</label></div>
+      <p class="hint">Anteil des Fotos an der Breite – bei „Foto oben“ an der Höhe je Produkt.</p>
       <div class="f2"><label class="f"><span>Höhe je Produkt (mm)</span>${nm("rh", 1)}</label><label class="f"><span>Abstand dazwischen (mm)</span>${nm("gap", 0.5)}</label></div>
       <div class="f2"><label class="f"><span>Hintergrund (Hex)</span>${col("bg")}</label><label class="f"><span>Akzent (Hex)</span>${col("ac")}</label></div>
       <h4>Schriftgrößen (pt)</h4>

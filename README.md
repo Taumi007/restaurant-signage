@@ -281,7 +281,7 @@ wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
 * Preislisten: in der Größenspalte steht nur die Einheit des Produkts – Beschreibungen wie „Glas“ bleiben beim Namen.
 * **Highlight mit Produktfoto:** ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis
   (angelehnt an das Signage-Layout „Antonio (Foto links)“) – nur Produkte wählen, der Rest kommt vom Produkt.
-  Foto links/rechts/abwechselnd (links oder rechts zuerst), Höhe je Produkt, Farben, Schriftgrößen einzeln,
+  Foto links/rechts/oben/abwechselnd (links oder rechts zuerst; „oben“ passt für Tischaufsteller im Hochformat), Höhe je Produkt, Farben, Schriftgrößen einzeln,
   Kategoriezeile umbenennen oder ausblenden.
 * **Abstand je Produkt** (Gerichte, Preislisten, Weine): fester Abstand über/unter jedem Produkt, damit Produkte mit
   und ohne Beschreibung gleichmäßig stehen – Standard unter *Dokument*, pro Block und in den Vorlagen überschreibbar.
