@@ -1,28 +1,176 @@
-"""Automatic backups: the complete export as ZIP into a folder (e.g. /share/signage-backups), with rotation.
+"""Automatic backups into a folder (e.g. /share/signage-backups), with rotation.
+
+Incremental (default): images, fonts and originals are stored once in a shared pool next to the backups,
+``<backup_dir>/media/<sha256><ext>`` (content hash: unchanged photos are never stored twice). Each backup ZIP
+(``signage-auto-*.zip``) holds ``data.json`` plus ``manifest.json`` listing which pool file belongs where:
+
+    {"format": "restaurant_signage.incremental", "version": 1, "created": <ts>,
+     "files": [{"path": "media/x.webp", "blob": "<sha256>.webp", "bytes": 1234}, ...],
+     "added_files": 3, "added_bytes": 456789}
+
+Every remaining backup is self-sufficient together with the pool (no chain of predecessors). Rotation removes old
+ZIPs and afterwards pool files no remaining backup refers to. ``make_standalone`` turns one backup into a complete
+ZIP in the classic export format (e.g. for moving to another system). Complete backups (without manifest) stay
+readable and importable.
 
 settings: backup_enabled, backup_every (days: 1, 7, 30), backup_time "HH:MM", backup_dir, backup_keep,
-          backup_media, backup_originals, backup_notify (on failure to all notification recipients)
-runtime["backup"]: {last_ok, last_try, last_error, last_path, last_bytes}
+          backup_media, backup_originals, backup_incremental, backup_notify (on failure to all notification recipients)
+runtime["backup"]: {last_ok, last_try, last_error, last_path, last_bytes, last_added_files, last_added_bytes}
+
+The module-level functions only use the standard library (testable without Home Assistant).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
+import shutil
 import time
+import zipfile
 from datetime import datetime
-from typing import Any
-
-from homeassistant.util import dt as dt_util
-
-from . import engine
+from typing import Any, Iterable
 
 _LOGGER = logging.getLogger(__name__)
 PREFIX = "signage-auto-"
+FULL_PREFIX = "signage-komplett-"
+POOL = "media"
+INDEX = ".index.json"
+MANIFEST = "manifest.json"
+FORMAT = "restaurant_signage.incremental"
+CHUNK = 1024 * 1024
 
 
-def _rotate(directory: str, keep: int) -> list[str]:
-    files = sorted(f for f in os.listdir(directory) if f.startswith(PREFIX) and f.endswith(".zip"))
+# ---------------------------------------------------------------- helpers
+def pool_dir(directory: str) -> str:
+    return os.path.join(directory, POOL)
+
+
+def _sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(CHUNK):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _ext(name: str) -> str:
+    ext = os.path.splitext(name)[1].lower()
+    return ext if ext[1:].isalnum() and len(ext) <= 10 else ""
+
+
+def _blob_ok(name: str) -> bool:
+    """Pool file name as written by us: 64 hex chars + optional extension (also guards against path tricks)."""
+    stem, ext = os.path.splitext(name)
+    return len(stem) == 64 and all(c in "0123456789abcdef" for c in stem) and ext == _ext(name) and "/" not in name
+
+
+def _iter_sources(sources: Iterable[tuple[str, str]]) -> Iterable[tuple[str, str, str]]:
+    """(sub, name, full path) for every regular, non-hidden file directly in the source folders."""
+    for sub, src_dir in sources:
+        if not os.path.isdir(src_dir):
+            continue
+        for name in sorted(os.listdir(src_dir)):
+            full = os.path.join(src_dir, name)
+            if os.path.isfile(full) and not name.startswith("."):
+                yield sub, name, full
+
+
+def read_manifest(zf: zipfile.ZipFile) -> dict[str, Any] | None:
+    """manifest.json of an incremental backup, None for a complete export."""
+    try:
+        raw = zf.read(MANIFEST)
+    except KeyError:
+        return None
+    manifest = json.loads(raw.decode("utf-8"))
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+        return None
+    return manifest
+
+
+def _load_index(pool: str) -> dict[str, list]:
+    try:
+        with open(os.path.join(pool, INDEX), encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_index(pool: str, index: dict[str, list]) -> None:
+    path = os.path.join(pool, INDEX)
+    with open(path + ".part", "w", encoding="utf-8") as fh:
+        json.dump(index, fh)
+    os.replace(path + ".part", path)
+
+
+# ---------------------------------------------------------------- write
+def write_incremental(data_json: str, sources: list[tuple[str, str]], directory: str, path: str) -> dict[str, Any]:
+    """Store new/changed files in the pool, then write the small backup ZIP (data.json + manifest.json).
+
+    sources: [("media", media_dir), ("originals", original_dir), ("fonts", font_dir)] – the sub folder names are
+    the same as in a complete export, so the import puts every file back where it came from.
+    Hashes are cached in <pool>/.index.json by size + mtime, so unchanged photos are not read again.
+    """
+    pool = pool_dir(directory)
+    os.makedirs(pool, exist_ok=True)
+    old_index = _load_index(pool)
+    index: dict[str, list] = {}
+    files: list[dict[str, Any]] = []
+    added_files = added_bytes = 0
+    for sub, name, full in _iter_sources(sources):
+        st = os.stat(full)
+        cached = old_index.get(full)
+        if cached and cached[0] == st.st_size and cached[1] == st.st_mtime_ns:
+            digest = cached[2]
+        else:
+            digest = _sha256(full)
+        index[full] = [st.st_size, st.st_mtime_ns, digest]
+        blob = digest + _ext(name)
+        target = os.path.join(pool, blob)
+        if not os.path.isfile(target) or os.path.getsize(target) != st.st_size:
+            tmp = target + ".part"
+            try:
+                shutil.copyfile(full, tmp)
+                if _sha256(tmp) != digest:  # changed while copying – hash again, store under the right name
+                    digest = _sha256(tmp)
+                    index[full] = [os.path.getsize(tmp), st.st_mtime_ns, digest]
+                    blob = digest + _ext(name)
+                    target = os.path.join(pool, blob)
+                os.replace(tmp, target)
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            added_files += 1
+            added_bytes += os.path.getsize(target)
+        files.append({"path": f"{sub}/{name}", "blob": blob, "bytes": os.path.getsize(target)})
+    _save_index(pool, index)
+    manifest = {"format": FORMAT, "version": 1, "created": time.time(), "files": files,
+                "added_files": added_files, "added_bytes": added_bytes}
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".part"
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("data.json", data_json)
+            zf.writestr(MANIFEST, json.dumps(manifest, ensure_ascii=False))
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return {"path": path, "bytes": os.path.getsize(path), "files": len(files),
+            "added_files": added_files, "added_bytes": added_bytes,
+            "media_bytes": sum(f["bytes"] for f in files)}
+
+
+# ---------------------------------------------------------------- rotation / clean-up
+def _zips(directory: str) -> list[str]:
+    return sorted(f for f in os.listdir(directory) if f.endswith(".zip") and not f.startswith("."))
+
+
+def rotate(directory: str, keep: int) -> list[str]:
+    """Delete all but the newest `keep` automatic backups, then pool files nobody refers to any more."""
+    files = sorted(f for f in _zips(directory) if f.startswith(PREFIX))
     removed = []
     for name in files[:-keep] if keep > 0 else []:
         try:
@@ -30,19 +178,152 @@ def _rotate(directory: str, keep: int) -> list[str]:
             removed.append(name)
         except OSError:
             pass
+    collect_garbage(directory)
     return removed
 
 
-def _list(directory: str) -> list[dict[str, Any]]:
+def collect_garbage(directory: str) -> dict[str, int]:
+    """Remove pool files that no backup ZIP in the folder refers to.
+
+    Looks at every ZIP in the folder (also renamed copies). If one cannot be read, nothing is deleted.
+    """
+    pool = pool_dir(directory)
+    if not os.path.isdir(pool):
+        return {"files": 0, "bytes": 0}
+    used: set[str] = set()
+    for name in _zips(directory):
+        try:
+            with zipfile.ZipFile(os.path.join(directory, name)) as zf:
+                manifest = read_manifest(zf)
+        except (OSError, ValueError, zipfile.BadZipFile) as err:
+            _LOGGER.warning("Sicherung %s nicht lesbar (%s) – Medienordner wird nicht aufgeräumt", name, err)
+            return {"files": 0, "bytes": 0}
+        if manifest:
+            used.update(f.get("blob") for f in manifest.get("files") or [])
+    count = size = 0
+    for name in os.listdir(pool):
+        full = os.path.join(pool, name)
+        if name in used or not os.path.isfile(full) or not (_blob_ok(name) or name.endswith(".part")):
+            continue
+        try:
+            size += os.path.getsize(full)
+            os.remove(full)
+            count += 1
+        except OSError:
+            pass
+    if count:
+        _LOGGER.info("Sicherungs-Medienordner: %s nicht mehr benötigte Dateien entfernt (%.1f MB)", count, size / 1e6)
+    return {"files": count, "bytes": size}
+
+
+# ---------------------------------------------------------------- read / restore
+def restore_media(manifest: dict[str, Any], pools: list[str], targets: dict[str, str]) -> int:
+    """Copy the files of an incremental backup from the pool to the target folders (checks the hash).
+
+    All files are looked up first: if one is missing, nothing is copied (ValueError).
+    """
+    plan = []
+    missing = []
+    for entry in manifest.get("files") or []:
+        parts = str(entry.get("path") or "").split("/")
+        blob = str(entry.get("blob") or "")
+        if len(parts) != 2 or parts[0] not in targets or not parts[1] or parts[1].startswith(".") or not _blob_ok(blob):
+            continue
+        src = next((os.path.join(p, blob) for p in pools if p and os.path.isfile(os.path.join(p, blob))), None)
+        if src is None:
+            missing.append(entry["path"])
+        else:
+            plan.append((src, os.path.join(targets[parts[0]], os.path.basename(parts[1])), blob))
+    if missing:
+        raise ValueError(f"{len(missing)} Mediendatei(en) fehlen im Sicherungs-Medienordner "
+                         f"({', '.join(pools)}), z. B. {missing[0]}")
+    for directory in targets.values():
+        os.makedirs(directory, exist_ok=True)
+    for src, dst, blob in plan:
+        h = hashlib.sha256()
+        with open(src, "rb") as fi, open(dst + ".part", "wb") as fo:
+            while chunk := fi.read(CHUNK):
+                h.update(chunk)
+                fo.write(chunk)
+        if h.hexdigest() != blob[:64]:
+            os.remove(dst + ".part")
+            raise ValueError(f"Mediendatei beschädigt: {blob}")
+        os.replace(dst + ".part", dst)
+    return len(plan)
+
+
+def make_standalone(src_zip: str, pools: list[str], out_path: str) -> dict[str, Any]:
+    """Write a complete, self-contained export ZIP (classic format) from an incremental backup."""
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    tmp = out_path + ".part"
+    files = 0
+    try:
+        with zipfile.ZipFile(src_zip) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+            zf.writestr("data.json", src.read("data.json"))
+            manifest = read_manifest(src)
+            for entry in (manifest or {}).get("files") or []:
+                blob = str(entry.get("blob") or "")
+                if not _blob_ok(blob):
+                    continue
+                full = next((os.path.join(p, blob) for p in pools if os.path.isfile(os.path.join(p, blob))), None)
+                if full is None:
+                    raise ValueError(f"Mediendatei fehlt im Sicherungs-Medienordner: {entry.get('path')} ({blob})")
+                zf.write(full, entry["path"], compress_type=zipfile.ZIP_STORED)
+                files += 1
+            if manifest is None:  # already complete: copy everything
+                for info in src.infolist():
+                    if info.filename != "data.json" and not info.is_dir():
+                        with src.open(info) as fi, zf.open(info.filename, "w", force_zip64=True) as fo:
+                            shutil.copyfileobj(fi, fo, CHUNK)
+                        files += 1
+        os.replace(tmp, out_path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return {"path": out_path, "bytes": os.path.getsize(out_path), "files": files}
+
+
+def list_backups(directory: str) -> dict[str, Any]:
+    """Backups in the folder (newest first) with size, plus the size of the shared media folder."""
+    out: list[dict[str, Any]] = []
+    pool = {"files": 0, "bytes": 0}
     if not os.path.isdir(directory):
-        return []
-    out = []
-    for name in sorted((f for f in os.listdir(directory) if f.startswith(PREFIX) and f.endswith(".zip")), reverse=True):
-        st = os.stat(os.path.join(directory, name))
-        out.append({"name": name, "bytes": st.st_size, "time": st.st_mtime})
-    return out
+        return {"files": out, "pool": pool}
+    for name in sorted((f for f in _zips(directory) if f.startswith((PREFIX, FULL_PREFIX))), reverse=True):
+        full = os.path.join(directory, name)
+        st = os.stat(full)
+        item: dict[str, Any] = {"name": name, "bytes": st.st_size, "time": st.st_mtime, "auto": name.startswith(PREFIX)}
+        try:
+            with zipfile.ZipFile(full) as zf:
+                manifest = read_manifest(zf)
+        except (OSError, ValueError, zipfile.BadZipFile):
+            item["broken"] = True
+            manifest = None
+        item["incremental"] = manifest is not None
+        if manifest:
+            item.update(media_files=len(manifest.get("files") or []),
+                        media_bytes=sum(int(f.get("bytes") or 0) for f in manifest.get("files") or []),
+                        added_files=manifest.get("added_files", 0), added_bytes=manifest.get("added_bytes", 0))
+        out.append(item)
+    if os.path.isdir(pool_dir(directory)):
+        for entry in os.scandir(pool_dir(directory)):
+            if entry.is_file() and _blob_ok(entry.name):
+                pool["files"] += 1
+                pool["bytes"] += entry.stat().st_size
+    return {"files": out, "pool": pool}
 
 
+def backup_path(directory: str, name: str) -> str:
+    """Full path of a backup in the folder by its file name (no sub folders, no path tricks)."""
+    if not name or os.path.basename(name) != name or not name.endswith(".zip") or name.startswith("."):
+        raise ValueError("Ungültiger Dateiname")
+    path = os.path.join(directory, name)
+    if not os.path.isfile(path):
+        raise ValueError(f"Sicherung nicht gefunden: {name}")
+    return path
+
+
+# ---------------------------------------------------------------- Home Assistant side
 class Backup:
     """Runs the scheduled export (checked by the scheduler tick)."""
 
@@ -64,7 +345,24 @@ class Backup:
 
         return tools.resolve_path(self.hass.config.config_dir, self.settings.get("backup_dir") or "/share/signage-backups")
 
+    def pools(self, zip_path: str | None = None) -> list[str]:
+        """Where to look for pool files: next to the ZIP, then the configured backup folder."""
+        out = [pool_dir(os.path.dirname(zip_path))] if zip_path else []
+        try:
+            out.append(pool_dir(self.directory()))
+        except ValueError:
+            pass
+        return list(dict.fromkeys(out))
+
+    def sources(self, originals: bool) -> list[tuple[str, str]]:
+        out = [("media", self.sig.media_dir), ("fonts", self.sig.font_dir)]
+        if originals:
+            out.insert(1, ("originals", self.sig.original_dir))
+        return out
+
     def due(self, now: datetime) -> bool:
+        from . import engine
+
         if not self.settings.get("backup_enabled") or self.running:
             return False
         m = engine.parse_hm(self.settings.get("backup_time") or "03:30") or 0
@@ -80,6 +378,8 @@ class Backup:
 
     async def async_run(self) -> dict[str, Any]:
         """Write a backup now (also used by the "Jetzt sichern" button)."""
+        from homeassistant.util import dt as dt_util
+
         from .api import export_json, write_export
 
         if self.running:
@@ -91,12 +391,19 @@ class Backup:
             directory = await self.hass.async_add_executor_job(self.directory)
             path = os.path.join(directory, f"{PREFIX}{dt_util.now().strftime('%Y%m%d-%H%M%S')}.zip")
             media = self.settings.get("backup_media", True)
-            res = await self.hass.async_add_executor_job(
-                write_export, self.sig, export_json(self.sig), path, media, media and self.settings.get("backup_originals", False))
-            removed = await self.hass.async_add_executor_job(_rotate, directory, int(self.settings.get("backup_keep") or 0))
-            st.update({"last_ok": time.time(), "last_error": "", "last_path": path, "last_bytes": res.get("bytes", 0)})
-            _LOGGER.info("Automatische Sicherung: %s (%.1f MB), %s alte entfernt", path, res.get("bytes", 0) / 1e6, len(removed))
-            return {"path": path, "bytes": res.get("bytes", 0), "files": res.get("files", 0), "removed": removed}
+            originals = bool(media and self.settings.get("backup_originals", False))
+            data_json = export_json(self.sig)
+            if media and self.settings.get("backup_incremental", True):
+                res = await self.hass.async_add_executor_job(
+                    write_incremental, data_json, self.sources(originals), directory, path)
+            else:
+                res = await self.hass.async_add_executor_job(write_export, self.sig, data_json, path, media, originals)
+            removed = await self.hass.async_add_executor_job(rotate, directory, int(self.settings.get("backup_keep") or 0))
+            st.update({"last_ok": time.time(), "last_error": "", "last_path": path, "last_bytes": res.get("bytes", 0),
+                       "last_added_files": res.get("added_files"), "last_added_bytes": res.get("added_bytes")})
+            _LOGGER.info("Automatische Sicherung: %s (%.1f MB, %s neue Mediendateien), %s alte entfernt",
+                         path, res.get("bytes", 0) / 1e6, res.get("added_files", "-"), len(removed))
+            return {**res, "removed": removed}
         except Exception as err:  # noqa: BLE001
             st["last_error"] = str(err)
             _LOGGER.warning("Automatische Sicherung fehlgeschlagen: %s", err)
@@ -106,6 +413,22 @@ class Backup:
         finally:
             self.running = False
             self.sig.store.save(bump=False)
+
+    async def async_standalone(self, name: str) -> dict[str, Any]:
+        """Complete, self-contained ZIP of one backup (next to it, signage-komplett-….zip)."""
+        def run() -> dict[str, Any]:
+            directory = self.directory()
+            src = backup_path(directory, name)
+            stem = name[len(PREFIX):] if name.startswith(PREFIX) else name
+            return make_standalone(src, self.pools(src), os.path.join(directory, FULL_PREFIX + stem))
+
+        return await self.hass.async_add_executor_job(run)
+
+    async def async_restore(self, name: str) -> None:
+        from .api import async_import_file
+
+        path = await self.hass.async_add_executor_job(lambda: backup_path(self.directory(), name))
+        await async_import_file(self.hass, self.sig, path)
 
     async def _notify_failure(self, error: str) -> None:
         targets = [t for t in self.settings.get("notify_targets") or [] if t.get("service")]
@@ -125,9 +448,9 @@ class Backup:
             except Exception:  # noqa: BLE001
                 pass
 
-    async def async_list(self) -> list[dict[str, Any]]:
+    async def async_list(self) -> dict[str, Any]:
         try:
             directory = await self.hass.async_add_executor_job(self.directory)
         except ValueError:
-            return []
-        return await self.hass.async_add_executor_job(_list, directory)
+            return {"files": [], "pool": {"files": 0, "bytes": 0}, "dir": ""}
+        return {**await self.hass.async_add_executor_job(list_backups, directory), "dir": directory}

@@ -161,10 +161,37 @@ Italienische Namen bleiben, deutsche Texte werden übersetzt; Herkunft, Einheite
 
 ### Automatische Sicherung
 
-Einstellungen → Export / Import / Sicherung: täglich, wöchentlich oder monatlich zur gewählten Uhrzeit ein Komplett-Export
+Einstellungen → Export / Import / Sicherung: täglich, wöchentlich oder monatlich zur gewählten Uhrzeit eine Sicherung
 (`signage-auto-JJJJMMTT-HHMMSS.zip`) in einen Ordner (Standard `/share/signage-backups`), die letzten N bleiben erhalten.
 Wahlweise mit Bildern/Schriften und Originalfotos. Schlägt eine Sicherung fehl, gibt es eine Benachrichtigung an alle
 Empfänger (ohne Empfänger: HA-Benachrichtigung) und am nächsten Tag einen neuen Versuch. „Jetzt sichern“ startet sofort.
+
+**Inkrementell (Standard):** Bilder, Schriften und Originalfotos liegen nur einmal im Unterordner `media` des
+Sicherungsordners, benannt nach ihrem Inhalt (`media/<sha256>.webp`). Jede Sicherung (ZIP) enthält nur die Daten
+(`data.json`) und eine Liste, welche dieser Dateien dazugehören (`manifest.json`) – bei unveränderten Fotos also nur
+wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
+
+```
+/share/signage-backups/
+  signage-auto-20261201-033000.zip   ← Daten + Liste (wenige KB)
+  signage-auto-20261208-033000.zip
+  media/                             ← alle Bilder, je Inhalt nur einmal
+```
+
+* Jede verbleibende Sicherung ist für sich vollständig wiederherstellbar (keine Kette aus Voll- und Teilsicherungen) –
+  Voraussetzung ist der Ordner `media` daneben. Beim Kopieren auf einen anderen Datenträger also den ganzen Ordner
+  kopieren.
+* Die Rotation löscht alte ZIPs und danach Dateien im Ordner `media`, auf die keine Sicherung mehr verweist. Liegt im
+  Ordner eine beschädigte ZIP, wird zur Sicherheit nichts aufgeräumt (Warnung im Log).
+* Die Liste in den Einstellungen zeigt je Sicherung die ZIP-Größe, die zugehörigen und die neu hinzugekommenen Medien
+  sowie die Größe des Medienordners.
+* **Wiederherstellen:** Knopf in der Liste oder `restaurant_signage.import_backup` mit dem Pfad der ZIP – die Bilder
+  werden aus dem `media`-Ordner daneben geholt (bzw. aus dem eingestellten Sicherungsordner) und beim Kopieren geprüft.
+  Fehlt eine Datei, wird nichts ersetzt.
+* **Vollständige ZIP:** Knopf in der Liste – schreibt aus einer Sicherung eine eigenständige ZIP mit allen Bildern
+  (`signage-komplett-….zip`, im selben Ordner, wird nicht rotiert), z. B. für den Umzug auf ein anderes System.
+* Ohne Haken bei „Inkrementell“ ist jede Sicherung wie früher ein Komplett-Export. Ältere vollständige Sicherungen
+  bleiben lesbar und importierbar.
 
 ### Druckkarten-Editor (Speisekarte, Flyer, Aushang)
 

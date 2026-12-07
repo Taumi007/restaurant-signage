@@ -72,6 +72,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "backup_keep": 8,
     "backup_media": True,
     "backup_originals": False,
+    "backup_incremental": True,  # media once in <backup_dir>/media, each ZIP only data + list
     "backup_notify": True,
 }
 

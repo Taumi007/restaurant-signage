@@ -3706,20 +3706,51 @@ class SignagePanel extends HTMLElement {
   // ================================================================== automatic backup (settings tab "Export / Import")
   backupSettings(s, mark, sec) {
     const stBox = h("div", { class: "muted", style: { fontSize: "13px", margin: "8px 0" } }, "…");
+    const listBox = h("div");
     const fmtTs = (t) => t ? new Date(t * 1000).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" }) : "–";
+    const act = async (body, busy, done) => {
+      this.toast(busy);
+      try { const r = await this.api("POST", "/action", body); this.toast(done(r)); return r; }
+      catch (e) { this.toast(e.message, true); return null; }
+      finally { load(); }
+    };
     const load = () => this.api("POST", "/action", { action: "backup_info" }).then((r) => {
       const b = r.state || {};
+      const files = r.files || [];
+      const pool = r.pool || { files: 0, bytes: 0 };
+      const zipBytes = files.reduce((n, f) => n + (f.bytes || 0), 0);
       stBox.innerHTML = "";
       stBox.append(
-        h("div", null, "Letzte Sicherung: ", h("b", null, fmtTs(b.last_ok)), b.last_bytes ? ` (${fmtBytes(b.last_bytes)})` : ""),
+        h("div", null, "Letzte Sicherung: ", h("b", null, fmtTs(b.last_ok)), b.last_bytes ? ` (${fmtBytes(b.last_bytes)}` +
+          (b.last_added_files != null ? `, ${b.last_added_files} neue Mediendatei(en), ${fmtBytes(b.last_added_bytes || 0)}` : "") + ")" : ""),
         b.last_error ? h("div", { style: { color: "var(--err)" } }, `Letzter Fehler (${fmtTs(b.last_try)}): ${b.last_error}`) : null,
-        r.files.length ? h("div", null, `${r.files.length} Sicherung(en) im Ordner, neueste: ${r.files[0].name}`) : h("div", null, "Noch keine automatische Sicherung im Ordner."));
+        files.length ? h("div", null, `${files.length} Sicherung(en) im Ordner: ${fmtBytes(zipBytes)}`,
+          pool.files ? ` + gemeinsamer Medienordner ${fmtBytes(pool.bytes)} (${pool.files} Dateien)` : "",
+          ` = ${fmtBytes(zipBytes + pool.bytes)}`) : h("div", null, "Noch keine automatische Sicherung im Ordner."));
+      listBox.innerHTML = "";
+      if (!files.length) return;
+      const kind = (f) => f.broken ? "beschädigt" : !f.auto ? "vollständig (eigenständig)" : f.incremental ? "inkrementell" : "vollständig";
+      listBox.appendChild(h("table", { class: "trtab" },
+        h("tr", null, h("th", null, "Sicherung"), h("th", null, "Art"), h("th", null, "ZIP"), h("th", null, "Medien"), h("th")),
+        files.map((f) => h("tr", null,
+          h("td", null, fmtTs(f.time), h("div", { class: "muted mono", style: { fontSize: "11px" } }, f.name)),
+          h("td", null, kind(f)),
+          h("td", null, fmtBytes(f.bytes || 0)),
+          h("td", null, f.incremental ? [`${f.media_files} Dateien, ${fmtBytes(f.media_bytes || 0)}`,
+            h("div", { class: "muted" }, f.added_files ? `davon neu: ${f.added_files} (${fmtBytes(f.added_bytes || 0)})` : "keine neuen")] : "im ZIP"),
+          h("td", { style: { whiteSpace: "nowrap" } },
+            f.incremental ? btn("Vollständige ZIP", () => act({ action: "backup_standalone", name: f.name }, "Vollständige ZIP wird erstellt …",
+              (r) => `Gespeichert: ${r.path} (${fmtBytes(r.bytes || 0)})`), "small") : null,
+            f.broken ? null : btn("Wiederherstellen", async () => {
+              if (!(await confirmBox(this.root, `Die gesamte aktuelle Konfiguration wird durch die Sicherung vom ${fmtTs(f.time)} ersetzt. Fortfahren?`))) return;
+              if (await act({ action: "backup_restore", name: f.name }, "Wiederherstellung läuft …", () => "Sicherung wiederhergestellt")) await this.refresh();
+            }, "small danger"))))));
     }).catch(() => { stBox.textContent = ""; });
     load();
     s.backup_every = String(s.backup_every ?? 7);
     return h("div", null,
       sec("Automatische Sicherung"),
-      h("p", { class: "muted" }, "Komplett-Export als ZIP in einen Ordner auf dem Home-Assistant-Rechner (z. B. per SMB im Ordner „share“ abholen). Ältere Sicherungen werden automatisch entfernt."),
+      h("p", { class: "muted" }, "Sicherung als ZIP in einen Ordner auf dem Home-Assistant-Rechner (z. B. per SMB im Ordner „share“ abholen). Ältere Sicherungen werden automatisch entfernt."),
       check(s, "backup_enabled", "Automatisch sichern", { onChange: mark }),
       h("div", { class: "grid2", style: { marginTop: "8px" } },
         field("Wie oft", sel(s, "backup_every", [["1", "Täglich"], ["7", "Wöchentlich"], ["30", "Monatlich"]], { onChange: mark })),
@@ -3729,15 +3760,16 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "multicheck", style: { flexDirection: "column", alignItems: "flex-start", gap: "8px", marginTop: "10px" } },
         check(s, "backup_media", "Bilder und Schriften einschließen", { onChange: mark }),
         check(s, "backup_originals", "Auch Originalfotos (deutlich größer)", { onChange: mark }),
+        check(s, "backup_incremental", "Inkrementell: Bilder nur einmal im Unterordner „media“ speichern, jede Sicherung enthält nur Daten und neue/geänderte Fotos", { onChange: mark }),
         check(s, "backup_notify", "Bei Fehler benachrichtigen (an alle Empfänger aus „Benachrichtigungen“)", { onChange: mark })),
+      h("p", { class: "muted" }, "Inkrementelle Sicherungen lassen sich jede für sich wiederherstellen, solange der Unterordner „media“ daneben liegt. Für einen Umzug „Vollständige ZIP“ wählen – sie enthält alle Bilder und braucht den Medienordner nicht."),
       stBox,
       h("div", { class: "row" }, btn("Jetzt sichern", async () => {
         if (this.dirtyCheck && this.dirtyCheck()) { this.toast("Bitte zuerst speichern", true); return; }
-        this.toast("Sicherung läuft …");
-        try { const r = await this.api("POST", "/action", { action: "backup_now" }); this.toast(`Gesichert: ${r.path} (${fmtBytes(r.bytes || 0)})`); }
-        catch (e) { this.toast(e.message, true); }
-        load();
-      })));
+        await act({ action: "backup_now" }, "Sicherung läuft …", (r) => `Gesichert: ${r.path} (${fmtBytes(r.bytes || 0)}` +
+          (r.added_files != null ? `, ${r.added_files} neue Mediendatei(en)` : "") + ")");
+      })),
+      listBox);
   }
 
   // ================================================================== trash (settings tab)
