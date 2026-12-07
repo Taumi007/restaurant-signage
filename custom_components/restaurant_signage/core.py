@@ -239,6 +239,31 @@ class Signage:
             "bytes": res["bytes"], "edit": {}, "tags": tags,
         }, save=save)
 
+    async def async_add_video(
+        self, file: str, filename: str, name: str, size: int, meta: dict[str, Any], poster: bytes | None, tags: str = ""
+    ) -> dict[str, Any]:
+        """Register a video already written to the media dir (file) with its poster frame from the browser."""
+        from . import media as media_util
+
+        def num(k: str) -> float:
+            try:
+                return max(0.0, float(meta.get(k) or 0))
+            except (TypeError, ValueError):
+                return 0.0
+
+        poster_bytes = 0
+        if poster:
+            try:
+                poster_bytes = await self.hass.async_add_executor_job(media_util.save_poster, self.media_dir, file, poster)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Standbild für %s konnte nicht gespeichert werden: %s", filename, err)
+        return self.store.upsert("media", {
+            "name": name, "kind": "video", "filename": filename, "original": "",
+            "optimized": file, "poster": media_util.poster_name(file) if poster_bytes else "",
+            "width": int(num("width")), "height": int(num("height")), "duration": round(num("duration"), 2),
+            "bytes": size, "orig_bytes": size, "edit": {}, "tags": tags,
+        })
+
     # ------------------------------------------------------------------ trash
     async def async_purge_trash(self, trash_ids: list[str] | None = None, older_than: float | None = None) -> int:
         """Delete trash entries for good, including their media/font files."""
@@ -249,7 +274,7 @@ class Signage:
             obj = entry.get("obj") or {}
             if entry.get("coll") == "media":
                 await self.hass.async_add_executor_job(
-                    media_util.remove_files, self.media_dir, [obj.get("optimized"), *obj.get("history", [])])
+                    media_util.remove_files, self.media_dir, [obj.get("optimized"), obj.get("poster"), *obj.get("history", [])])
                 await self.hass.async_add_executor_job(media_util.remove_files, self.original_dir, [obj.get("original")])
             elif entry.get("coll") == "fonts":
                 await self.hass.async_add_executor_job(media_util.remove_files, self.font_dir, [obj.get("file")])

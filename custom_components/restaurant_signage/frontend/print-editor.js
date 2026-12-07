@@ -527,6 +527,12 @@ function startEditor(host, getHass) {
   const fp = (it, v) => v == null || v === "" ? "" : (it && it.price_from ? `<span class="pf">${PRICE_FROM[S.lang] || PRICE_FROM.de}</span> ` : "") + fmt(v);
   const fmtN = (v) => String(+(+v).toFixed(2)).replace(".", ",");
   const fmtDate = (d) => d.split("-").reverse().join(".");
+  // Datenfelder in Texten: {stand} = Datum „Preise gültig am“, {heute} = Tag des Drucks
+  const MON_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dateTxt = (iso) => { const [y, m, d] = iso.split("-"); return S.lang === "en" ? `${+d} ${MON_EN[+m - 1]} ${y}` : `${d}.${m}.${y}`; };
+  const fillVars = (t) => String(t || "").replace(/\{(stand|heute)\}/g, (_, k) => dateTxt(k === "stand" ? S.date : today()));
+  const TX = (o) => fillVars(T(o));
+  const VAR_BTNS = `<div class="f"><span>Datenfeld einfügen</span><div class="btns" style="margin:0"><button class="btn sm" data-act="insVar" data-v="stand" data-tip="Datum „Preise gültig am“ (oben in der Vorschau-Leiste), z. B. „Stand: {stand}“">Stand</button><button class="btn sm" data-act="insVar" data-v="heute" data-tip="Tag, an dem gedruckt wird">Heute</button></div></div>`;
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const T = (o) => !o ? "" : (S.lang === "en" ? (o.en || o.de) : o.de) || "";
   const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
@@ -1160,10 +1166,10 @@ function startEditor(host, getHass) {
       const o = tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : "";
       return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${nameTags(b, it)}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fp(it, p.p)}</span>` +
         (two ? (b.flow === "full" ? "<span></span>" : o || "<span></span>") + (wu ? `<span class="u">${esc(u2)}</span>` : "") + `<span class="p">${fp(it, p.p2)}</span>` + (b.flow === "full" ? o : "") : o) + `${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
-    if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(T(b.text))}</span><span class="p">${active(byId[b.item]) ? fp(byId[b.item], priceAt(byId[b.item]).p) : ""}</span></div>`;
+    if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(TX(b.text))}</span><span class="p">${active(byId[b.item]) ? fp(byId[b.item], priceAt(byId[b.item]).p) : ""}</span></div>`;
     if (b.t === "hl") return renderHl(b);
-    if (b.t === "note") return `<div class="note">${esc(T(b.text))}</div>`;
-    if (b.t === "head") return `<div class="h3">${esc(T(b.text))}</div>`;
+    if (b.t === "note") return `<div class="note">${esc(TX(b.text))}</div>`;
+    if (b.t === "head") return `<div class="h3">${esc(TX(b.text))}</div>`;
     return "";
   }
   // Highlight: je Produkt ein Abschnitt mit großem Foto (wie Signage-Layout „Antonio (Foto links)“)
@@ -1231,7 +1237,7 @@ function startEditor(host, getHass) {
         return `<div class="el${sel}" data-el="${e.id}" data-b="${b.id}" style="${pos}">${inner}<span class="rz"></span></div>`;
       }
       const [ff, fw, fs] = (e.font || R).split("|");
-      return `<div class="el${sel}" data-el="${e.id}" data-b="${b.id}" style="${pos}font-family:${ffCss(ff)};font-weight:${fw};font-style:${fs};font-size:${e.fs}pt;line-height:1.45;color:${colorOf(e.color)};text-align:${e.align};letter-spacing:${e.ls || 0}em;${e.upper ? "text-transform:uppercase;" : ""}">${esc(T(e.text) || e.text.de)}<span class="rz"></span></div>`;
+      return `<div class="el${sel}" data-el="${e.id}" data-b="${b.id}" style="${pos}font-family:${ffCss(ff)};font-weight:${fw};font-style:${fs};font-size:${e.fs}pt;line-height:1.45;color:${colorOf(e.color)};text-align:${e.align};letter-spacing:${e.ls || 0}em;${e.upper ? "text-transform:uppercase;" : ""}">${esc(fillVars(T(e.text) || e.text.de))}<span class="rz"></span></div>`;
     }).join("") + `<div class="guide"></div><div class="guide h"></div>`;
   }
 
@@ -1715,7 +1721,7 @@ function startEditor(host, getHass) {
     } else if (b.t === "hl") {
       h += hlFields(b);
     } else {
-      h += `<label class="f"><span>Text DE</span><textarea rows="2" data-k="b.text.de">${esc(b.text?.de || "")}</textarea></label><label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="2" data-k="b.text.en">${esc(b.text?.en || "")}</textarea></label>`;
+      h += `<label class="f"><span>Text DE</span><textarea rows="2" data-k="b.text.de">${esc(b.text?.de || "")}</textarea></label><label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="2" data-k="b.text.en">${esc(b.text?.en || "")}</textarea></label>` + VAR_BTNS;
       if (b.t === "rec") h += `<label class="f"><span>Preis von Produkt</span><select data-k="b.item">${itemOptions(b.item, "Kein Preis")}</select></label>`;
       h += optFields(b.t, b, "b");
     }
@@ -1842,7 +1848,7 @@ function startEditor(host, getHass) {
         <p class="hint">Bilder kommen aus der Medienbibliothek der Signage. Die Variante ist nur für die dunkle Vorschau (z. B. weißes Logo) – gedruckt wird immer das normale Bild.</p>`;
     } else {
       h += `<label class="f"><span>Text DE</span><textarea rows="3" data-k="e.text.de">${esc(e.text.de || "")}</textarea></label>`;
-      h += `<label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="3" data-k="e.text.en">${esc(e.text.en || "")}</textarea></label>`;
+      h += `<label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="3" data-k="e.text.en">${esc(e.text.en || "")}</textarea></label>` + VAR_BTNS;
       h += `<div class="f2"><label class="f"><span>Größe (pt)</span>${num("e.fs", e.fs, 0.1)}</label><label class="f"><span>Schrift</span>${fontSel("e.font", e.font || R)}</label></div>`;
       h += `<div class="f"><span>Farbe</span>${colorPick("e.color", e.color)}</div><label class="f"><span>Laufweite (em)</span>${num("e.ls", e.ls || 0, 0.01)}</label>`;
       h += `<div class="f"><span>Ausrichtung</span><div class="seg" style="width:max-content">${[["left", "i-al"], ["center", "i-ac"], ["right", "i-ar"]].map(([v, i]) => `<button data-act="align" data-v="${v}" class="${e.align === v ? "on" : ""}"><svg class="i s"><use href="#${i}"/></svg></button>`).join("")}</div></div>`;
@@ -2009,6 +2015,7 @@ function startEditor(host, getHass) {
         const hostEl = document.querySelector(`.free[data-id="${b.id}"]`), n = document.querySelector(`.el[data-el="${e.id}"]`);
         if (hostEl && n) e.y = Math.round((hostEl.clientHeight - n.offsetHeight) / 2 / MM * 10) / 10;
       }
+      else if (a === "insVar") { const o = (e || b), v = `{${btn.dataset.v}}`; o.text = o.text || { de: "", en: "" }; for (const l of ["de", "en"]) if (l === "de" || o.text.en) o.text[l] = (o.text[l] ? o.text[l].replace(/\s*$/, " ") : "") + v; }
       else if (a === "align") e.align = btn.dataset.v;
       else if (a === "dupEl") { const ne = clone(e); ne.id = newId("e"); ne.y += 8; b.els.push(ne); S.el = ne.id; }
       else if (a === "delEl") { b.els = b.els.filter((x) => x !== e); S.el = null; }

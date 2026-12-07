@@ -17,6 +17,32 @@ const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schi
 const MODES = [["theme", "Tags aktivieren (Layouts & Overlays)"], ["poster", "Plakat / Folie einblenden"],
   ["promo_items", "Aktion (Produkte)"], ["promo_cat", "Aktion (Kategorie)"], ["highlight", "Produkt hervorheben"], ["override", "Präsentation ersetzen"]];
 const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
+const VIDEO_RE = /\.(mp4|m4v|webm|mov)$/i;
+const isVideoFile = (f) => VIDEO_RE.test(f.name || "") || String(f.type || "").startsWith("video/");
+const fmtDur = (s) => { s = Math.round(+s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+// Maße, Länge und ein Standbild (nach ~1 s) eines Videos im Browser ermitteln – der Server braucht dafür kein ffmpeg
+function videoMeta(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file), v = document.createElement("video");
+    let done = false;
+    const finish = (r) => { if (done) return; done = true; URL.revokeObjectURL(url); v.removeAttribute("src"); v.load(); resolve(r); };
+    const base = () => ({ width: v.videoWidth, height: v.videoHeight, duration: isFinite(v.duration) ? v.duration : 0 });
+    v.muted = true; v.playsInline = true; v.preload = "auto";
+    v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 0) / 3); };
+    v.onseeked = () => {
+      try {
+        const sc = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight, 1));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(v.videoWidth * sc)); c.height = Math.max(1, Math.round(v.videoHeight * sc));
+        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob((b) => finish({ ...base(), poster: b }), "image/jpeg", 0.85);
+      } catch (e) { finish(base()); }
+    };
+    v.onerror = () => finish({});
+    setTimeout(() => finish(v.readyState ? base() : {}), 15000);
+    v.src = url;
+  });
+}
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
 const TABS = [
   ["overview", "Übersicht"], ["items", "Speisekarte"], ["media", "Medien"], ["layouts", "Layouts"],
@@ -74,7 +100,9 @@ class SignagePanel extends HTMLElement {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   }
 
-  mediaUrl(m) { return m ? `${MEDIA_URL}/${m.optimized || m.original}` : ""; }
+  // image of a medium (videos: their still frame / poster)
+  mediaUrl(m) { return !m ? "" : m.kind === "video" ? (m.poster ? `${MEDIA_URL}/${m.poster}` : "") : `${MEDIA_URL}/${m.optimized || m.original}`; }
+  videoUrl(m) { return m && m.kind === "video" ? `${MEDIA_URL}/${m.optimized}` : ""; }
   // small preview (max. 480 px, created by the server); falls back to the full image if missing
   thumbUrl(m) {
     if (!m) return "";
@@ -232,8 +260,15 @@ class SignagePanel extends HTMLElement {
     const out = [];
     for (const f of files) {
       const fd = new FormData();
-      fd.append("kind", kind);
+      const vid = isVideoFile(f);
+      fd.append("kind", vid ? "video" : kind);
       for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+      if (vid) {
+        this.toast(`${f.name}: Video wird hochgeladen …`);
+        const meta = await videoMeta(f);
+        for (const k of ["width", "height", "duration"]) fd.append(k, String(meta[k] || 0));
+        if (meta.poster) fd.append("poster", meta.poster, "poster.jpg");
+      }
       fd.append("file", f, f.name);
       try {
         out.push(await this.api("POST", "/upload", fd, true));
@@ -1600,28 +1635,28 @@ class SignagePanel extends HTMLElement {
   }
 
   // ================================================================== MEDIA
-  pickMedia(kind) {
+  pickMedia(kind, allowVideo = false) {
     return new Promise((resolve) => {
       let dlg;
       const grid = h("div", { class: "media-grid" });
       const st = { kind: kind || "" };
       const fill = () => {
         grid.innerHTML = "";
-        const list = this.data.media.filter((m) => !st.kind || (m.kind || "image") === st.kind).slice().reverse();
+        const list = this.data.media.filter((m) => (allowVideo || m.kind !== "video") && (!st.kind || (m.kind || "image") === st.kind)).slice().reverse();
         for (const m of list) {
           grid.appendChild(h("div", { class: "media-card", style: { cursor: "pointer" }, onclick: () => { dlg.close(); resolve(m); } },
-            this.thumbImg(m), h("div", { class: "info" }, m.name)));
+            this.thumbImg(m), h("div", { class: "info" }, m.kind === "video" ? `${m.name} · Video ${fmtDur(m.duration)}` : m.name)));
         }
-        if (!list.length) grid.appendChild(h("p", { class: "muted" }, "Noch keine Bilder dieser Art."));
+        if (!list.length) grid.appendChild(h("p", { class: "muted" }, "Noch keine Dateien dieser Art."));
       };
       const drop = this.dropZone(async (files) => {
-        const res = await this.upload(files, st.kind || "image");
+        const res = await this.upload(allowVideo ? files : files.filter((f) => !isVideoFile(f)), st.kind === "video" ? "image" : st.kind || "image");
         if (res.length === 1) { dlg.close(); resolve(this.mediaById(res[0].id) || res[0]); return; }
         fill();
-      }, true);
-      dlg = modal(this.root, "Bild auswählen", h("div", null,
+      }, true, allowVideo ? "image/*,video/*" : "image/*");
+      dlg = modal(this.root, allowVideo ? "Bild oder Video auswählen" : "Bild auswählen", h("div", null,
         h("div", { class: "row", style: { marginBottom: "12px" } }, h("span", { class: "muted" }, "Art:"),
-          sel(st, "kind", [["", "Alle"], ...MEDIA_KINDS], { onChange: fill })),
+          sel(st, "kind", [["", "Alle"], ...MEDIA_KINDS, ...(allowVideo ? [["video", "Videos"]] : [])], { onChange: fill })),
         drop, h("div", { style: { height: "12px" } }), grid), [["Abbrechen", (c) => { c(); resolve(null); }]], { wide: true });
       fill();
     });
@@ -1645,7 +1680,8 @@ class SignagePanel extends HTMLElement {
       ["list", "Liste", "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"],
       ["details", "Details", "M3 4h18v2H3zM3 9h4v2H3zm6 0h12v2H9zM3 14h4v2H3zm6 0h12v2H9zM3 19h4v2H3zm6 0h12v2H9z"],
     ];
-    const folders = [...MEDIA_KINDS, ["fonts", "Schriftarten"]];
+    const VIDEO_ICON = "M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2zm6 4v8l6-4z";
+    const folders = [...MEDIA_KINDS, ["video", "Videos"], ["fonts", "Schriftarten"]];
     if (!folders.some(([k]) => k === this.mediaFolder)) this.mediaFolder = "image";
     if (!VIEWS.some(([k]) => k === this.mediaView)) this.mediaView = "grid";
     const folder = this.mediaFolder;
@@ -1653,10 +1689,12 @@ class SignagePanel extends HTMLElement {
     const f = this.mediaQuery = this.mediaQuery || { q: "", category: "", assigned: "" };
 
     const uploadTo = async (files, kind) => {
-      const imgs = files.filter((x) => /\.(jpe?g|png|webp|gif|bmp|tiff?)$/i.test(x.name) || (x.type || "").startsWith("image/"));
-      if (!imgs.length) { this.toast("Keine Bilddateien", true); return; }
-      await this.upload(imgs, kind);
-      this.mediaFolder = kind;
+      const imgs = files.filter((x) => /\.(jpe?g|png|webp|gif|bmp|tiff?)$/i.test(x.name) || (x.type || "").startsWith("image/") || isVideoFile(x));
+      if (!imgs.length) { this.toast("Keine Bild- oder Videodateien", true); return; }
+      // Videos landen immer im Ordner „Videos“, Bilder nie
+      const onlyVid = imgs.every(isVideoFile);
+      await this.upload(imgs, kind === "video" ? "image" : kind);
+      this.mediaFolder = onlyVid ? "video" : kind === "video" ? "image" : kind;
       this.render();
     };
     // a drop of files uploads them; a drop of a media card moves it into the folder
@@ -1668,7 +1706,7 @@ class SignagePanel extends HTMLElement {
         const mid = e.dataTransfer.getData("text/x-signage-media");
         if (mid) {
           const m = this.mediaById(mid);
-          if (m && kindOf(m) !== kind) { await this.save("media", { id: mid, kind }); this.toast(`„${m.name}“ verschoben`); this.render(); }
+          if (m && kindOf(m) !== kind && (kindOf(m) === "video") === (kind === "video")) { await this.save("media", { id: mid, kind }); this.toast(`„${m.name}“ verschoben`); this.render(); }
           return;
         }
         if (e.dataTransfer.files.length) await uploadTo([...e.dataTransfer.files], kind);
@@ -1681,7 +1719,7 @@ class SignagePanel extends HTMLElement {
       const n = k === "fonts" ? this.data.fonts.length : this.data.media.filter((m) => kindOf(m) === k).length;
       const item = h("div", { class: "mfolder" + (k === folder ? " on" : ""), onclick: () => { this.mediaFolder = k; this.render(); },
         title: k === "fonts" ? "" : "Dateien hierher ziehen = als „" + label + "“ hochladen; Bilder hierher ziehen = verschieben" },
-        iconSvg(k === "fonts" ? FONT_ICON : FOLDER_ICON), h("span", { class: "grow" }, label), h("span", { class: "cnt" }, n));
+        iconSvg(k === "fonts" ? FONT_ICON : k === "video" ? VIDEO_ICON : FOLDER_ICON), h("span", { class: "grow" }, label), h("span", { class: "cnt" }, n));
       if (k !== "fonts") makeDrop(item, k);
       nav.appendChild(item);
     }
@@ -1693,30 +1731,33 @@ class SignagePanel extends HTMLElement {
     if (folder === "fonts") return h("div", { class: "mlayout" }, nav, this.fontsCard());
 
     // ---------------------------------------------------------- folder content
-    const label = (MEDIA_KINDS.find(([k]) => k === folder) || [0, folder])[1];
+    const label = (folders.find(([k]) => k === folder) || [0, folder])[1];
     const itemsByMedia = {};
     for (const i of this.data.items) if (i.image_id) (itemsByMedia[i.image_id] = itemsByMedia[i.image_id] || []).push(i);
     const content = h("div");
-    const fileInput = h("input", { type: "file", accept: "image/*", multiple: true, style: { display: "none" },
+    const fileInput = h("input", { type: "file", accept: folder === "video" ? "video/*,.mp4,.m4v,.webm,.mov" : "image/*", multiple: true, style: { display: "none" },
       onchange: () => { uploadTo([...fileInput.files], folder); fileInput.value = ""; } });
 
+    const isVid = (m) => m.kind === "video";
+    const dlUrl = (m) => isVid(m) ? this.videoUrl(m) : `${ORIGINAL_URL}/${m.original}`;
+    const openM = async (m) => { if (isVid(m)) this.playVideo(m); else if (await openPhotoEditor(this, m)) this.refresh(); };
     const actions = (m, used) => h("span", { class: "macts" },
-      iconBtn(I.edit, "Zuschneiden / bearbeiten", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }),
-      iconBtn("M3 17.25V21h18v-2H5.5l-2.5-1.75M14 3l7 7-9 9H5v-7l9-9z", "Umbenennen / Ordner", () => this.editMediaMeta(m)),
-      h("a", { href: `${ORIGINAL_URL}/${m.original}`, download: m.filename || m.original, target: "_blank", class: "iconbtn", title: "Original herunterladen" }, iconSvg(I.download)),
+      isVid(m) ? iconBtn(VIDEO_ICON, "Abspielen", () => this.playVideo(m)) : iconBtn(I.edit, "Zuschneiden / bearbeiten", () => openM(m)),
+      iconBtn("M3 17.25V21h18v-2H5.5l-2.5-1.75M14 3l7 7-9 9H5v-7l9-9z", isVid(m) ? "Umbenennen" : "Umbenennen / Ordner", () => this.editMediaMeta(m)),
+      h("a", { href: dlUrl(m), download: m.filename || m.original || m.optimized, target: "_blank", class: "iconbtn", title: "Original herunterladen" }, iconSvg(I.download)),
       iconBtn(I.del, "Löschen", () => this.remove("media", m.id, m.name + (used ? " (wird verwendet!)" : "")), "danger"));
     const draggableCard = (el, m) => {
       el.draggable = true;
       el.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-signage-media", m.id); e.dataTransfer.effectAllowed = "move"; });
-      el.addEventListener("dblclick", async () => { if (await openPhotoEditor(this, m)) this.refresh(); });
+      el.addEventListener("dblclick", () => openM(m));
       return withMenu(el, () => {
         const used = this.mediaUsage(m.id);
         return [
-          ["Zuschneiden / bearbeiten", async () => { if (await openPhotoEditor(this, m)) this.refresh(); }],
+          [isVid(m) ? "Abspielen" : "Zuschneiden / bearbeiten", () => openM(m)],
           ["Umbenennen", () => this.editMediaMeta(m)],
-          ["Original herunterladen", () => { const a = h("a", { href: `${ORIGINAL_URL}/${m.original}`, download: m.filename || m.original }); this.root.appendChild(a); a.click(); a.remove(); }],
+          ["Original herunterladen", () => { const a = h("a", { href: dlUrl(m), download: m.filename || m.original || m.optimized }); this.root.appendChild(a); a.click(); a.remove(); }],
           "-",
-          ...MEDIA_KINDS.filter(([k]) => k !== kindOf(m)).map(([k, lbl]) => [`Verschieben nach „${lbl}“`, async () => { await this.save("media", { id: m.id, kind: k }); this.toast(`„${m.name}“ verschoben`); this.render(); }]),
+          ...MEDIA_KINDS.filter(([k]) => k !== kindOf(m) && !isVid(m)).map(([k, lbl]) => [`Verschieben nach „${lbl}“`, async () => { await this.save("media", { id: m.id, kind: k }); this.toast(`„${m.name}“ verschoben`); this.render(); }]),
           used ? "-" : null,
           used ? [`Verwendet in: ${used.length > 60 ? used.slice(0, 57) + "…" : used}`, () => {}, "", true] : null,
           "-",
@@ -1754,7 +1795,7 @@ class SignagePanel extends HTMLElement {
             this.thumbImg(m, { title: m.filename || "", draggable: false }),
             h("div", { class: "info" },
               h("b", null, m.name), h("br"),
-              h("span", { class: "muted" }, `${m.width}×${m.height} · ${fmtBytes(m.bytes)}`, saving > 0 ? ` (−${saving}%)` : ""), h("br"),
+              h("span", { class: "muted" }, isVid(m) ? `${m.width}×${m.height} · ${fmtDur(m.duration)} · ${fmtBytes(m.bytes)}` : `${m.width}×${m.height} · ${fmtBytes(m.bytes)}`, saving > 0 ? ` (−${saving}%)` : ""), h("br"),
               used ? h("span", { class: "pill acc", title: used }, "verwendet") : h("span", { class: "pill" }, "unbenutzt"),
               h("div", { class: "row", style: { gap: "0", marginTop: "4px" } }, actions(m, used)))), m));
         }
@@ -1812,6 +1853,16 @@ class SignagePanel extends HTMLElement {
     return h("div", { class: "mlayout" }, nav, pane);
   }
 
+  // Video in einem Fenster abspielen (Medien → Videos)
+  playVideo(m) {
+    const v = h("video", { src: this.videoUrl(m), controls: true, autoplay: true, muted: true, playsinline: true, poster: this.mediaUrl(m),
+      style: { width: "100%", maxHeight: "70vh", background: "#000", borderRadius: "6px", display: "block" } });
+    const dlg = modal(this.root, m.name, h("div", null, v,
+      h("p", { class: "muted", style: { fontSize: "12px", margin: "8px 0 0" } },
+        `${m.width}×${m.height} · ${fmtDur(m.duration)} · ${fmtBytes(m.bytes)} · ${m.filename || ""}`)), [["Schließen", (c) => { v.pause(); c(); }]], { wide: true });
+    return dlg;
+  }
+
   mediaUsage(id) {
     const uses = [];
     for (const i of this.data.items) if (i.image_id === id) uses.push("Produkt " + i.name);
@@ -1823,7 +1874,7 @@ class SignagePanel extends HTMLElement {
 
   editMediaMeta(m) {
     const o = { id: m.id, name: m.name, kind: m.kind || "image" };
-    modal(this.root, "Medium", h("div", { class: "grid2" }, field("Name", text(o, "name")), field("Ordner", sel(o, "kind", MEDIA_KINDS))), [
+    modal(this.root, "Medium", h("div", { class: "grid2" }, field("Name", text(o, "name")), m.kind === "video" ? null : field("Ordner", sel(o, "kind", MEDIA_KINDS))), [
       ["Abbrechen", (c) => c()], ["Speichern", async (c) => { await this.save("media", o); c(); this.render(); }, "primary"],
     ]);
   }
@@ -2252,7 +2303,7 @@ class SignagePanel extends HTMLElement {
         }
         return ["Kategorie als Liste", `${what} – ${cats.length} Kategorie${cats.length === 1 ? "" : "n"}`];
       }
-      if (s.kind === "media") { const m = this.mediaById(s.media_id); return ["Plakat/Bild", m ? m.name : "(gelöscht)"]; }
+      if (s.kind === "media") { const m = this.mediaById(s.media_id); return [m && m.kind === "video" ? `Video ${fmtDur(m.duration)}` : "Plakat/Bild", m ? m.name : "(gelöscht)"]; }
       if (s.kind === "camera") return ["Kamera", (s.camera_entities || []).map((e) => this.camName(e)).join(", ")];
       if (s.kind === "layout") { const l = this.data.layouts.find((x) => x.id === s.layout_id); return ["Statische Folie", l ? l.name : "?"]; }
       return [s.kind, ""];
@@ -2303,7 +2354,7 @@ class SignagePanel extends HTMLElement {
           (s.kind === "item" || s.kind === "category" || s.kind === "category_list") ? field("Layout", sel(s, "layout_id", layOpts, { onChange: () => { dirty(); renderSlides(); } })) : null,
           s.kind === "media" ? field("Einpassen", sel(s, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]], { onChange: dirty })) : null,
           s.kind === "media" ? field("Hintergrund", sel(s, "background", [["#000000", "Schwarz"], ["blur", "Unscharf"], ["#ffffff", "Weiß"]], { onChange: dirty })) : null,
-          field("Dauer (s)", num(s, "duration", { placeholder: String(p.default_duration || this.data.settings.default_duration), width: "70px", onChange: dirty })),
+          field("Dauer (s)", num(s, "duration", { placeholder: s.kind === "media" && this.mediaById(s.media_id)?.kind === "video" ? "Video" : String(p.default_duration || this.data.settings.default_duration), width: "70px", onChange: dirty })),
           field("Übergang", sel(s, "transition", TRANSITIONS, { onChange: dirty })),
           h("label", { class: "check", title: "Aktiv" }, h("input", { type: "checkbox", checked: s.enabled !== false,
             onchange: (e) => { s.enabled = e.target.checked; dirty(); e.target.closest(".slide").classList.toggle("off", !s.enabled); } })),
@@ -2419,7 +2470,7 @@ class SignagePanel extends HTMLElement {
         }, "primary"],
       ]);
     };
-    const addMedia = async () => { const m = await this.pickMedia("poster"); if (m) add([newSlide({ kind: "media", media_id: m.id, fit: "contain", background: "#000000" })]); };
+    const addMedia = async () => { const m = await this.pickMedia("poster", true); if (m) add([newSlide({ kind: "media", media_id: m.id, fit: "contain", background: "#000000" })]); };
     const addStatic = () => {
       const statics = this.data.layouts.filter((l) => l.purpose === "static");
       const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))" } });
@@ -2479,7 +2530,7 @@ class SignagePanel extends HTMLElement {
           btn("+ Produkte", addProducts, "primary small"),
           btn("+ Produkt-Kategorie (dynamisch)", addCategory, "primary small"),
           btn("+ Kategorie als Liste", addList, "primary small"),
-          btn("+ Bild / Plakat", addMedia, "primary small"),
+          btn("+ Bild / Video", addMedia, "primary small"),
           btn("+ Statische Folie", addStatic, "primary small"),
           btn("+ Kamera", addCamera, "primary small")),
         slidesBox));
@@ -3077,7 +3128,7 @@ class SignagePanel extends HTMLElement {
         ]));
       });
       thumbs.appendChild(h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
-        btn("+ Bild / Plakat", async () => { const m = await this.pickMedia("poster"); if (m) { list.push({ kind: "media", id: m.id }); fill(); } }, "small"),
+        btn("+ Bild / Plakat / Video", async () => { const m = await this.pickMedia("poster", true); if (m) { list.push({ kind: "media", id: m.id }); fill(); } }, "small"),
         statics.length
           ? sel(addLay, "id", [["", "+ Statisches Layout …"], ...statics.map((l) => [l.id, l.name])], { onChange: (v) => { if (v) { list.push({ kind: "layout", id: v }); addLay.id = ""; fill(); } } })
           : h("span", { class: "muted", style: { fontSize: "12px", maxWidth: "200px" } }, "Für Layouts hier: unter Layouts ein Layout mit Zweck „Statisch“ anlegen.")));

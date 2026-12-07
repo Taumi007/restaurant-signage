@@ -21,7 +21,9 @@ let assets = null; // version of the frontend files – a change reloads the pag
 let index = -1;
 let lastLayout = null;
 let timer = null;
-let stage, front, back, fx, camBox, ticker, blank, debugBox;
+let stage, front, back, fx, camBox, ticker, blank, debugBox, vidBox;
+let video = null;     // <video> of the slide shown now (video slides)
+let vidSlide = null;
 let fxRun = null;
 let fxKey = "";
 let renderScale = 1;
@@ -34,6 +36,8 @@ const css = `
 #stage{position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#000}
 #stage canvas{position:absolute;left:0;top:0;width:100%;height:100%;will-change:opacity,transform;backface-visibility:hidden}
 #stage canvas#fx{z-index:3;pointer-events:none;transition:opacity 1s ease}
+#vid{position:absolute;inset:0;z-index:2;pointer-events:none}
+#vid video{position:absolute;inset:0;width:100%;height:100%;opacity:0;background:transparent}
 #cam{position:absolute;inset:0;display:none;background:#000;gap:8px;opacity:0;transition:opacity 1s}
 #cam img{width:100%;height:100%;object-fit:cover;background:#111}
 #cam .lbl{position:absolute;left:24px;bottom:16px;color:#fff;font:600 40px sans-serif;text-shadow:0 2px 6px #000}
@@ -65,7 +69,9 @@ function setup() {
   ticker.id = "ticker";
   blank = document.createElement("div");
   blank.id = "blank";
-  stage.append(back, front, fx, camBox, ticker, blank);
+  vidBox = document.createElement("div");
+  vidBox.id = "vid";
+  stage.append(back, front, vidBox, fx, camBox, ticker, blank);
   document.body.appendChild(stage);
   if (DEBUG) {
     debugBox = document.createElement("div");
@@ -94,10 +100,47 @@ function togglePause(force) {
   paused = force === undefined ? !paused : force;
   pauseBox.style.display = paused ? "flex" : "none";
   clearTimeout(timer);
+  if (video) { if (paused) video.pause(); else video.play().catch(() => {}); }
   if (!paused && playlist && playlist.slides.length) {
     const slide = playlist.slides[index];
+    if (video && vidSlide === slide && slide.until_end && !slide.loop) { armVideoEnd(slide); return; }
     timer = setTimeout(next, Math.max(2, (slide && slide.duration) || 5) * 1000);
   }
+}
+
+// ---------------------------------------------------------------- video slides
+// Das Standbild liegt im Canvas (Übergänge wie bei Bildern), das Video darüber blendet ein, sobald es läuft.
+function stopVideo(ms = 600) {
+  const v = video;
+  video = null; vidSlide = null;
+  if (!v) return;
+  v.onended = v.onerror = v.onplaying = null;
+  v.style.transition = `opacity ${ms}ms ease`;
+  v.style.opacity = "0";
+  setTimeout(() => { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); }, ms + 50);
+}
+
+function armVideoEnd(slide) {
+  // ganze Videolänge: weiter am Ende, Sicherheitsnetz falls „ended“ nie kommt
+  clearTimeout(timer);
+  const left = video && isFinite(video.duration) ? Math.max(1, video.duration - video.currentTime) : (slide.duration || 60);
+  timer = setTimeout(next, (left + 5) * 1000);
+}
+
+function playVideo(slide, ms) {
+  stopVideo(ms);
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = "auto";
+  v.setAttribute("muted", ""); v.setAttribute("playsinline", "");
+  v.loop = !!slide.loop;
+  v.style.objectFit = slide.fit === "cover" ? "cover" : "contain";
+  v.onplaying = () => { v.style.transition = "opacity 400ms ease"; v.style.opacity = "1"; };
+  v.onerror = () => { console.warn("video failed", slide.url); if (video === v && slide.until_end && !paused) { clearTimeout(timer); timer = setTimeout(next, 3000); } };
+  if (slide.until_end && !slide.loop) v.onended = () => { if (video === v && !paused) next(); };
+  v.src = slide.url;
+  vidBox.appendChild(v);
+  video = v; vidSlide = slide;
+  v.play().catch(() => {});
 }
 
 function step(dir) {
@@ -254,7 +297,7 @@ async function drawSlide(canvas, slide, forced) {
   const W = playlist.display.width, H = playlist.display.height;
   ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
   if (slide.kind === "media") {
-    await renderMedia(ctx, W, H, slide.url, slide.fit, slide.background);
+    await renderMedia(ctx, W, H, slide.video ? slide.poster : slide.url, slide.fit, slide.background);
     return;
   }
   const layout = pickLayout(slide, forced);
@@ -358,7 +401,7 @@ async function next(tries = 0) {
   if (!slideAllowed(playlist.slides[i])) {
     if (tries > playlist.slides.length) {
       // nothing fits right now (e.g. only "while open" slides) -> black, check again in a minute
-      index = -1; stopEffects(); back.getContext("2d").clearRect(0, 0, back.width, back.height); transitionTo("fade", 800);
+      index = -1; stopEffects(); stopVideo(); back.getContext("2d").clearRect(0, 0, back.width, back.height); transitionTo("fade", 800);
       timer = setTimeout(() => next(), 60000);
       return;
     }
@@ -377,12 +420,14 @@ async function show(i, forcedLayout, push) {
   try {
     if (slide.kind === "camera") {
       stopEffects();
+      stopVideo(ms);
       showCamera(slide.entities, ms);
     } else {
       // preload next slide images in the background
       const geo = await drawSlide(back, slide, forcedLayout);
       layoutId = geo && geo.layout ? geo.layout.id : null;
       const shown = transitionTo(slide.transition, ms);
+      if (slide.kind === "media" && slide.video) playVideo(slide, ms); else stopVideo(ms);
       startEffects(geo, slide, ms);
       if (slide.transition === "kenburns") kenburns(shown, slide.duration);
       hideCamera();
@@ -395,7 +440,9 @@ async function show(i, forcedLayout, push) {
   if (push) { history.push({ index, layout: layoutId }); if (history.length > 100) history.shift(); }
   showInfo(slide, layoutId);
   prefetch(index + 1);
-  if (!paused) timer = setTimeout(next, Math.max(2, slide.duration) * 1000);
+  if (paused) { if (video) video.pause(); return; }
+  if (video && vidSlide === slide && slide.until_end && !slide.loop) armVideoEnd(slide);
+  else timer = setTimeout(next, Math.max(2, slide.duration) * 1000);
 }
 
 function showInfo(slide, layoutId) {
@@ -411,7 +458,7 @@ function showInfo(slide, layoutId) {
 function prefetch(i) {
   const s = playlist.slides[i % playlist.slides.length];
   if (!s) return;
-  if (s.kind === "media") loadImage(s.url);
+  if (s.kind === "media") loadImage(s.video ? s.poster : s.url);
   else if (s.kind === "item") for (const id of s.layouts || []) {
     const lay = playlist.layouts[id];
     if (lay) preloadSlide(lay, s.data, playlist.media || {});
@@ -431,9 +478,10 @@ async function start() {
   blank.style.display = pl.blank ? "block" : "none";
   index = -1;
   history = [];
-  if (pl.blank) { stopEffects(); hideCamera(); debug("Schwarz / aus"); return; }
+  if (pl.blank) { stopEffects(); stopVideo(); hideCamera(); debug("Schwarz / aus"); return; }
   if (pl.camera) {
     stopEffects();
+    stopVideo();
     showCamera(pl.camera.entities, 800);
     debug("Kamera: " + pl.camera.entities.join(", "));
     return;

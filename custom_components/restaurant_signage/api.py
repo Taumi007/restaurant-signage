@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from . import media as media_util
 from . import live
-from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, VERSION
+from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, VERSION, VIDEO_EXT
 from .core import Signage
 from .storage import new_id
 
@@ -128,6 +128,20 @@ class SettingsView(HomeAssistantView):
         return self.json(sig.data["settings"])
 
 
+async def _stream_to_file(hass: HomeAssistant, part, path: str) -> int:
+    """Write a multipart part to disk in chunks (no full copy in memory); returns the size."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fh = await hass.async_add_executor_job(open, path, "wb")
+    size = 0
+    try:
+        while chunk := await part.read_chunk(1024 * 1024):
+            size += len(chunk)
+            await hass.async_add_executor_job(fh.write, chunk)
+    finally:
+        await hass.async_add_executor_job(fh.close)
+    return size
+
+
 class UploadView(HomeAssistantView):
     """Upload images or fonts."""
 
@@ -142,12 +156,29 @@ class UploadView(HomeAssistantView):
         fields: dict[str, Any] = {}
         content = b""
         filename = ""
+        video = ""      # Videos gehen direkt in Stücken auf die Platte (können groß sein)
+        video_size = 0
+        poster = None
         while (part := await reader.next()) is not None:
             if part.name == "file":
                 filename = os.path.basename(part.filename or "upload")
-                content = await part.read(decode=False)
+                if os.path.splitext(filename)[1].lower() in VIDEO_EXT:
+                    video = f"{new_id()}{os.path.splitext(filename)[1].lower()}"
+                    video_size = await _stream_to_file(hass, part, os.path.join(sig.media_dir, video))
+                else:
+                    content = await part.read(decode=False)
+            elif part.name == "poster":
+                poster = await part.read(decode=False)
             else:
                 fields[part.name] = (await part.read(decode=True)).decode()
+        if video:
+            if not video_size:
+                await hass.async_add_executor_job(media_util.remove_files, sig.media_dir, [video])
+                return self.json_message("no file", HTTPStatus.BAD_REQUEST)
+            entry = await sig.async_add_video(
+                video, filename, fields.get("name") or os.path.splitext(filename)[0], video_size,
+                fields, poster, fields.get("tags", ""))
+            return self.json(entry)
         if not content:
             return self.json_message("no file", HTTPStatus.BAD_REQUEST)
         ext = os.path.splitext(filename)[1].lower()
@@ -190,6 +221,8 @@ class ProcessView(HomeAssistantView):
         entry = sig.store.get("media", media_id)
         if entry is None:
             return self.json_message("not found", HTTPStatus.NOT_FOUND)
+        if entry.get("kind") == "video":
+            return self.json_message("Videos können nicht bearbeitet werden", HTTPStatus.BAD_REQUEST)
         opts = await request.json()
         settings = sig.data["settings"]
         src = os.path.join(sig.original_dir, entry["original"])

@@ -9,6 +9,8 @@ from typing import Any
 
 from PIL import Image, ImageEnhance, ImageOps
 
+from .const import VIDEO_EXT
+
 
 def _open(path: str) -> Image.Image:
     img = Image.open(path)
@@ -131,6 +133,8 @@ def ensure_thumbs(media_dir: str, optimized_files: list[str]) -> int:
         if not name or "/" in name or "\\" in name:
             continue
         src = os.path.join(media_dir, name)
+        if os.path.splitext(name)[1].lower() in VIDEO_EXT:  # Video: Vorschau aus dem Standbild
+            src = os.path.join(media_dir, poster_name(name))
         if not os.path.isfile(src) or os.path.isfile(os.path.join(media_dir, THUMB_DIR, thumb_name(name))):
             continue
         try:
@@ -140,6 +144,22 @@ def ensure_thumbs(media_dir: str, optimized_files: list[str]) -> int:
         except Exception:  # noqa: BLE001
             continue
     return created
+
+
+def poster_name(video: str) -> str:
+    """File name of the still image (poster) belonging to a video (inside the media dir)."""
+    return os.path.splitext(video)[0] + "_poster.webp"
+
+
+def save_poster(media_dir: str, video: str, content: bytes) -> int:
+    """Store the poster frame of a video (sent by the browser) as WebP plus thumbnail; returns its size."""
+    with Image.open(io.BytesIO(content)) as img:
+        img = _to_rgb(img)
+        if max(img.size) > 1920:
+            img.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+        img.save(os.path.join(media_dir, poster_name(video)), "WEBP", quality=80, method=4)
+        _save_thumb(img, media_dir, video)
+    return os.path.getsize(os.path.join(media_dir, poster_name(video)))
 
 
 def write_file(path: str, content: bytes) -> None:

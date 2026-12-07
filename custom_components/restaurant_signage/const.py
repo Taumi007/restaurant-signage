@@ -1,7 +1,7 @@
 """Constants for Restaurant Signage."""
 
 DOMAIN = "restaurant_signage"
-VERSION = "1.29.3"
+VERSION = "1.30.0b1"
 
 STORAGE_KEY = f"{DOMAIN}.data"
 STORAGE_VERSION = 1
@@ -41,3 +41,5 @@ CAMERA_PREFIX = "camera:"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 FONT_EXT = {".ttf", ".otf", ".woff", ".woff2"}
+# Videos werden unverändert gespeichert (MP4 mit H.264 läuft auf allen Fernsehern)
+VIDEO_EXT = {".mp4", ".m4v", ".webm", ".mov"}

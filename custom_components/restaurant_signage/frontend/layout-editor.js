@@ -778,7 +778,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
   // ---------------------------------------------------------------- right pane
   function mediaOptions(kindFilter) {
-    const list = app.data.media.filter((m) => !kindFilter || kindFilter.includes(m.kind || "image"));
+    const list = app.data.media.filter((m) => m.kind !== "video" && (!kindFilter || kindFilter.includes(m.kind || "image")));
     return [["", "– keins –"], ...list.map((m) => [m.id, m.name])];
   }
   const kf = (label, key, input) => { const f = field(label, input); f.dataset.k = key; return f; };

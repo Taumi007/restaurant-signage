@@ -747,7 +747,7 @@ def _every_text(every: int) -> str:
 
 
 def _media_slide(media: dict[str, Any], media_url: str, base: dict[str, Any]) -> dict[str, Any]:
-    return {
+    slide = {
         "kind": "media",
         "url": f"{media_url}/{media.get('optimized') or media.get('original')}",
         "fit": base.get("fit") or media.get("fit") or "contain",
@@ -756,6 +756,15 @@ def _media_slide(media: dict[str, Any], media_url: str, base: dict[str, Any]) ->
         "transition": base.get("transition") or "",
         "title": media.get("name", ""),
     }
+    if media.get("kind") == "video":
+        # Video: Standbild für Übergang/Vorschau; ohne eigene Dauer läuft die Folie so lange wie das Video
+        slide["video"] = True
+        slide["poster"] = f"{media_url}/{media['poster']}" if media.get("poster") else ""
+        slide["loop"] = bool(base.get("loop"))
+        if not base.get("duration"):
+            slide["duration"] = max(2, round(float(media.get("duration") or 0) + 0.5)) if media.get("duration") else None
+            slide["until_end"] = True
+    return slide
 
 
 def build_playlist(
@@ -1083,7 +1092,10 @@ def build_playlist(
         for mid in refs:
             media = _by_id(data.get("media", []), mid)
             if media:
-                media_map[mid] = f"{media_url}/{media.get('optimized') or media.get('original')}"
+                # Videos erscheinen in Layouts als Standbild
+                fname = media.get("poster") if media.get("kind") == "video" else (media.get("optimized") or media.get("original"))
+                if fname:
+                    media_map[mid] = f"{media_url}/{fname}"
     result["media"] = media_map
     result["slides"] = slides
     return result
