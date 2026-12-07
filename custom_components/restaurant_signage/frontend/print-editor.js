@@ -1518,34 +1518,20 @@ function startEditor(host, getHass) {
         <label class="f"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>
         <div class="btns"><button class="btn sm" data-act="addGap">Abstand einfügen</button></div>`;
       }
-      if (cat?.subtitle && !(b.title && (b.title.de || b.title.en))) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span><select data-o="b:sub"><option value="">Automatisch</option><option value="yes"${b.sub === "yes" ? " selected" : ""}>Anzeigen</option><option value="no"${b.sub === "no" ? " selected" : ""}>Ausblenden</option></select></label>
-        <label class="f"><span>Position</span><select data-o="b:subPos"><option value="">Automatisch</option><option value="below"${b.subPos === "below" ? " selected" : ""}>Zeile darunter</option></select></label></div>
-        <p class="hint" style="margin-top:-4px">„${esc(cat.subtitle)}“ – automatisch: kurze Zusätze in der Überschrift, längere Infotexte in der Zeile darunter, weg wenn gleich der Größe.</p>`;
       h += `<label class="f"><span>Wort am Namensanfang weglassen</span><input type="text" data-k="b.strip" placeholder="z. B. Spaghetti" value="${esc(b.strip || "")}"></label>`;
-      h += `<label class="f"><span>Breite</span>${oSel("b", "half", HALF, b.half)}</label>`;
-      if (b.t === "dishes" || b.t === "wine") h += tagxFields(b, "b");
-      if (b.t === "dishes" || b.t === "wine") h += `<label class="f"><span>${b.t === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span><select data-o="b:flow"><option value="">Vor dem Preis</option><option value="full"${b.flow === "full" ? " selected" : ""}>Bis unter den Preis</option></select></label>`;
-      if (b.t !== "wine") h += `<label class="f"><span>Produktbeschreibungen</span><select data-o="b:desc"><option value="">Anzeigen</option><option value="no"${b.desc === "no" ? " selected" : ""}>Ausblenden</option></select></label>`;
-      if (b.t === "list" && b.desc !== "no") h += dsFields(b, "b");
-      if (b.t === "list") h += ptFields(b, "b");
-      if (b.t === "list") {
-        h += tagxFields(b, "b");
-        h += oChk("b", "bold", "Produktnamen fett", b.bold);
-      }
-      h += oChk("b", "bottom", "Am Spalten-/Seitenende ausrichten", b.bottom);
-      h += imBlock("b", b.im || {}, doc().im || {});
+      const sub = !!cat?.subtitle && !(b.title && (b.title.de || b.title.en));
+      h += optFields(b.t, b, "b", { sub, subHint: sub ? `<p class="hint" style="margin-top:-4px">„${esc(cat.subtitle)}“ – automatisch: kurze Zusätze in der Überschrift, längere Infotexte in der Zeile darunter, weg wenn gleich der Größe.</p>` : "" });
       h += `<p class="hint">Preise kommen live aus den Produkten (Stand ${fmtDate(S.date)}). Texte ändert man am Produkt in der Signage, nicht in der Karte.</p>`;
     } else if (b.t === "hl") {
       h += hlFields(b);
     } else {
       h += `<label class="f"><span>Text DE</span><textarea rows="2" data-k="b.text.de">${esc(b.text?.de || "")}</textarea></label><label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="2" data-k="b.text.en">${esc(b.text?.en || "")}</textarea></label>`;
       if (b.t === "rec") h += `<label class="f"><span>Preis von Produkt</span><select data-k="b.item">${itemOptions(b.item, "Kein Preis")}</select></label>`;
-      h += `<label class="f"><span>Breite</span>${oSel("b", "half", HALF, b.half)}</label>`;
-      h += oChk("b", "bottom", "Am Spalten-/Seitenende ausrichten", b.bottom);
+      h += optFields(b.t, b, "b");
     }
     if (!["free", "header", "break"].includes(b.t)) {
-      const dflt = doc().box || {}, own = b.box && Object.keys(b.box).length;
-      h += `<h4>Abstände dieses Blocks (mm)</h4>` + boxFields("b", b.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
+      const own = b.box && Object.keys(b.box).length;
+      h += boxSec("b", b, "Abstände dieses Blocks (mm)");
       h += `<p class="hint">Leer = Standard aus „Dokument → Block-Abstände“ (grau angezeigt).</p>${own ? `<div class="btns"><button class="btn sm" data-act="resetBox"><svg class="i s"><use href="#i-reset"/></svg>Abstände auf Standard</button></div>` : ""}`;
       if (TPL_TYPES.includes(b.t)) h += `<h4>Vorlage</h4><div class="btns"><button class="btn sm" data-act="resetTpl" title="Darstellung (Abstände, Beschreibungen, Umbruch, Breite …) wie bei einem neu eingefügten Block; Kategorie, Produkte und Texte bleiben"><svg class="i s"><use href="#i-reset"/></svg>Auf Standard zurücksetzen</button><button class="btn sm" data-act="saveTpl" title="Darstellung dieses Blocks als Vorlage für neue Blöcke dieser Art speichern"><svg class="i s"><use href="#i-tpl"/></svg>Als Vorlage speichern</button></div>`;
     }
@@ -1568,9 +1554,31 @@ function startEditor(host, getHass) {
     }).join("") || `<span class="hint">Noch kein Produkt</span>`}</div></div>
       <label class="f"><span>Produkt hinzufügen</span><select data-act-sel="addId">${itemOptions("", "Produkt wählen …")}</select></label>`;
     h += `<div class="f2"><label class="f"><span>Kategoriezeile DE</span><input type="text" data-k="b.cl.de" value="${esc(b.cl?.de || "")}" placeholder="leer = Kategorie des Produkts"></label><label class="f"><span>Kategoriezeile EN</span><input type="text" data-k="b.cl.en" value="${esc(b.cl?.en || "")}"></label></div>`;
-    h += hlOpts("b", b);
-    h += oChk("b", "bottom", "Am Spalten-/Seitenende ausrichten", b.bottom);
+    return h + optFields("hl", b, "b");
+  }
+  // Darstellungs-Optionen – dieselben Felder in „Auswahl“ (sc "b") und in den Block-Vorlagen (sc "t").
+  // sub: Kategorie-Untertitel anbieten (im Block nur, wenn die Kategorie einen hat), subHint: Erklärung darunter
+  function optFields(t, o, sc, { sub = true, subHint = "" } = {}) {
+    const bottom = oChk(sc, "bottom", "Am Spalten-/Seitenende ausrichten", o.bottom);
+    if (t === "hl") return hlOpts(sc, o) + bottom;
+    const lst = LISTS.includes(t);
+    let h = "";
+    if (lst && sub) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span>${oSel(sc, "sub", [["", "Automatisch"], ["yes", "Anzeigen"], ["no", "Ausblenden"]], o.sub)}</label><label class="f"><span>Position</span>${oSel(sc, "subPos", [["", "Automatisch"], ["below", "Zeile darunter"]], o.subPos)}</label></div>${subHint}`;
+    h += `<label class="f"><span>Breite</span>${oSel(sc, "half", HALF, o.half)}</label>`;
+    if (t === "dishes" || t === "wine") h += `<label class="f"><span>${t === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span>${oSel(sc, "flow", [["", "Vor dem Preis"], ["full", "Bis unter den Preis"]], o.flow)}</label>`;
+    if (t === "dishes" || t === "list") h += `<label class="f"><span>Produktbeschreibungen</span>${oSel(sc, "desc", [["", "Anzeigen"], ["no", "Ausblenden"]], o.desc)}</label>`;
+    if (t === "list" && o.desc !== "no") h += dsFields(o, sc);
+    if (t === "list") h += ptFields(o, sc);
+    if (lst) h += tagxFields(o, sc);
+    if (t === "list") h += oChk(sc, "bold", "Produktnamen fett", o.bold);
+    h += bottom;
+    if (lst) h += imBlock(sc, o.im || {}, doc().im || {});
     return h;
+  }
+  // Block-Abstände; leere Felder zeigen grau den Dokument-Standard
+  function boxSec(sc, o, title) {
+    const dflt = doc().box || {};
+    return `<h4>${title}</h4>` + boxFields(sc, o.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
   }
   // gemeinsame Felder für Block und Vorlage
   function hlOpts(sc, o) {
@@ -1860,7 +1868,6 @@ function startEditor(host, getHass) {
       const up = () => { sp.classList.remove("drag"); sp.removeEventListener("pointermove", mv); sp.removeEventListener("pointerup", up); try { localStorage.setItem("signage-print-tplcols", JSON.stringify(cw)); } catch (e) { /* egal */ } preview(); };
       sp.addEventListener("pointermove", mv); sp.addEventListener("pointerup", up);
     }));
-    const sel = (k, opts, v) => oSel("t", k, opts, v);
     const preview = () => {
       const tp = work[cur] || {}, d = doc();
       catBar();
@@ -1882,20 +1889,9 @@ function startEditor(host, getHass) {
       const tp = work[cur] || (work[cur] = {});
       list();
       let h = `<h3 style="margin-top:0">${TYPES[cur].n}</h3><p class="hint">So wird ein neu eingefügter Block dieser Art angelegt. Bestehende Blöcke ändern sich nicht – dort „Auf Standard zurücksetzen“.</p>`;
-      if (cur === "dishes" || cur === "wine") h += `<label class="f"><span>${cur === "wine" ? "Herkunft & Langtext umbrechen" : "Beschreibung umbrechen"}</span>${sel("flow", [["", "Vor dem Preis"], ["full", "Bis unter den Preis"]], tp.flow)}</label>`;
-      if (cur === "hl") h += hlOpts("t", tp);
-      if (cur === "dishes" || cur === "list") h += `<label class="f"><span>Produktbeschreibungen</span>${sel("desc", [["", "Anzeigen"], ["no", "Ausblenden"]], tp.desc)}</label>`;
-      if (cur === "list") h += oChk("t", "bold", "Produktnamen fett", tp.bold);
-      if (["dishes", "list", "wine"].includes(cur)) h += tagxFields(tp, "t");
-      if (cur === "list" && tp.desc !== "no") h += dsFields(tp, "t");
-      if (cur === "list") h += ptFields(tp, "t");
-      if (["dishes", "list", "wine"].includes(cur)) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span>${sel("sub", [["", "Automatisch"], ["yes", "Anzeigen"], ["no", "Ausblenden"]], tp.sub)}</label><label class="f"><span>Position</span>${sel("subPos", [["", "Automatisch"], ["below", "Zeile darunter"]], tp.subPos)}</label></div>`;
       if (["rec", "note", "head"].includes(cur)) h += `<label class="f"><span>Standardtext DE</span><input type="text" data-tx="de" value="${esc(tp.text?.de || "")}" placeholder="${esc(sampleBlock(cur, {}).text.de)}"></label><label class="f"><span>Standardtext EN</span><input type="text" data-tx="en" value="${esc(tp.text?.en || "")}"></label>`;
-      if (cur !== "hl") h += `<label class="f"><span>Breite</span>${sel("half", HALF, tp.half)}</label>`;
-      if (["dishes", "list", "wine"].includes(cur)) h += imBlock("t", tp.im || {}, doc().im || {});
-      h += oChk("t", "bottom", "Am Spalten-/Seitenende ausrichten", tp.bottom);
-      const dflt = doc().box || {};
-      h += `<h4>Abstände (mm)</h4>` + boxFields("t", tp.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
+      h += optFields(cur, tp, "t");
+      h += boxSec("t", tp, "Abstände (mm)");
       h += `<p class="hint">Leer = Block-Abstände des Dokuments. Textgrößen und Abstände der Texte selbst: Reiter „Textstile“.</p>`;
       const nAll = doc().blocks.filter((x) => x.t === cur).length;
       h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-treset><svg class="i s"><use href="#i-reset"/></svg>Vorlage leeren</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
