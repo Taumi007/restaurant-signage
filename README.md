@@ -230,6 +230,8 @@ wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
   gültig am“, `{heute}` = Tag des Drucks – z. B. „Stand: {stand}“ (Deutsch 07.12.2026, Englisch 7 Dec 2026). Einfügen
   per Knopf unter dem Textfeld.
 * Textstile je Dokument (Größe, Schrift, Farbe, Abstände). Schriften aus *Einstellungen → Schriften*, Bilder aus den Medien.
+  Textstil **„Tags“** für die Tags neben dem Namen: Größe, Schrift, Farbe (für Tags ohne eigene Farbe), Schreibweise
+  (klein / wie eingegeben / GROSS) und **Rahmen** ein/aus.
 * **Live:** Ändert sich ein Produkt, eine Kategorie oder ein Preis, aktualisiert sich der offene Editor sofort.
   Preise werden zum gewählten Datum berechnet („Preise gültig am“) – so lässt sich die Karte mit den Preisen
   einer geplanten Preisänderung drucken, bevor sie gilt.

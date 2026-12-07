@@ -577,20 +577,30 @@ function startEditor(host, getHass) {
     origin: ["Wein-Herkunft", ".wine .o"],
     long: ["Wein-Langtext", ".wine .l"],
     note: ["Hinweise & Empfehlungen", ".note, .rec .rt, .h3"],
+    tag: ["Tags (neben dem Namen)", ".tag"],
   };
+  // Tags: etwas kleiner als der Name, mit Rahmen, kleingeschrieben (wie bisher fest eingestellt)
+  const tagSty = (name) => ({ size: Math.round(name.size * 0.65 * 10) / 10, font: R, color: "green", before: 0, after: 0, upper: false, frame: true });
+  // fehlende Textstile (z. B. „Tags“ in älteren Dokumenten) aus den Standardwerten ergänzen
+  function fillStyles(d) {
+    if (!d || !d.styles || d.kind === "settings") return;
+    const def = stylesOf(d.preset);
+    for (const k of Object.keys(STY)) if (!d.styles[k]) d.styles[k] = k === "tag" ? tagSty(d.styles.name || def.name) : clone(def[k]);
+  }
   const st = (size, font, color, before = 0, after = 0, upper = false) => ({ size, font, color, before, after, upper });
   function stylesFor(scale) {
     const s = (v) => Math.round(v * scale * 10) / 10;
-    return {
+    return withTag({
       h: st(s(12.5), B, "green", s(5.5), s(1.4), true), info: st(s(7.8), R, "green", 0, s(1.6)),
       name: st(s(8.6), B, "ink", 0, s(2.4)), item: st(s(8.6), R, "ink", 0, s(1)), desc: st(s(8.4), R, "ink"),
       price: st(s(8.6), R, "ink"), unit: st(s(7.8), R, "muted"), origin: st(s(8.4), R, "ink"), long: st(s(7.8), R, "muted"),
       note: st(s(8), R, "muted", s(3), 0),
-    };
+    });
   }
+  function withTag(o) { o.tag = tagSty(o.name); return o; }
 
   // Eingebaute Textstile für A4 (abgestimmt an der Speisekarte A4); andere Formate skaliert aus stylesFor
-  const A4_STY = () => ({
+  const A4_STY = () => withTag({
     h: st(21.5, B, "green", 14, 4, true), info: st(11.5, R, "green"),
     name: st(14.5, B, "ink"), item: st(14, R, "ink"), desc: st(13, R, "ink", -1, 0),
     price: st(14.5, R, "ink"), unit: st(13.6, B.replace(/\|normal$/, "|italic"), "green"), origin: st(14, R, "ink"), long: st(11.5, R, "muted"),
@@ -1258,7 +1268,8 @@ function startEditor(host, getHass) {
     for (const [k, [, sel]] of Object.entries(STY)) {
       const s = d.styles[k], [ff, fw, fst] = s.font.split("|");
       const scoped = sel.split(",").map((x) => `.page ${x.trim()}`).join(",");
-      css += `${scoped}{font-family:${ffCss(ff)};font-weight:${fw};font-style:${fst};font-size:${s.size}pt;color:${colorCss(s.color, false)};text-transform:${s.upper ? "uppercase" : "none"}}\n`;
+      const tt = s.upper ? "uppercase" : k === "tag" && s.case !== "asis" ? "lowercase" : "none";
+      css += `${scoped}{font-family:${ffCss(ff)};font-weight:${fw};font-style:${fst};font-size:${s.size}pt;color:${colorCss(s.color, false)};text-transform:${tt}}\n`;
       dk += `.desk.dark ${scoped.replace(/,/g, ",.desk.dark ")}{color:${colorCss(s.color, true)}}\n`;
     }
     const s = d.styles;
@@ -1278,7 +1289,7 @@ function startEditor(host, getHass) {
 .page .note,.page .rec{margin:${s.note.before}mm 0 ${s.note.after}mm}
 .page .body > .blk:first-child > .note,.page .body > .blk:first-child > .rec{margin-top:0}
 .page{--pw:${(s.price.size * 1.45).toFixed(1)}mm}
-`;
+${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:0;margin-left:1.2mm}\n.page .tgs .tag + .tag{margin-left:1.6mm}\n" : ""}`;
     dk += `.desk.dark .page .pt .hd{color:var(--hdc,${colorCss(s.unit.color, true)})}\n`;
     return css + `@media screen{${dk}}`;
   }
@@ -1892,8 +1903,10 @@ function startEditor(host, getHass) {
       return `<details class="sty" data-sty="${k}"${S.openSty === k ? " open" : ""}><summary><span class="sw" style="background:${swatch(s.color)}"></span>${n}<span class="v">${fmtN(s.size)} pt</span></summary><div class="in">
         <div class="f"><span>Größe (pt)</span><div class="sizerow"><input type="range" min="3" max="30" step="0.1" data-k="s.${k}.size" value="${s.size}">${num(`s.${k}.size`, s.size, 0.1, 'min="1" max="200"')}</div></div>
         <label class="f"><span>Schrift</span>${fontSel(`s.${k}.font`, s.font)}</label><div class="f"><span>Farbe</span>${colorPick(`s.${k}.color`, s.color)}</div>
-        <div class="f2"><label class="f"><span>Abstand vor</span>${num(`s.${k}.before`, s.before, 0.1)}</label><label class="f"><span>Abstand nach</span>${num(`s.${k}.after`, s.after, 0.1)}</label></div>
-        <label class="chk"><input type="checkbox" data-k="s.${k}.upper"${s.upper ? " checked" : ""}>Großbuchstaben</label>
+        ${k === "tag" ? `<label class="f"><span>Schreibweise</span><select data-k="s.tag.tcase"><option value="lower"${!s.upper && s.case !== "asis" ? " selected" : ""}>klein (vegan)</option><option value="asis"${!s.upper && s.case === "asis" ? " selected" : ""}>wie eingegeben (Vegan)</option><option value="upper"${s.upper ? " selected" : ""}>GROSS (VEGAN)</option></select></label>
+        <label class="chk"><input type="checkbox" data-k="s.tag.frame"${s.frame !== false ? " checked" : ""}>Rahmen</label>
+        <p class="hint">Die Farbe gilt für Tags ohne eigene Farbe (Tag-Farben: Signage → Einstellungen → Tags).</p>` : `<div class="f2"><label class="f"><span>Abstand vor</span>${num(`s.${k}.before`, s.before, 0.1)}</label><label class="f"><span>Abstand nach</span>${num(`s.${k}.after`, s.after, 0.1)}</label></div>
+        <label class="chk"><input type="checkbox" data-k="s.${k}.upper"${s.upper ? " checked" : ""}>Großbuchstaben</label>`}
         ${k === "name" ? `<p class="hint">Abstand nach = Abstand zwischen den Gerichten.</p>` : k === "item" ? `<p class="hint">Abstand nach = Zeilenabstand in Preislisten.</p>` : ""}
       </div></details>`;
     }).join("");
@@ -1950,7 +1963,8 @@ function startEditor(host, getHass) {
         else if (scope === "d") { if (["rules", "folds", "tagIcons"].includes(path)) d[path] = v; else setPath(d, path, v); if (path === "cols") d.cols = Math.max(1, Math.min(8, Math.round(v) || 1)); }
         else if (scope === "s") {
           const [sk, prop] = path.split(".");
-          d.styles[sk][prop] = v;
+          if (prop === "tcase") { d.styles[sk].upper = v === "upper"; if (v === "asis") d.styles[sk].case = "asis"; else delete d.styles[sk].case; }
+          else d.styles[sk][prop] = v;
           root.querySelectorAll(`[data-k="${k}"]`).forEach((o) => { if (o !== inp && o.type !== "checkbox" && !(o.tagName === "SELECT" && prop === "color")) o.value = prop === "color" && o.type === "color" ? swatch(v) : v; });
           const sum = root.querySelector(`details[data-sty="${sk}"] summary`);
           if (sum) { sum.querySelector(".v").textContent = fmtN(d.styles[sk].size) + " pt"; sum.querySelector(".sw").style.background = swatch(d.styles[sk].color); }
@@ -2218,7 +2232,7 @@ function startEditor(host, getHass) {
           if (back.querySelector("[data-is]").checked && data.settings) { SET.templates = clone(data.settings.templates || {}); SET.fmtTpl = clone(data.settings.fmtTpl || {}); saveSettings(); }
           const take = [...back.querySelectorAll("[data-id]:checked")].map((c) => c.dataset.id);
           const got = docs.filter((d) => take.includes(d.id));
-          for (const d of got) { DOCS[d.id] = clone(d); migrateTags(DOCS[d.id]); delete HIST[d.id]; pending.add(d.id); }
+          for (const d of got) { DOCS[d.id] = clone(d); fillStyles(DOCS[d.id]); migrateTags(DOCS[d.id]); delete HIST[d.id]; pending.add(d.id); }
           if (got.length) S.doc = got[0].id;
           S.sel = S.el = null;
           render(false); flush();
@@ -2638,7 +2652,7 @@ function startEditor(host, getHass) {
     host.innerHTML = SYMBOLS + MARKUP;
     desk = document.getElementById("desk");
     for (const d of res.print_docs || []) { if (d.id === SID || d.kind === "settings") SET = { ...SET, ...d }; else DOCS[d.id] = d; }
-    for (const d of Object.values(DOCS)) if (migrateTags(d)) pending.add(d.id);
+    for (const d of Object.values(DOCS)) { fillStyles(d); if (migrateTags(d)) pending.add(d.id); }
     migrateTplTags();
     if (!Object.keys(DOCS).length) {
       const d = defaultDoc();
