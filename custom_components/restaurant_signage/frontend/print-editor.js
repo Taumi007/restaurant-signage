@@ -746,6 +746,7 @@ function startEditor(host, getHass) {
     vl: { on: "on", mode: "str", color: "str", w: "num", style: "str", from: "str", ot: "num", ub: "num", dx: "num" },
     mg: "on", ca: "on", cwMin: "num", cwMax: "num", cg: "num", sp: "num", dwrap: "on",
     rh: "num", bg: "str", ac: "str", side: "str", iw: "num", fs: "num", fsC: "num", fsD: "num", fsP: "num", noCat: "bool", gap: "num",
+    tsty: "str", tfs: "num", tfont: "str", tcol: "str",
   };
   const TPL_KEYS = Object.keys(OPTS);
   // Beim Überschreiben (Auf Standard, Vorlage auf alle, Format übertragen) bleibt die Breite immer, wie sie ist –
@@ -940,6 +941,19 @@ function startEditor(host, getHass) {
   const LISTS = ["dishes", "list", "wine"];
 
   /* ---------- Blöcke ---------- */
+  // Hinweise, Empfehlungen, Zwischenüberschriften: anderer Textstil (z. B. wie Gerichtenamen) und eigene Werte
+  const TXT_T = ["rec", "note", "head"];
+  function txtCss(b) {
+    if (!b.tsty && !b.tfs && !b.tfont && !b.tcol) return "";
+    const st = (b.tsty && doc().styles[b.tsty]) || {};
+    const size = b.tfs || st.size, font = b.tfont || st.font, color = b.tcol || st.color;
+    let css = "";
+    if (font) { const [ff, fw, fst] = font.split("|"); css += `font-family:${ffCss(ff)};font-weight:${fw};font-style:${fst};`; }
+    if (size) css += `font-size:${size}pt;`;
+    if (color) css += `color:${colorOf(color)};`;
+    if (b.tsty) css += `text-transform:${st.upper ? "uppercase" : "none"};letter-spacing:${st.ls || 0}em;`;
+    return ` style="${css}"`;
+  }
   function blockItems(b) {
     if (b.t === "hl") return (b.ids || []).map((id) => byId[id]).filter((i) => i && active(i));
     let list = b.ids ? b.ids.map((id) => id === "|" ? { gap: true } : byId[id]).filter((i) => i && (i.gap || active(i))) : itemsOf(b.cat);
@@ -1259,10 +1273,10 @@ function startEditor(host, getHass) {
       const o = tr(it, "origin") ? `<span class="o">${esc(tr(it, "origin"))}</span>` : "";
       return `<div class="wine${b.flow === "full" ? " flow" : ""}"${ws}><span class="n">${nameTags(b, it)}</span>${wu ? `<span class="u">${esc(u1)}</span>` : ""}<span class="p">${fp(it, p.p)}</span>` +
         (two ? (b.flow === "full" ? "<span></span>" : o || "<span></span>") + (wu ? `<span class="u">${esc(u2)}</span>` : "") + `<span class="p">${fp(it, p.p2)}</span>` + (b.flow === "full" ? o : "") : o) + `${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
-    if (b.t === "rec") return `<div class="rec"><span class="rt">${esc(TX(b.text))}</span><span class="p">${active(byId[b.item]) ? fp(byId[b.item], priceAt(byId[b.item]).p) : ""}</span></div>`;
+    if (b.t === "rec") return `<div class="rec"><span class="rt"${txtCss(b)}>${esc(TX(b.text))}</span><span class="p">${active(byId[b.item]) ? fp(byId[b.item], priceAt(byId[b.item]).p) : ""}</span></div>`;
     if (b.t === "hl") return renderHl(b);
-    if (b.t === "note") return `<div class="note">${esc(TX(b.text))}</div>`;
-    if (b.t === "head") return `<div class="h3">${esc(TX(b.text))}</div>`;
+    if (b.t === "note") return `<div class="note"${txtCss(b)}>${esc(TX(b.text))}</div>`;
+    if (b.t === "head") return `<div class="h3"${txtCss(b)}>${esc(TX(b.text))}</div>`;
     return "";
   }
   // Highlight: je Produkt ein Abschnitt mit großem Foto (wie Signage-Layout „Antonio (Foto links)“)
@@ -1886,6 +1900,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   function optFields(t, o, sc, { sub = true, subHint = "" } = {}) {
     const bottom = oChk(sc, "bottom", "Am Spalten-/Seitenende ausrichten", o.bottom);
     if (t === "hl") return hlOpts(sc, o) + bottom;
+    if (TXT_T.includes(t)) return txtFields(t, o, sc) + `<label class="f"><span>Breite</span>${oSel(sc, "half", HALF, o.half)}</label>` + bottom;
     const lst = LISTS.includes(t);
     let h = "";
     if (lst && sub) h += `<div class="f2"><label class="f"><span>Kategorie-Untertitel</span>${oSel(sc, "sub", [["", "Automatisch"], ["yes", "Anzeigen"], ["no", "Ausblenden"]], o.sub)}</label><label class="f"><span>Position</span>${oSel(sc, "subPos", [["", "Automatisch"], ["below", "Zeile darunter"]], o.subPos)}</label></div>${subHint}`;
@@ -1899,6 +1914,17 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     h += bottom;
     if (lst) h += imBlock(sc, o.im || {}, doc().im || {});
     return h;
+  }
+  function txtFields(t, o, sc) {
+    const def = t === "head" ? "Hinweise & Empfehlungen (Zwischenüberschrift)" : "Hinweise & Empfehlungen";
+    const opts = [["", `Standard: ${def}`], ...Object.entries(STY).filter(([k]) => k !== "tag").map(([k, [n]]) => [k, n]), ...Object.entries(TXS).map(([k, n]) => [k, "Textfelder: " + n])];
+    const st = doc().styles[o.tsty || "note"] || {};
+    const fonts = [["", "Wie Textstil"], ...FONTS];
+    const cols = [["", "Wie Textstil"], ...Object.entries(ROLES).map(([r, [n]]) => [r, n])];
+    return `<h4>Schrift</h4><label class="f"><span>Textstil</span>${oSel(sc, "tsty", opts, o.tsty)}</label>
+      <div class="f2"><label class="f"><span>Größe (pt)</span><input type="number" step="0.1" min="1" ${oAttr(sc, "tfs")} value="${o.tfs ?? ""}" placeholder="${st.size ?? ""}"></label><label class="f"><span>Farbe</span>${oSel(sc, "tcol", cols, o.tcol)}</label></div>
+      <label class="f"><span>Schrift</span>${oSel(sc, "tfont", fonts, o.tfont)}</label>
+      <p class="hint">Textstil z. B. „Gerichte & Weine: Namen“, damit eine Empfehlung wie ein Gericht aussieht. Größe, Schrift und Farbe überschreiben den Textstil nur für diesen Block (leer = wie Textstil). Der Preis einer Empfehlung kommt immer aus dem Textstil „Preise“.</p>`;
   }
   // Block-Abstände; leere Felder zeigen grau den Dokument-Standard
   function boxSec(sc, o, title) {

@@ -241,6 +241,9 @@ wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
   Kleingedrucktes – Größe, Schrift, Farbe, Laufweite, Zeilenhöhe, Großbuchstaben. Ein Textfeld wählt seinen Stil unter
   „Auswahl“; einzelne Werte lassen sich dort überschreiben (markiert „eigener Wert“, „Auf Textstil zurücksetzen“).
   Neue Textfelder bekommen den Stil „Fließtext“, bestehende behalten ihre eigenen Werte.
+  **Hinweise, Empfehlungen und Zwischenüberschriften** können unter „Auswahl → Schrift“ einen anderen Textstil
+  verwenden (z. B. „Gerichte & Weine: Namen“, damit eine Empfehlung wie ein Gericht aussieht) und Größe, Schrift und
+  Farbe für den einzelnen Block überschreiben – auch als Blockvorlage.
 * **Live:** Ändert sich ein Produkt, eine Kategorie oder ein Preis, aktualisiert sich der offene Editor sofort.
   Preise werden zum gewählten Datum berechnet („Preise gültig am“) – so lässt sich die Karte mit den Preisen
   einer geplanten Preisänderung drucken, bevor sie gilt.
