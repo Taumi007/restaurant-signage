@@ -221,17 +221,26 @@ wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
   Eigenschaften – beide Seitenleisten lassen sich einklappen und in der Breite ziehen (wird gemerkt); die rechte
   klappt bei Auswahl eines Blocks wieder auf. Unter der Vorschau eine Statusleiste mit Speicherstatus und Zoom.
 
-* Vorlagen: A4 hoch, A4 quer 2-spaltig, Flyer 3-spaltig (Wickelfalz), Schaukasten 5-spaltig, A3, Tischaufsteller
+* Vorlagen: A4 hoch, A4 quer 2-spaltig, Flyer 3-spaltig (Wickelfalz), Schaukasten 5-spaltig (A4 quer und A0 quer –
+  bei A0 ist jede Spalte etwa A4-breit, daher dieselben Textstile wie A4), A3, Tischaufsteller
   A5/A6, DL oder eigenes Format (Breite, Höhe, Spalten, Ränder frei einstellbar).
 * Blöcke: Gerichte mit Beschreibung, Preislisten (Größen werden automatisch gruppiert), Weine mit Herkunft und
   Langtext, Empfehlung mit Produktpreis, Hinweise, Zwischenüberschriften, freie Flächen (Logo, Texte) und ein
   Kopfbereich über alle Spalten. Seiten- und Spaltenumbrüche per Ziehen in der Gliederung.
 * **Datenfelder in Texten** (freie Texte, Hinweise, Zwischenüberschriften, Empfehlungen): `{stand}` = Datum „Preise
-  gültig am“, `{heute}` = Tag des Drucks – z. B. „Stand: {stand}“ (Deutsch 07.12.2026, Englisch 7 Dec 2026). Einfügen
-  per Knopf unter dem Textfeld.
+  gültig am“, `{heute}` = Tag des Drucks – z. B. „Stand: {stand}“ (Deutsch 07.12.2026, Englisch 7 Dec 2026).
+  **Öffnungszeiten** aus *Einstellungen → Öffnungszeiten*, die sich dort automatisch mitändern (auf English englisch):
+  `{opening_hours_line}` (wie auf der Karte: „Mittwoch bis Sonntag 11.30 – 14.00 Uhr und 17.00 – 22.00 Uhr“,
+  Ruhetage am Ende), `{opening_hours}` und `{opening_hours_compact}` (wie im Layout-Editor), `{special_days}` /
+  `{special_days_with_notes}` (Sondertage, gleiche Vorlaufzeit wie auf den Bildschirmen) und `{restaurant}`.
+  Einfügen über die Auswahl „Datenfeld einfügen“ unter dem Textfeld.
 * Textstile je Dokument (Größe, Schrift, Farbe, Abstände). Schriften aus *Einstellungen → Schriften*, Bilder aus den Medien.
   Textstil **„Tags“** für die Tags neben dem Namen: Größe, Schrift, Farbe (für Tags ohne eigene Farbe), Schreibweise
   (klein / wie eingegeben / GROSS) und **Rahmen** ein/aus.
+  **Textstile für Textfelder** (freie Flächen, Kopfbereich): Titel, Untertitel, Fließtext, Öffnungszeiten,
+  Kleingedrucktes – Größe, Schrift, Farbe, Laufweite, Zeilenhöhe, Großbuchstaben. Ein Textfeld wählt seinen Stil unter
+  „Auswahl“; einzelne Werte lassen sich dort überschreiben (markiert „eigener Wert“, „Auf Textstil zurücksetzen“).
+  Neue Textfelder bekommen den Stil „Fließtext“, bestehende behalten ihre eigenen Werte.
 * **Live:** Ändert sich ein Produkt, eine Kategorie oder ein Preis, aktualisiert sich der offene Editor sofort.
   Preise werden zum gewählten Datum berechnet („Preise gültig am“) – so lässt sich die Karte mit den Preisen
   einer geplanten Preisänderung drucken, bevor sie gilt.

@@ -314,6 +314,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .free{position:absolute;top:0;bottom:0;z-index:2}
 .free.sel{outline:1.5px dashed var(--green);outline-offset:-3px}
 .el{position:absolute;cursor:move;touch-action:none;white-space:pre-line;line-height:1.45}
+.page .note{white-space:pre-line}
+#insp .ow > span:first-child::after,#insp .chk.ow::after{content:"eigener Wert";margin-left:6px;font-size:11px;color:var(--ui-warn);border:1px solid currentColor;border-radius:5px;padding:0 4px}
 .el img{display:block;width:100%;pointer-events:none}
 .el.free-r img{height:100%;object-fit:fill}
 .el .ph{border:.4mm dashed var(--muted);color:var(--muted);font-size:8pt;text-align:center;padding:4mm 1mm}
@@ -530,9 +532,69 @@ function startEditor(host, getHass) {
   // Datenfelder in Texten: {stand} = Datum „Preise gültig am“, {heute} = Tag des Drucks
   const MON_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const dateTxt = (iso) => { const [y, m, d] = iso.split("-"); return S.lang === "en" ? `${+d} ${MON_EN[+m - 1]} ${y}` : `${d}.${m}.${y}`; };
-  const fillVars = (t) => String(t || "").replace(/\{(stand|heute)\}/g, (_, k) => dateTxt(k === "stand" ? S.date : today()));
+  // Öffnungszeiten und Sondertage aus Signage → Einstellungen (wie im Layout-Editor) – ändern sich die Zeiten dort,
+  // ändert sich der gedruckte Text automatisch. Englisch, wenn die Vorschau auf English steht.
+  const DAYS = { de: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] };
+  const DSH = { de: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] };
+  const ivsOf = (x) => ((x.intervals || []).length ? x.intervals.filter((iv) => iv.open && iv.close) : x.open && x.close ? [{ open: x.open, close: x.close }] : []);
+  const joinAnd = (p, and) => (p.length < 3 ? p.join(` ${and} `) : p.slice(0, -1).join(", ") + ` ${and} ` + p.at(-1));
+  function hourVars() {
+    const set = DATA.settings || {}, L = S.lang === "en" ? "en" : "de", en = L === "en";
+    const and = en ? "and" : "und", to = en ? "to" : "bis", closed = en ? "Closed" : "Ruhetag";
+    const hours = set.opening_hours || {};
+    const sig = [0, 1, 2, 3, 4, 5, 6].map((d) => (hours[d] || hours[String(d)] || []).filter((iv) => iv.open && iv.close));
+    const key = (d) => JSON.stringify(sig[d].map((iv) => [iv.open, iv.close]));
+    const groups = [];
+    for (let d = 0; d < 7; d++) { if (groups.length && key(groups.at(-1).at(-1)) === key(d)) groups.at(-1).push(d); else groups.push([d]); }
+    const name = (g, short, amp) => { const n = short ? DSH[L] : DAYS[L]; return g.length === 1 ? n[g[0]] : g.length === 2 ? `${n[g[0]]}${short ? "/" : amp ? " & " : ` ${and} `}${n[g[1]]}` : `${n[g[0]]}${short ? "–" : ` ${to} `}${n[g.at(-1)]}`; };
+    const phrase = (ivs) => joinAnd(ivs.map((iv) => `${iv.open} ${to} ${iv.close}`), and);
+    const dot = (t) => String(t).replace(":", ".");
+    const openG = groups.filter((g) => sig[g[0]].length), shutG = groups.filter((g) => !sig[g[0]].length);
+    const manual = String(set.opening_hours_text || "").trim();
+    const out = {
+      opening_hours: manual || groups.map((g) => `${name(g)}:\n${sig[g[0]].length ? phrase(sig[g[0]]) : closed}`).join("\n"),
+      opening_hours_compact: manual || groups.map((g) => `${name(g, true)}: ${sig[g[0]].length ? sig[g[0]].map((iv) => `${iv.open}–${iv.close}`).join(", ") : closed}`).join("\n"),
+      // wie auf der Karte üblich: geöffnete Tage zuerst, Ruhetage am Ende
+      opening_hours_line: manual || [
+        ...openG.map((g) => `${name(g, false, true)} ${joinAnd(sig[g[0]].map((iv) => `${dot(iv.open)} – ${dot(iv.close)}${en ? "" : " Uhr"}`), and)}`),
+        ...shutG.map((g) => (en ? `Closed ${name(g, false, true)}` : `${name(g, false, true)} Ruhetag`)),
+      ].join("\n"),
+      restaurant: set.restaurant_name || "",
+    };
+    // Sondertage ab heute im Zeitfenster der Einstellungen (nur, wenn einer innerhalb der Vorlaufzeit liegt)
+    const lead = Number(set.special_days_lead ?? 7), win = Math.max(lead, Number(set.special_days_window ?? 21));
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const day = (iso) => { const [y, m, d] = String(iso).split("-").map(Number); return new Date(y, m - 1, d); };
+    const days = (set.special_days || []).map((x) => ({ x, d: day(x.date) })).filter(({ d }) => !isNaN(d) && d >= t0 && (d - t0) / 864e5 <= win).sort((a, b) => a.d - b.d);
+    const show = days.some(({ d }) => (d - t0) / 864e5 <= lead);
+    const lbl = (d) => `${DSH[L][(d.getDay() + 6) % 7]}, ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+    const hrs = (x) => { const ivs = x.closed ? [] : ivsOf(x); return ivs.length ? (en ? "open " : "geöffnet von ") + phrase(ivs) : en ? "closed" : "geschlossen"; };
+    out.special_days = show ? days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}`).join("\n") : "";
+    out.special_days_with_notes = show ? days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}${x.note ? " - " + x.note : ""}`).join("\n") : "";
+    return out;
+  }
+  const VARS = ["stand", "heute", "opening_hours_line", "opening_hours", "opening_hours_compact", "special_days", "special_days_with_notes", "restaurant"];
+  const fillVars = (t) => {
+    const str = String(t || "");
+    if (!str.includes("{")) return str;
+    let hv = null;
+    return str.replace(/\{([a-z_]+)\}/g, (m, k) => k === "stand" ? dateTxt(S.date) : k === "heute" ? dateTxt(today()) : VARS.includes(k) ? (hv = hv || hourVars())[k] : m);
+  };
   const TX = (o) => fillVars(T(o));
-  const VAR_BTNS = `<div class="f"><span>Datenfeld einfügen</span><div class="btns" style="margin:0"><button class="btn sm" data-act="insVar" data-v="stand" data-tip="Datum „Preise gültig am“ (oben in der Vorschau-Leiste), z. B. „Stand: {stand}“">Stand</button><button class="btn sm" data-act="insVar" data-v="heute" data-tip="Tag, an dem gedruckt wird">Heute</button></div></div>`;
+  const VAR_OPTS = [
+    ["stand", "Stand (Datum „Preise gültig am“)"], ["heute", "Heute (Tag des Drucks)"],
+    ["opening_hours_line", "Öffnungszeiten (eine Zeile je Tagesgruppe)"], ["opening_hours", "Öffnungszeiten (Tage, darunter Zeiten)"],
+    ["opening_hours_compact", "Öffnungszeiten (kompakt)"], ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Grund (Liste)"],
+    ["restaurant", "Restaurantname"],
+  ];
+  const VAR_BTNS = `<label class="f"><span>Datenfeld einfügen</span><select data-insvar><option value="">+ Datenfeld einfügen …</option>${VAR_OPTS.map(([k, n]) => `<option value="${k}">${n}  {${k}}</option>`).join("")}</select></label>
+    <p class="hint">Datenfelder werden beim Anzeigen und Drucken ersetzt. Öffnungszeiten und Sondertage kommen aus Signage → Einstellungen → Öffnungszeiten und ändern sich dort automatisch mit – auf English in englischer Sprache.</p>`;
+  // Datenfeld ans Textende setzen; mehrzeilige Felder (Öffnungszeiten, Sondertage) in eine eigene Zeile
+  function insVar(o, k) {
+    const v = `{${k}}`, nl = /^(opening|special)/.test(k);
+    o.text = o.text || { de: "", en: "" };
+    for (const l of ["de", "en"]) if (l === "de" || o.text.en) { const cur = (o.text[l] || "").replace(/\s*$/, ""); o.text[l] = cur ? cur + (nl ? "\n" : " ") + v : v; }
+  }
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const T = (o) => !o ? "" : (S.lang === "en" ? (o.en || o.de) : o.de) || "";
   const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
@@ -579,13 +641,32 @@ function startEditor(host, getHass) {
     note: ["Hinweise & Empfehlungen", ".note, .rec .rt, .h3"],
     tag: ["Tags (neben dem Namen)", ".tag"],
   };
+  // Textstile für Textfelder (Titelseite, Rückseite, Kopfbereich): ein Textfeld wählt einen Stil und kann einzelne
+  // Werte (Größe, Schrift, Farbe, Laufweite, Zeilenhöhe, Großbuchstaben) selbst überschreiben
+  const TXS = {
+    tx_title: "Titel", tx_sub: "Untertitel", tx_body: "Fließtext", tx_hours: "Öffnungszeiten", tx_small: "Kleingedrucktes",
+  };
+  const TX_PROPS = [["fs", "size"], ["font", "font"], ["color", "color"], ["ls", "ls"], ["lh", "lh"], ["upper", "upper"]];
+  // Standardwerte wie auf der Titelseite der Speisekarte A4, für andere Formate im Verhältnis der Beschreibungsgröße
+  function txStyles(f = 1) {
+    const z = (v) => Math.round(v * f * 10) / 10, t = (size, color = "ink", upper = false, ls = 0) => ({ size: z(size), font: R, color, ls, lh: 1.45, upper });
+    return { tx_title: t(22, "green", true, 0.04), tx_sub: t(17), tx_body: t(14), tx_hours: t(14), tx_small: t(12) };
+  }
+  // wirksame Werte eines Textfelds: eigene Werte vor Textstil
+  function elStyle(e, d = doc()) {
+    const st = e.sty && d && d.styles && d.styles[e.sty];
+    const o = {};
+    for (const [ek, sk] of TX_PROPS) o[ek] = e[ek] !== undefined && e[ek] !== "" ? e[ek] : st ? st[sk] : undefined;
+    o.fs = o.fs || 10; o.font = o.font || R; o.color = o.color || "ink"; o.lh = +o.lh || 1.45;
+    return o;
+  }
   // Tags: etwas kleiner als der Name, mit Rahmen, kleingeschrieben (wie bisher fest eingestellt)
   const tagSty = (name) => ({ size: Math.round(name.size * 0.65 * 10) / 10, font: R, color: "green", before: 0, after: 0, upper: false, frame: true });
   // fehlende Textstile (z. B. „Tags“ in älteren Dokumenten) aus den Standardwerten ergänzen
   function fillStyles(d) {
     if (!d || !d.styles || d.kind === "settings") return;
     const def = stylesOf(d.preset);
-    for (const k of Object.keys(STY)) if (!d.styles[k]) d.styles[k] = k === "tag" ? tagSty(d.styles.name || def.name) : clone(def[k]);
+    for (const k of [...Object.keys(STY), ...Object.keys(TXS)]) if (!d.styles[k]) d.styles[k] = k === "tag" ? tagSty(d.styles.name || def.name) : clone(def[k]);
   }
   const st = (size, font, color, before = 0, after = 0, upper = false) => ({ size, font, color, before, after, upper });
   function stylesFor(scale) {
@@ -608,7 +689,7 @@ function startEditor(host, getHass) {
   });
   // Schaukasten A0: jede Spalte ist etwa so breit wie eine A4-Seite – daher dieselben Textstile wie A4
   const PRESET_STY = { a4p: A4_STY, a4l2: A4_STY, a0sk: A4_STY };
-  const stylesOf = (pk) => PRESET_STY[pk] ? PRESET_STY[pk]() : stylesFor(PRESETS[pk]?.scale || 1);
+  const stylesOf = (pk) => { const o = PRESET_STY[pk] ? PRESET_STY[pk]() : stylesFor(PRESETS[pk]?.scale || 1); return Object.assign(o, txStyles(o.desc.size / 13)); };
 
   /* ---------- Dokumente ---------- */
   const PRESETS = {
@@ -1248,8 +1329,8 @@ function startEditor(host, getHass) {
         const inner = src ? `<img class="${dark ? "l-light" : ""}" src="${src}" alt="">${dark}` : `<div class="ph">Bild wählen</div>`;
         return `<div class="el${sel}" data-el="${e.id}" data-b="${b.id}" style="${pos}">${inner}<span class="rz"></span></div>`;
       }
-      const [ff, fw, fs] = (e.font || R).split("|");
-      return `<div class="el${sel}" data-el="${e.id}" data-b="${b.id}" style="${pos}font-family:${ffCss(ff)};font-weight:${fw};font-style:${fs};font-size:${e.fs}pt;line-height:1.45;color:${colorOf(e.color)};text-align:${e.align};letter-spacing:${e.ls || 0}em;${e.upper ? "text-transform:uppercase;" : ""}">${esc(fillVars(T(e.text) || e.text.de))}<span class="rz"></span></div>`;
+      const es = elStyle(e), [ff, fw, fs] = es.font.split("|");
+      return `<div class="el${sel}" data-el="${e.id}" data-b="${b.id}" style="${pos}font-family:${ffCss(ff)};font-weight:${fw};font-style:${fs};font-size:${es.fs}pt;line-height:${es.lh};color:${colorOf(es.color)};text-align:${e.align};letter-spacing:${es.ls || 0}em;${es.upper ? "text-transform:uppercase;" : ""}">${esc(fillVars(T(e.text) || e.text.de))}<span class="rz"></span></div>`;
     }).join("") + `<div class="guide"></div><div class="guide h"></div>`;
   }
 
@@ -1862,10 +1943,14 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     } else {
       h += `<label class="f"><span>Text DE</span><textarea rows="3" data-k="e.text.de">${esc(e.text.de || "")}</textarea></label>`;
       h += `<label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="3" data-k="e.text.en">${esc(e.text.en || "")}</textarea></label>` + VAR_BTNS;
-      h += `<div class="f2"><label class="f"><span>Größe (pt)</span>${num("e.fs", e.fs, 0.1)}</label><label class="f"><span>Schrift</span>${fontSel("e.font", e.font || R)}</label></div>`;
-      h += `<div class="f"><span>Farbe</span>${colorPick("e.color", e.color)}</div><label class="f"><span>Laufweite (em)</span>${num("e.ls", e.ls || 0, 0.01)}</label>`;
+      const es = elStyle(e), own = (k) => e.sty && e[k] !== undefined && e[k] !== "" ? " ow" : "";
+      const ovr = e.sty ? TX_PROPS.filter(([k]) => e[k] !== undefined && e[k] !== "").length : 0;
+      h += `<label class="f"><span>Textstil</span><select data-elsty><option value="">Keiner (nur eigene Werte)</option>${Object.entries(TXS).map(([k, n]) => `<option value="${k}"${e.sty === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
+      if (e.sty) h += `<p class="hint keep" style="margin-top:-2px">${ovr ? `${ovr} eigene${ovr === 1 ? "r Wert überschreibt" : " Werte überschreiben"} den Textstil (markiert).` : "Alle Werte kommen aus dem Textstil – Änderungen hier gelten nur für dieses Textfeld."}</p>${ovr ? `<div class="btns" style="margin:0 0 8px"><button class="btn sm" data-act="elStyReset"><svg class="i s"><use href="#i-reset"/></svg>Auf Textstil zurücksetzen</button></div>` : ""}`;
+      h += `<div class="f2"><label class="f${own("fs")}"><span>Größe (pt)</span>${num("e.fs", es.fs, 0.1)}</label><label class="f${own("font")}"><span>Schrift</span>${fontSel("e.font", es.font)}</label></div>`;
+      h += `<div class="f${own("color")}"><span>Farbe</span>${colorPick("e.color", es.color)}</div><div class="f2"><label class="f${own("ls")}"><span>Laufweite (em)</span>${num("e.ls", es.ls || 0, 0.01)}</label><label class="f${own("lh")}"><span>Zeilenhöhe</span>${num("e.lh", es.lh, 0.05, 'min="0.8"')}</label></div>`;
       h += `<div class="f"><span>Ausrichtung</span><div class="seg" style="width:max-content">${[["left", "i-al"], ["center", "i-ac"], ["right", "i-ar"]].map(([v, i]) => `<button data-act="align" data-v="${v}" class="${e.align === v ? "on" : ""}"><svg class="i s"><use href="#${i}"/></svg></button>`).join("")}</div></div>`;
-      h += `<label class="chk"><input type="checkbox" data-k="e.upper"${e.upper ? " checked" : ""}>Großbuchstaben</label>`;
+      h += `<label class="chk${own("upper")}"><input type="checkbox" data-k="e.upper"${es.upper ? " checked" : ""}>Großbuchstaben</label>`;
     }
     h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-act="dupEl"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button><button class="btn sm" data-act="delEl"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
     return h;
@@ -1912,6 +1997,17 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         ${k === "name" ? `<p class="hint">Abstand nach = Abstand zwischen den Gerichten.</p>` : k === "item" ? `<p class="hint">Abstand nach = Zeilenabstand in Preislisten.</p>` : ""}
       </div></details>`;
     }).join("");
+    const used = (k) => d.blocks.reduce((n, b) => n + (b.els || []).filter((x) => x.sty === k).length, 0);
+    h += `<h4>Textfelder</h4><p class="hint keep" style="margin-top:0">Für Texte auf freien Flächen und im Kopfbereich (Titelseite, Rückseite …). Ein Textfeld wählt seinen Stil unter „Auswahl“ und kann dort einzelne Werte überschreiben.</p>`;
+    h += Object.entries(TXS).map(([k, n]) => {
+      const s = d.styles[k], u = used(k);
+      return `<details class="sty" data-sty="${k}"${S.openSty === k ? " open" : ""}><summary><span class="sw" style="background:${swatch(s.color)}"></span>${n}<small style="margin-left:6px;color:var(--ui-muted)">${u ? u + "×" : ""}</small><span class="v">${fmtN(s.size)} pt</span></summary><div class="in">
+        <div class="f"><span>Größe (pt)</span><div class="sizerow"><input type="range" min="3" max="80" step="0.1" data-k="s.${k}.size" value="${s.size}">${num(`s.${k}.size`, s.size, 0.1, 'min="1" max="400"')}</div></div>
+        <label class="f"><span>Schrift</span>${fontSel(`s.${k}.font`, s.font)}</label><div class="f"><span>Farbe</span>${colorPick(`s.${k}.color`, s.color)}</div>
+        <div class="f2"><label class="f"><span>Laufweite (em)</span>${num(`s.${k}.ls`, s.ls || 0, 0.01)}</label><label class="f"><span>Zeilenhöhe</span>${num(`s.${k}.lh`, s.lh || 1.45, 0.05, 'min="0.8"')}</label></div>
+        <label class="chk"><input type="checkbox" data-k="s.${k}.upper"${s.upper ? " checked" : ""}>Großbuchstaben</label>
+      </div></details>`;
+    }).join("");
     h += `<p class="hint top">Weitere Schriften in der Signage unter Einstellungen → Schriften hochladen.</p>`;
     h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-act="resetSty"><svg class="i s"><use href="#i-reset"/></svg>Alle Textstile auf Standard</button></div>`;
     return h;
@@ -1941,6 +2037,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       d.tags = [...on]; // leere Liste bleibt stehen (= keine Tags), fehlt sie, wird das Dokument übernommen (migrateTags)
       save(); renderPages(); renderOutline();
     }));
+    // Textfeld mit Textstil: nach dem Ändern eines Werts die Markierung „eigener Wert“ aktualisieren
+    root.querySelectorAll('[data-k^="e."]:not([data-k^="e.text"])').forEach((inp) => inp.addEventListener("change", () => { if (e && e.sty) setTimeout(inspector); }));
     root.querySelectorAll("[data-k]").forEach((inp) => {
       const evn = ["range", "text", "number", "color"].includes(inp.type) || inp.tagName === "TEXTAREA" ? "input" : "change";
       inp.addEventListener(evn, () => {
@@ -1961,7 +2059,12 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
           if (b.title && !b.title.de && !b.title.en) delete b.title;
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
         }
-        else if (scope === "e") { if (path.startsWith("text")) e.text[path.split(".")[1]] = v; else if (path === "ls" || path === "upper") e[path] = v; else setPath(e, path, v); }
+        else if (scope === "e") {
+          if (path.startsWith("text")) e.text[path.split(".")[1]] = v;
+          else if (e.sty && ["fs", "ls", "lh"].includes(path) && inp.value === "") delete e[path];
+          else if (path === "ls" || path === "upper" || path === "lh") e[path] = v;
+          else setPath(e, path, v);
+        }
         else if (scope === "d") { if (["rules", "folds", "tagIcons"].includes(path)) d[path] = v; else setPath(d, path, v); if (path === "cols") d.cols = Math.max(1, Math.min(8, Math.round(v) || 1)); }
         else if (scope === "s") {
           const [sk, prop] = path.split(".");
@@ -2002,6 +2105,14 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       if (p.lh) d.lh = p.lh;
       render();
     };
+    const es = root.querySelector("[data-elsty]");
+    if (es && e) es.onchange = () => {
+      if (es.value) { e.sty = es.value; for (const [k] of TX_PROPS) delete e[k]; } // Stil übernehmen: eigene Werte weg
+      else { const cur = elStyle(e); for (const [k] of TX_PROPS) e[k] = cur[k]; delete e.sty; } // Werte bleiben als eigene stehen
+      render();
+    };
+    const iv = root.querySelector("[data-insvar]");
+    if (iv) iv.onchange = () => { if (!iv.value) return; insVar(e || b, iv.value); iv.value = ""; render(); };
     const ai = root.querySelector("[data-act-sel=addId]");
     if (ai) ai.onchange = () => { if (ai.value) { b.ids.push(ai.value); render(); } };
     root.querySelectorAll("[data-pick]").forEach((r) => { r.onclick = () => select(S.sel, r.dataset.pick, true); });
@@ -2010,7 +2121,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       if (a === "del") { d.blocks.splice(d.blocks.indexOf(b), 1); S.sel = null; }
       else if (a === "dupBlock") { dupBlock(b); return; }
       else if (a === "prodDlg") { prodDlg(b); return; }
-      else if (a === "addText") { const ne = { id: newId("e"), k: "text", x: 10, y: 20, w: 80, text: { de: "Neuer Text", en: "" }, fs: 10, font: R, color: b.t === "header" ? "white" : "ink", align: "left" }; b.els.push(ne); S.el = ne.id; }
+      else if (a === "addText") { const ne = { id: newId("e"), k: "text", x: 10, y: 20, w: 80, text: { de: "Neuer Text", en: "" }, sty: "tx_body", align: "left", ...(b.t === "header" ? { color: "white" } : {}) }; b.els.push(ne); S.el = ne.id; }
       else if (a === "addImg") { const ne = { id: newId("e"), k: "img", src: "", x: 10, y: 4, w: 30 }; b.els.push(ne); S.el = ne.id; render(); pickMedia((id) => { ne.src = id; render(); }); return; }
       else if (a === "pickImg") { pickMedia((id) => { e.src = id; render(); }); return; }
       else if (a === "pickDark") { pickMedia((id) => { e.srcDark = id; render(); }); return; }
@@ -2031,8 +2142,9 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         const hostEl = document.querySelector(`.free[data-id="${b.id}"]`), n = document.querySelector(`.el[data-el="${e.id}"]`);
         if (hostEl && n) e.y = Math.round((hostEl.clientHeight - n.offsetHeight) / 2 / MM * 10) / 10;
       }
-      else if (a === "insVar") { const o = (e || b), v = `{${btn.dataset.v}}`; o.text = o.text || { de: "", en: "" }; for (const l of ["de", "en"]) if (l === "de" || o.text.en) o.text[l] = (o.text[l] ? o.text[l].replace(/\s*$/, " ") : "") + v; }
+      else if (a === "insVar") insVar(e || b, btn.dataset.v);
       else if (a === "align") e.align = btn.dataset.v;
+      else if (a === "elStyReset") { for (const [k] of TX_PROPS) delete e[k]; }
       else if (a === "dupEl") { const ne = clone(e); ne.id = newId("e"); ne.y += 8; b.els.push(ne); S.el = ne.id; }
       else if (a === "delEl") { b.els = b.els.filter((x) => x !== e); S.el = null; }
       else if (a === "rmId") b.ids.splice(+btn.dataset.i, 1);
@@ -2393,7 +2505,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   // ---------- Format übertragen ----------
   // Text-Elemente: Schrift, Größe, Farbe, Laufweite, Ausrichtung, Großbuchstaben.
   // Blöcke gleicher Art: alle Gestaltungs-Einstellungen (wie Vorlagen); andere Art: Abstände (Rahmen, Abstand je Produkt).
-  const EL_FMT = ["fs", "font", "color", "ls", "align", "upper"], BLK_ANY = ["box", "im"];
+  const EL_FMT = ["sty", "fs", "font", "color", "ls", "lh", "align", "upper"], BLK_ANY = ["box", "im"];
   let painter = null;
   function pickFmt() {
     const [b, e] = findEl(S.sel, S.el);
