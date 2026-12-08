@@ -450,7 +450,7 @@ const MARKUP = `<div class="home" id="home" hidden>
         <span class="status" id="status"></span>
         <span id="deskNote"></span>
         <div class="spacer"></div>
-        <div class="tg" title="Zoom: auch Strg/Cmd + Mausrad"><button class="tb" id="zoomOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><input type="range" id="zoom" min="0.2" max="3" step="0.05"><button class="tb" id="zoomIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button><span class="zoomval" id="zoomVal"></span><button class="tb" id="fit" title="Breite einpassen"><svg class="i s"><use href="#i-fit"/></svg></button></div>
+        <div class="tg" title="Zoom: auch Strg/Cmd + Mausrad"><button class="tb" id="zoomOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><input type="range" id="zoom" min="0.05" max="3" step="0.05"><button class="tb" id="zoomIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button><span class="zoomval" id="zoomVal"></span><button class="tb" id="fit" title="Breite einpassen"><svg class="i s"><use href="#i-fit"/></svg></button></div>
       </div>
     </div>
     <div class="ginfo" id="ginfo"></div>
@@ -606,7 +606,8 @@ function startEditor(host, getHass) {
     price: st(14.5, R, "ink"), unit: st(13.6, B.replace(/\|normal$/, "|italic"), "green"), origin: st(14, R, "ink"), long: st(11.5, R, "muted"),
     note: st(14, R, "ink"),
   });
-  const PRESET_STY = { a4p: A4_STY, a4l2: A4_STY };
+  // Schaukasten A0: jede Spalte ist etwa so breit wie eine A4-Seite – daher dieselben Textstile wie A4
+  const PRESET_STY = { a4p: A4_STY, a4l2: A4_STY, a0sk: A4_STY };
   const stylesOf = (pk) => PRESET_STY[pk] ? PRESET_STY[pk]() : stylesFor(PRESETS[pk]?.scale || 1);
 
   /* ---------- Dokumente ---------- */
@@ -615,6 +616,7 @@ function startEditor(host, getHass) {
     a4l2: { n: "A4 quer, 2 Spalten", w: 297, h: 210, cols: 2, margin: { t: 14, r: 14, b: 12, l: 14 }, scale: .85, rules: true },
     fly3: { n: "Flyer A4 quer, 3 Spalten (Wickelfalz)", w: 297, h: 210, cols: 3, colGap: 16, margin: { t: 10, r: 8, b: 8, l: 8 }, scale: .66, folds: true },
     sk: { n: "Schaukasten A4 quer, 5 Spalten", w: 297, h: 210, cols: 5, colGap: 7, margin: { t: 5, r: 7, b: 4, l: 7 }, scale: .57, rules: true, lh: 1.16 },
+    a0sk: { n: "Schaukasten A0 quer, 5 Spalten", w: 1189, h: 841, cols: 5, colGap: 28, margin: { t: 20, r: 28, b: 16, l: 28 }, scale: 1, rules: true },
     a3p: { n: "A3 hoch (Aushang)", w: 297, h: 420, cols: 2, margin: { t: 20, r: 20, b: 18, l: 20 }, scale: 1.2, rules: true },
     a5p: { n: "Tischaufsteller A5 hoch", w: 148, h: 210, cols: 1, margin: { t: 14, r: 12, b: 12, l: 12 }, scale: .85 },
     a6p: { n: "Tischaufsteller A6 hoch", w: 105, h: 148, cols: 1, margin: { t: 10, r: 9, b: 9, l: 9 }, scale: .7 },
@@ -756,8 +758,8 @@ function startEditor(host, getHass) {
     return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, scaleTpl(v, f, scale || SCALE_K.has(k))]));
   }
   const defTpl = (t, g = curFmt()) => DEF_TPL[t] && (g === "a4" ? clone(DEF_TPL[t]) : scaleTpl(DEF_TPL[t], tplFactor(g)));
-  // Verhältnis der Textgrößen dieses Formats zu A4 (Beschreibung: A4 13 pt, sonst stylesFor-Größe)
-  const tplFactor = (g) => stylesFor(PRESETS[g].scale || 1).desc.size / A4_STY().desc.size;
+  // Verhältnis der Textgrößen dieses Formats zu A4 (Beschreibung des Format-Textstils zu A4 13 pt)
+  const tplFactor = (g) => stylesOf(g).desc.size / A4_STY().desc.size;
   const tplOf = (t, g = curFmt()) => tplStored(g)[t] || defTpl(t, g) || {};
   function setTplSet(g, tpls) {
     if (g === "a4") SET.templates = tpls;
@@ -1491,7 +1493,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   /* ---------- Zoom ---------- */
   let desk;
   function setZoom(z, cx, cy) {
-    z = Math.min(3, Math.max(0.2, z));
+    z = Math.min(3, Math.max(0.05, z));
     const r = desk.getBoundingClientRect();
     cx = cx ?? r.left + r.width / 2; cy = cy ?? r.top + r.height / 2;
     const px = desk.scrollLeft + cx - r.left, py = desk.scrollTop + cy - r.top, f = z / S.zoom;
