@@ -63,6 +63,19 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 | Layouts teilen | Einzelne oder mehrere Layouts als `.signage-layout.json` exportieren und auf einem anderen System importieren – verwendete Bilder und Schriften reisen mit |
 | Medien & Schriften teilen | Unter Medien: Ordner oder alle Medien und Schriften als `.signage-media.json` exportieren und auf einem anderen System über „Paket importieren“ einspielen (bereits vorhandene Bilder und Schriften werden übersprungen). Einzelne Schriftdateien (TTF/OTF) direkt herunterladen |
 
+### Druck-Layouts
+
+* Eigener Layout-Zweck **„Druck-Layout“** (Layouts → **+ Druck-Layout**): wird nie auf Fernsehern gezeigt, sondern im
+  Druckkarten-Editor (Block „Signage-Layout“) verwendet. Gestaltet wird in **1200 dpi** (1 mm = 47,24 px,
+  1 pt = 16,7 px); Größe in den Layout-Einstellungen in mm, Raster in mm.
+* Vorlagen: **DIN hoch · 1 Produkt**, **DIN hoch · Drittel** (3 Produkte je Blatt), **DIN hoch · Viertel** (4 je Blatt),
+  **DIN quer · 1 Produkt**, **Highlight · Foto links/rechts** (190 × 80 mm, wie der Highlight-Block) und leer.
+  Ein halbiertes DIN-Blatt hat wieder dasselbe Seitenverhältnis – z. B. „Hochformat, 4 Produkte im Raster“ =
+  Block mit „DIN quer · 1 Produkt“, 2 nebeneinander.
+* Neue Ebenen-Eigenschaft **„Folgt auf Ebene“** (für alle Layouts): die Ebene rückt um den Platz nach oben, den die
+  gewählte Ebene darüber nicht braucht (kürzerer Name, einzeilige Beschreibung, keine Tags, kein Foto) – Textstapel
+  wie Kategorie → Name → Linie → Tags → Beschreibung → Preis bleiben so ohne Lücken. Die Vorlagen nutzen das.
+
 ### Tags (Advent, Ostern, …) und Overlays
 
 * Layouts können **Tags** bekommen (Layout-Einstellungen), z. B. „Advent“.
@@ -317,6 +330,13 @@ wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
   Foto links/rechts/oben/abwechselnd (links oder rechts zuerst; „oben“ passt für Tischaufsteller im Hochformat), Höhe je Produkt, Farben, Schriftgrößen einzeln,
   Kategoriezeile umbenennen oder ausblenden. Preis immer mit Währung (z. B. „17,30 €“); Tags des Produkts als weiße
   Pillen mit Symbol in Tag-Farbe (eigene Schriftgröße, im Block ausblendbar).
+* **Signage-Layout (Druck-Layout):** Produkte im Druckkarten-Editor mit einem frei gestalteten Layout aus dem
+  Layout-Editor der Signage darstellen – volle Kontrolle über Position von Foto, Texten, Tags und Schriftgrößen.
+  Im Block: Druck-Layout wählen, optional ein zweites für jedes 2. Produkt (z. B. Foto rechts), Produkte auswählen
+  (Popup wie beim Highlight), Anzahl nebeneinander und Abstand. Das Layout wird auf die Breite skaliert (Höhe nach
+  Seitenverhältnis); Produktdaten, Preise am Stichtag, Englisch und Änderungen am Layout kommen live.
+  Vorschau mit 150 dpi; beim Drucken (auch **Strg/Cmd+P**) werden die Layouts in der unter *Dokument → Drucken*
+  gewählten **Auflösung (300 / 600 / 1200 dpi)** neu gerendert, Fotos dafür in Originalgröße.
 * **Abstand je Produkt** (Gerichte, Preislisten, Weine): fester Abstand über/unter jedem Produkt, damit Produkte mit
   und ohne Beschreibung gleichmäßig stehen – Standard unter *Dokument*, pro Block und in den Vorlagen überschreibbar.
   „Zwischen“ fügt zusätzlich einen leeren Bereich nur zwischen zwei Produkten ein.

@@ -1,12 +1,13 @@
 // Restaurant Signage – Druckkarten-Editor (Speisekarten, Flyer, Aushänge).
 // Eigenes HA-Panel ohne Seitenleisten-Eintrag, läuft in einem iframe (embed_iframe) -> eigenes Dokument:
 // globale Styles, @page und window.print() betreffen nur die Karte. Daten live über restaurant_signage/subscribe.
-import { loadFonts } from "./render.js";
+import { loadFonts, renderToCanvas, englishItemFields, categoryFields } from "./render.js";
 import { priceEntryAt, formatNumber, formatPrice, PRICE_FROM } from "./prices.js";
-import { tagList, tagKey, tagStyle, tagIconSvg, usedTags } from "./tags.js";
+import { tagList, tagKey, tagStyle, tagIconSvg, usedTags, tagItems } from "./tags.js";
 
 const MEDIA_URL = "/restaurant_signage_media";
 const API = "/api/restaurant_signage";
+const ORIGINAL_URL = "/restaurant_signage_original";
 const MM = 96 / 25.4;
 
 const CSS = `
@@ -280,6 +281,14 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .rec{display:grid;grid-template-columns:1fr auto;column-gap:8mm}
 .halves{display:grid;grid-template-columns:1fr 1fr;column-gap:8mm}
 .hl{display:flex;flex-direction:column;gap:var(--hgap,0mm)}
+.lay{display:grid;align-items:start}
+.lay .lt{position:relative;overflow:hidden;background:#8882;break-inside:avoid}
+.lay .lt img{display:block;width:100%;height:100%}
+.lay .lt.wait::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,#fff3 50%,transparent 70%) 0 0/200% 100%;animation:ltw 1.2s linear infinite}
+@keyframes ltw{to{background-position:-200% 0}}
+.rbusy{position:fixed;inset:0;z-index:100;background:#000a;display:flex;align-items:center;justify-content:center}
+.rbusy div{background:var(--ui-panel);color:var(--ui-ink);border-radius:10px;padding:18px 24px;min-width:280px;box-shadow:0 8px 30px #0008}
+.rbusy progress{width:100%;margin-top:10px}
 .hlr{position:relative;display:grid;grid-template-columns:var(--iw,50%) 1fr;background:var(--hbg);overflow:hidden;break-inside:avoid;color:#fff}
 .hlr.r{grid-template-columns:1fr var(--iw,50%)}
 .hlr .im{background:#0003 center/cover no-repeat;position:relative;min-height:100%}
@@ -331,7 +340,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 
 @media print{
   html,body,restaurant-signage-print{background:#fff!important;height:auto}
-  .top,.side,.sbar,.home,.pnum,.guide,.rz,.fold,.menu,.modal-back,.ptools,.gl,.ginfo{display:none!important}
+  .lay .lt{background:none!important}.lay .lt.wait::after{display:none}
+  .top,.side,.sbar,.home,.pnum,.rbusy,.guide,.rz,.fold,.menu,.modal-back,.ptools,.gl,.ginfo{display:none!important}
   .app,.main{display:block;height:auto}
   .desk{overflow:visible;background:#fff}
   .pages{zoom:1!important;gap:0;display:block;padding:0}
@@ -373,6 +383,7 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h10M4 12h10M4 18h10M18 6h2M18 12h2M18 18h2"/></symbol>
   <symbol id="i-wine" viewBox="0 0 24 24"><path d="M8 3h8l-1 7a3 3 0 0 1-6 0zM12 13v7M8 21h8"/></symbol>
   <symbol id="i-half" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/></symbol>
+  <symbol id="i-lay" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></symbol>
   <symbol id="i-spot" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15l5-5 4 4M13 9h5M13 12h4M13 16h5"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></symbol>
@@ -499,7 +510,7 @@ function startEditor(host, getHass) {
   const ws = (msg) => getHass().callWS(msg);
 
   /* ---------- Daten ---------- */
-  const DATA = { items: [], categories: [], media: [], fonts: [], settings: {} };
+  const DATA = { items: [], categories: [], media: [], fonts: [], settings: {}, layouts: [] };
   let byId = {}, catById = {}, mediaById = {};
   let DOCS = {};
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -934,6 +945,7 @@ function startEditor(host, getHass) {
     wine: { n: "Wein mit Herkunft & Langtext", i: "i-wine" },
     rec: { n: "Empfehlung mit Produktpreis", i: "i-star" },
     hl: { n: "Highlight mit Produktfoto", i: "i-spot" },
+    lay: { n: "Signage-Layout (Druck-Layout)", i: "i-lay" },
     note: { n: "Hinweistext", i: "i-note" },
     head: { n: "Zwischenüberschrift", i: "i-head" },
     break: { n: "Umbruch", i: "i-break" },
@@ -955,7 +967,7 @@ function startEditor(host, getHass) {
     return ` style="${css}"`;
   }
   function blockItems(b) {
-    if (b.t === "hl") return (b.ids || []).map((id) => byId[id]).filter((i) => i && active(i));
+    if (b.t === "hl" || b.t === "lay") return (b.ids || []).map((id) => byId[id]).filter((i) => i && active(i));
     let list = b.ids ? b.ids.map((id) => id === "|" ? { gap: true } : byId[id]).filter((i) => i && (i.gap || active(i))) : itemsOf(b.cat);
     if (b.range) list = list.slice(b.range[0] || 0, b.range[1] ?? 9999);
     return list.filter((i) => i.gap || !(b.exclude || []).includes(i.id));
@@ -968,7 +980,8 @@ function startEditor(host, getHass) {
       const it = byId[b.item];
       out.total = 1; out.shown = active(it) ? 1 : 0;
       if (!it) out.gone.push("Produkt " + b.item + " (gelöscht)"); else if (!active(it)) out.off.push(it.name + " (inaktiv)");
-    } else if (LISTS.includes(b.t) || b.t === "hl") {
+    } else if (LISTS.includes(b.t) || b.t === "hl" || b.t === "lay") {
+      if (b.t === "lay" && b.lay && !layById(b.lay)) out.gone.push("Druck-Layout gelöscht");
       out.shown = blockItems(b).filter((i) => !i.gap).length;
       if (b.ids) {
         const refs = b.ids.filter((id) => id !== "|");
@@ -1275,6 +1288,7 @@ function startEditor(host, getHass) {
         (two ? (b.flow === "full" ? "<span></span>" : o || "<span></span>") + (wu ? `<span class="u">${esc(u2)}</span>` : "") + `<span class="p">${fp(it, p.p2)}</span>` + (b.flow === "full" ? o : "") : o) + `${lt ? `<span class="l">${esc(lt)}</span>` : ""}</div>`; }).join("");
     if (b.t === "rec") return `<div class="rec"><span class="rt"${txtCss(b)}>${esc(TX(b.text))}</span><span class="p">${active(byId[b.item]) ? fp(byId[b.item], priceAt(byId[b.item]).p) : ""}</span></div>`;
     if (b.t === "hl") return renderHl(b);
+    if (b.t === "lay") return renderLay(b);
     if (b.t === "note") return `<div class="note"${txtCss(b)}>${esc(TX(b.text))}</div>`;
     if (b.t === "head") return `<div class="h3"${txtCss(b)}>${esc(TX(b.text))}</div>`;
     return "";
@@ -1304,6 +1318,151 @@ function startEditor(host, getHass) {
         <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(tr(it, "name"))}</div><div class="ln"></div>${hlTags(b, it)}${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}<div class="p" style="${fontCss("price", 800)}">${hlPrice(it, p.p)}</div></div></div>`;
     }).join("") + `</div>`;
   }
+  /* ---------- Block „Signage-Layout“: Druck-Layouts aus dem Layout-Editor (1200 dpi) als Bild je Produkt ---------- */
+  const printLays = () => (DATA.layouts || []).filter((l) => l.purpose === "print");
+  const layById = (id) => id && (DATA.layouts || []).find((l) => l.id === id);
+  const PREVIEW_DPI = 150;
+  const TILES = new Map(); // Grundschlüssel → { ver, px, url } (Vorschau)
+  let HI = null;           // beim Drucken: Grundschlüssel → URL in Druckauflösung
+  const tileBase = (l, it) => `${l.id}|${it.id}|${S.lang}|${S.date}`;
+  const tileVer = () => String(dataVersion);
+  function renderLay(b) {
+    const L = layById(b.lay);
+    if (!L) return `<div class="empty">Signage-Layout: Druck-Layout wählen (Auswahl)</div>`;
+    const its = blockItems(b);
+    if (!its.length) return `<div class="empty">Signage-Layout „${esc(L.name)}“: Produkte auswählen (Auswahl → Produkte)</div>`;
+    const cols = Math.max(1, Math.round(+b.cols || 1)), L2 = layById(b.lay2);
+    return `<div class="lay" style="grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${b.gap ?? 3}mm">` + its.map((it, n) => {
+      const l = (n % 2 === 1 && L2) || L, k = tileBase(l, it), t = TILES.get(k);
+      const ok = t && t.ver === tileVer();
+      return `<div class="lt${ok ? "" : " wait"}" data-lk="${esc(k)}" data-lay="${l.id}" data-it="${it.id}" style="aspect-ratio:${l.width}/${l.height}">${t ? `<img src="${t.url}" alt="">` : ""}</div>`;
+    }).join("") + `</div>`;
+  }
+  // Datenfelder wie in der Signage (Name, Beschreibung, Preis am Stichtag, Tags …), Englisch bei EN
+  function layData(it, hi) {
+    const s = DATA.settings || {}, cat = catById[it.category], p = priceAt(it), m = mediaById[it.image_id];
+    const pr = (v) => v == null || v === "" ? "" : formatPrice(v, s.currency ? s : { ...s, currency: "€", currency_position: "after" });
+    const f = {
+      id: it.id, name: it.name || "", description: it.description || "", origin: it.origin || "", long_description: it.long_description || "",
+      ...englishItemFields(it), ...categoryFields(cat), tag_list: tagItems(it, s),
+      type: { food: "Speisen", drink: "Getränke" }[it.type] || it.type || "", category: cat ? cat.name || "" : "",
+      price: pr(p.p), price_raw: p.p, price2: pr(p.p2), price_label: it.price_label || "", price2_label: it.price2_label || "",
+      price_regular: "", price2_regular: "", on_sale: false, highlighted: false, highlight_label: "",
+      price_from: it.price_from ? PRICE_FROM.de : "", price_from_en: it.price_from ? PRICE_FROM.en : "",
+      allergens: it.allergens || "", tags: it.tags || "", badge: it.badge || "", restaurant: s.restaurant_name || "",
+      image: m ? (hi && m.original ? `${ORIGINAL_URL}/${m.original}` : mediaUrl(m)) : "",
+    };
+    if (S.lang === "en") {
+      for (const k of ["name", "description", "origin", "long_description", "price_label", "price2_label"]) f[k] = f[k + "_en"];
+      f.category = f.category_en; f.price_from = f.price_from_en;
+      f.tag_list = f.tag_list.map((t) => ({ ...t, t: t.en || t.t }));
+    }
+    return f;
+  }
+  // Breite einer Kachel in mm (aus dem Seitenaufbau, unabhängig vom Zoom)
+  function tileMm(n) {
+    const pg = n.closest(".page");
+    return pg && pg.offsetWidth ? (n.offsetWidth / pg.offsetWidth) * doc().w : 100;
+  }
+  // rendert ein Layout in px Breite; zu große Leinwände (Speichergrenze des Browsers) werden schrittweise verkleinert
+  async function renderTile(l, it, px, hi) {
+    const media = {};
+    for (const m of DATA.media) media[m.id] = hi && m.original ? `${ORIGINAL_URL}/${m.original}` : mediaUrl(m);
+    let scale = Math.min(px / l.width, Math.sqrt(160e6 / (l.width * l.height)));
+    for (let i = 0; i < 4; i++, scale *= 0.7) {
+      try {
+        const cv = await renderToCanvas(l, layData(it, hi), media, scale, { effects: false });
+        const blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", hi ? 0.95 : 0.9));
+        const w = cv.width;
+        cv.width = cv.height = 0;
+        if (blob) return { url: URL.createObjectURL(blob), px: w };
+      } catch (e) { console.warn("Signage-Layout: Rendern fehlgeschlagen", e); }
+    }
+    return null;
+  }
+  let tileJob = 0;
+  async function fillTiles() {
+    const job = ++tileJob;
+    if (document.fonts) await document.fonts.ready;
+    const root = document.getElementById("pages");
+    if (!root) return;
+    for (const n of [...root.querySelectorAll(".lt[data-lk]")]) {
+      if (job !== tileJob) return; // neuer Durchlauf hat begonnen
+      if (!n.isConnected) continue;
+      const k = n.dataset.lk, t = TILES.get(k), need = Math.ceil(tileMm(n) * PREVIEW_DPI / 25.4);
+      if (t && t.ver === tileVer() && t.px >= need * 0.95) { n.classList.remove("wait"); continue; }
+      const l = layById(n.dataset.lay), it = byId[n.dataset.it];
+      if (!l || !it) continue;
+      const ver = tileVer(), r = await renderTile(l, it, need, false);
+      if (!r) continue;
+      const old = TILES.get(k);
+      TILES.set(k, { ver, ...r });
+      root.querySelectorAll(`.lt[data-lk="${window.CSS.escape(k)}"]`).forEach((x) => {
+        let img = x.querySelector("img");
+        if (!img) { img = document.createElement("img"); img.alt = ""; x.appendChild(img); }
+        if (!HI) img.src = r.url;
+        x.classList.remove("wait");
+      });
+      if (old && old.url !== r.url) setTimeout(() => URL.revokeObjectURL(old.url), 2000);
+    }
+  }
+  // vor dem Drucken: alle Signage-Layouts in Druckauflösung rendern (mit Fortschritt, abbrechbar)
+  async function hiResTiles() {
+    const nodes = [...document.querySelectorAll("#pages .lt[data-lk]")];
+    if (!nodes.length) return null;
+    const dpi = +(doc().dpi || 300);
+    let stop = false;
+    const ov = document.createElement("div");
+    ov.className = "rbusy";
+    ov.innerHTML = `<div><b>Signage-Layouts für den Druck rendern (${dpi} dpi) …</b><progress max="${nodes.length}" value="0"></progress><div class="btns" style="margin-top:10px"><button class="btn sm">Abbrechen</button></div></div>`;
+    ov.querySelector("button").onclick = () => { stop = true; };
+    host.appendChild(ov);
+    const bar = ov.querySelector("progress"), done = new Map();
+    HI = new Map();
+    if (document.fonts) await document.fonts.ready;
+    for (const [i, n] of nodes.entries()) {
+      if (stop) break;
+      const k = n.dataset.lk, px = Math.ceil(tileMm(n) * dpi / 25.4), key = `${k}|${px}`;
+      let url = done.get(key);
+      if (!url) {
+        const l = layById(n.dataset.lay), it = byId[n.dataset.it];
+        const r = l && it ? await renderTile(l, it, px, true) : null;
+        url = r && r.url;
+        if (url) done.set(key, url);
+      }
+      if (url) {
+        const img = n.querySelector("img") || n.appendChild(Object.assign(document.createElement("img"), { alt: "" }));
+        img.src = url;
+        HI.set(k + "|" + i, url);
+        await img.decode().catch(() => {});
+      }
+      bar.value = i + 1;
+      await new Promise((r) => setTimeout(r));
+    }
+    ov.remove();
+    if (stop) { restoreTiles(); return false; }
+    return true;
+  }
+  // nach dem Drucken: wieder die leichten Vorschaubilder (Druckauflösung braucht viel Speicher)
+  function restoreTiles() {
+    const urls = HI ? [...new Set(HI.values())] : [];
+    HI = null;
+    document.querySelectorAll("#pages .lt[data-lk]").forEach((n) => { const t = TILES.get(n.dataset.lk), img = n.querySelector("img"); if (img && t) img.src = t.url; });
+    setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 3000);
+  }
+  function layPanel(b) {
+    const ls = printLays(), fmm = (v) => String(Math.round((v / (1200 / 25.4)) * 10) / 10).replace(".", ",");
+    const opt = (v, none) => `<option value="">${none}</option>` + ls.map((l) => `<option value="${l.id}"${l.id === v ? " selected" : ""}>${esc(l.name)} (${fmm(l.width)} × ${fmm(l.height)} mm)</option>`).join("");
+    let h = ls.length ? "" : `<p class="hint top">Noch keine Druck-Layouts. In der Signage unter „Layouts“ → „+ Druck-Layout“ anlegen (Vorlagen: DIN hoch/quer, Drittel, Viertel, Highlight).</p>`;
+    h += `<label class="f"><span>Druck-Layout</span><select data-k="b.lay">${opt(b.lay || "", "– wählen –")}</select></label>`;
+    h += `<label class="f"><span>Jedes 2. Produkt mit (z. B. Foto rechts)</span><select data-k="b.lay2">${opt(b.lay2 || "", "– gleiches Layout –")}</select></label>`;
+    h += psumHtml(b);
+    h += `<div class="f2"><label class="f"><span>Nebeneinander</span>${num("b.cols", b.cols || 1, 1, 'min="1" max="6"')}</label><label class="f"><span>Abstand (mm)</span>${num("b.gap", b.gap ?? 3, 0.5, 'min="0"')}</label></div>`;
+    h += `<label class="f"><span>Breite</span>${oSel("b", "half", HALF, b.half)}</label>` + oChk("b", "bottom", "Am Spalten-/Seitenende ausrichten", b.bottom);
+    h += `<p class="hint">Gestaltet wird im Layout-Editor der Signage (Zweck „Druck-Layout“, 1200 dpi); Änderungen dort und an den Produkten erscheinen hier automatisch. Das Layout wird auf die Breite skaliert – Höhe nach Seitenverhältnis. Druckauflösung: Dokument → Drucken.</p>`;
+    return h;
+  }
+
   // Abstand je Produkt (gleichmäßig, egal ob mit oder ohne Beschreibung): Block > Dokument
   const imOf = (b) => { if (!["dishes", "list", "wine"].includes(b.t)) return null; const v = b.im || doc().im; return v && (v.t != null || v.b != null || v.g != null) ? { t: +v.t || 0, b: +v.b || 0, g: +v.g || 0 } : null; };
 
@@ -1421,6 +1580,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     el.querySelectorAll(".el").forEach(bindDrag);
     drawVLines(el);
     drawGuides();
+    fillTiles();
   }
 
   // Überlauf: Hinweis in der Leiste (Klick springt hin)
@@ -1569,6 +1729,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   const onKey = (ev) => {
     if (ev.key === "Escape" && document.querySelector(".menu")) { document.querySelectorAll(".menu").forEach((m) => m.remove()); return; }
     if (S.view !== "edit") return;
+    // Strg/Cmd+P: wie „Drucken / PDF“ (Signage-Layouts vorher in Druckauflösung rendern)
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "p") { ev.preventDefault(); document.getElementById("exportBtn").click(); return; }
     if (ev.key === "Escape" && painter) { painter = null; syncFmt(); return; }
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && /^[zy]$/i.test(ev.key)) {
       const t = document.activeElement;
@@ -1608,6 +1770,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (b.t === "header") return "Kopfbereich";
     if (b.t === "rec" || b.t === "note" || b.t === "head") return T(b.text) || TYPES[b.t].n;
     if (b.t === "hl") return T(b.title) || "Highlight: " + (blockItems(b).map((i) => i.name).join(", ") || "kein Produkt");
+    if (b.t === "lay") return `${(layById(b.lay) || {}).name || "Signage-Layout"}: ` + (blockItems(b).map((i) => i.name).join(", ") || "kein Produkt");
     const tmp = document.createElement("div");
     tmp.innerHTML = catHead(b)[0].replace(/<small>/, " ");
     const t = tmp.textContent || (b.ids ? "Eigene Auswahl" : "(Kategorie fehlt)");
@@ -1828,6 +1991,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       h += `<p class="hint top">Preise kommen live aus den Produkten (Stand ${fmtDate(S.date)}). Texte ändert man am Produkt in der Signage, nicht in der Karte.</p>`;
     } else if (b.t === "hl") {
       h += hlFields(b);
+    } else if (b.t === "lay") {
+      h += layPanel(b);
     } else {
       h += `<label class="f"><span>Text DE</span><textarea rows="2" data-k="b.text.de">${esc(b.text?.de || "")}</textarea></label><label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="2" data-k="b.text.en">${esc(b.text?.en || "")}</textarea></label>` + VAR_BTNS;
       if (b.t === "rec") h += `<label class="f"><span>Preis von Produkt</span><select data-k="b.item">${itemOptions(b.item, "Kein Preis")}</select></label>`;
@@ -1850,7 +2015,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   // Produktauswahl im Popup (Platz in der Seitenleiste sparen); in der Seitenleiste nur eine Zusammenfassung
   function psumHtml(b) {
     const ids = (b.ids || []).filter((id) => id !== "|"), bad = ids.filter((id) => !byId[id] || !active(byId[id])).length;
-    return `<div class="f"><span>${b.t === "hl" ? "Produkte" : "Auswahl (auch aus anderen Kategorien)"}</span><div class="psum"><span>${ids.length ? `${ids.length} Produkt${ids.length === 1 ? "" : "e"}` : "Noch keines"}${bad ? ` <span class="badge warn">${bad} inaktiv/gelöscht</span>` : ""}</span><button class="btn sm" data-act="prodDlg"><svg class="i s"><use href="#i-list"/></svg>Auswählen …</button></div></div>`;
+    return `<div class="f"><span>${b.t === "hl" || b.t === "lay" ? "Produkte" : "Auswahl (auch aus anderen Kategorien)"}</span><div class="psum"><span>${ids.length ? `${ids.length} Produkt${ids.length === 1 ? "" : "e"}` : "Noch keines"}${bad ? ` <span class="badge warn">${bad} inaktiv/gelöscht</span>` : ""}</span><button class="btn sm" data-act="prodDlg"><svg class="i s"><use href="#i-list"/></svg>Auswählen …</button></div></div>`;
   }
   function prodHtml(b) {
     if (!b.ids) {
@@ -1859,8 +2024,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         <div class="btns" style="margin-bottom:8px"><button class="btn sm" data-exall>Alle</button><button class="btn sm" data-exnone>Keine</button></div>
         <div class="plist">${all.map((it, n) => `<label><input type="checkbox" data-ex="${it.id}"${ex.includes(it.id) ? "" : " checked"}>${esc(it.name)}<small>${n + 1}</small></label>`).join("") || `<span class="hint">Keine aktiven Produkte</span>`}</div>`;
     }
-    const hl = b.t === "hl";
-    return `<p class="hint keep" style="margin-top:0">${hl ? "Ein Abschnitt je Produkt, Reihenfolge wie hier." : "Auch aus anderen Kategorien, Reihenfolge wie hier. „Abstand“ beginnt eine neue Tabelle."}</p>
+    const hl = b.t === "hl" || b.t === "lay";
+    return `<p class="hint keep" style="margin-top:0">${hl ? (b.t === "lay" ? "Ein Layout je Produkt, Reihenfolge wie hier." : "Ein Abschnitt je Produkt, Reihenfolge wie hier.") : "Auch aus anderen Kategorien, Reihenfolge wie hier. „Abstand“ beginnt eine neue Tabelle."}</p>
       <div class="plist">${b.ids.map((id, n) => {
         if (id === "|") return `<div class="pr gap">— Abstand / neue Tabelle —<button class="x" data-act="rmId" data-i="${n}" title="Entfernen"><svg class="i s"><use href="#i-x"/></svg></button></div>`;
         const it = byId[id];
@@ -2005,6 +2170,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       <label class="chk"><input type="checkbox" data-k="d.tagIcons"${d.tagIcons ? " checked" : ""}>Symbol vor dem Text drucken</label>
       <label class="f"><span>Position</span><select data-k="d.tagPos"><option value="">Direkt nach dem Namen</option><option value="right"${d.tagPos === "right" ? " selected" : ""}>Rechtsbündig (vor Größe/Preis)</option></select></label>
       <h4>Drucken</h4>
+      <label class="f"><span>Auflösung der Signage-Layouts</span><select data-k="d.dpi">${[[300, "300 dpi (Standard)"], [600, "600 dpi"], [1200, "1200 dpi (sehr große Dateien, langsam)"]].map(([v, n]) => `<option value="${v}"${+(d.dpi || 300) === v ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+      <p class="hint" style="margin-top:-4px">Blöcke „Signage-Layout“ werden vor dem Drucken in dieser Auflösung gerendert (Fotos in Originalgröße). Die Vorschau nutzt 150 dpi.</p>
       <p class="hint top">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
       <p class="hint top">Duplizieren, Löschen, Export und Import: in der Dokumentliste (Pfeil links oben).</p>`;
   }
@@ -2451,6 +2618,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       ["list", () => ({ t: "list", cat: firstCat })],
       ["wine", () => ({ t: "wine", cat: firstCat })],
       ["hl", () => ({ t: "hl", ids: [] })],
+      ["lay", () => ({ t: "lay", lay: (printLays()[0] || {}).id || "", ids: [], cols: 1 })],
       ["rec", () => ({ t: "rec", item: "", text: { de: "Dazu empfehlen wir …", en: "" } })],
       ["note", () => ({ t: "note", text: { de: "Hinweis", en: "" } })],
       ["head", () => ({ t: "head", text: { de: "Zwischenüberschrift", en: "" } })],
@@ -2729,7 +2897,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
   async function reloadProducts() {
     try {
-      await loadData(["items", "categories", "media", "fonts", "settings"]);
+      await loadData(["items", "categories", "media", "fonts", "settings", "layouts"]);
       await loadFonts(fontList());
       if (S.view !== "edit") { renderHome(); return; }
       renderPages(); renderOutline(); syncTop();
@@ -2784,7 +2952,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   (async () => {
     let res;
     try {
-      res = await loadData(["items", "categories", "media", "fonts", "settings", "print_docs"]);
+      res = await loadData(["items", "categories", "media", "fonts", "settings", "layouts", "print_docs"]);
     } catch (e) {
       host.innerHTML = `<div class="loading">Fehler beim Laden: ${esc(e.message)}</div>`;
       return;
@@ -2820,7 +2988,10 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       }))) return;
       await flush();
       if (document.fonts) await document.fonts.ready;
+      const hi = await hiResTiles();
+      if (hi === false) return;
       window.print();
+      if (hi) restoreTiles();
     };
     document.getElementById("addBlock").onclick = (ev) => addMenu(ev.currentTarget);
     document.getElementById("zoom").oninput = (e) => setZoom(+e.target.value);

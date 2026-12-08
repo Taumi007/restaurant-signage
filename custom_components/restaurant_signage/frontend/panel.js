@@ -5,6 +5,7 @@ import {
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening, englishItemFields, categoryFields } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
+import { printTemplates, toMm } from "./print-templates.js";
 import { tagList as tagsOfV, tagKey, tagStyle, tagItems, usedTags as usedTagsOf, mdiPath, TAG_ICON_HINTS } from "./tags.js";
 import { num_, priceHist, priceEntryAt, plannedPrices as plannedAt, formatPrice, PRICE_FROM } from "./prices.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
@@ -1922,13 +1923,14 @@ class SignagePanel extends HTMLElement {
     return (obj.tags || []).some((t) => want.has(t.toLowerCase()));
   }
 
-  formatLabel(w, hgt) {
+  formatLabel(w, hgt, purpose) {
+    if (purpose === "print") return `Druck ${String(toMm(w)).replace(".", ",")} × ${String(toMm(hgt)).replace(".", ",")} mm`;
     const names = { "3840x2160": "4K Querformat", "2160x3840": "4K Hochformat", "1920x1080": "Full HD Querformat", "1080x1920": "Full HD Hochformat" };
     return names[`${w}x${hgt}`] || `${w}×${hgt} ${w >= hgt ? "Querformat" : "Hochformat"}`;
   }
 
   tab_layouts() {
-    const PURPOSE = { item: "Produkt", highlight: "Aktion", list: "Liste", static: "Statisch", overlay: "Overlay" };
+    const PURPOSE = { item: "Produkt", highlight: "Aktion", list: "Liste", static: "Statisch", overlay: "Overlay", print: "Druck" };
     const tagPills = (lay) => (lay.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginLeft: "4px", fontSize: "11px" } }, t));
     const VIEWS = [
       ["grid", "Raster", "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"],
@@ -1936,7 +1938,7 @@ class SignagePanel extends HTMLElement {
     ];
     const f = this.layoutFilter = this.layoutFilter || { format: "", purpose: "", active: "", tag: "" };
     if (!VIEWS.some(([k]) => k === this.layoutView)) this.layoutView = "grid";
-    const fmtKey = (l) => `${l.width}x${l.height}`;
+    const fmtKey = (l) => `${l.width}x${l.height}${l.purpose === "print" ? "p" : ""}`;
     // sort: format (landscape first, larger first), then name A–Z
     const fmtRank = (l) => [(l.width >= l.height ? 0 : 1), -(l.width * l.height)];
     const sorted = [...this.data.layouts].sort((a, b) => {
@@ -1944,7 +1946,7 @@ class SignagePanel extends HTMLElement {
       return (ra[0] - rb[0]) || (ra[1] - rb[1]) || (a.name || "").localeCompare(b.name || "", "de", { sensitivity: "base" });
     });
     const formats = [];
-    for (const l of sorted) if (!formats.some(([k]) => k === fmtKey(l))) formats.push([fmtKey(l), this.formatLabel(l.width, l.height)]);
+    for (const l of sorted) if (!formats.some(([k]) => k === fmtKey(l))) formats.push([fmtKey(l), this.formatLabel(l.width, l.height, l.purpose)]);
     const sample = this.data.items.find((i) => i.image_id) || this.data.items[0];
     const content = h("div");
     const dup = async (lay) => { const c = clone(lay); delete c.id; c.name += " (Kopie)"; await this.save("layouts", c); this.render(); };
@@ -1959,6 +1961,7 @@ class SignagePanel extends HTMLElement {
       ["Zweck: Kategorie-Liste", async () => { await this.save("layouts", { id: lay.id, purpose: "list" }); this.render(); }, "", lay.purpose === "list"],
       ["Zweck: Statisch", async () => { await this.save("layouts", { id: lay.id, purpose: "static" }); this.render(); }, "", lay.purpose === "static"],
       ["Zweck: Overlay (Deko für Tags)", async () => { await this.save("layouts", { id: lay.id, purpose: "overlay" }); this.render(); }, "", lay.purpose === "overlay"],
+      ["Zweck: Druck-Layout (Druckkarten)", async () => { await this.save("layouts", { id: lay.id, purpose: "print", dpi: 1200 }); this.render(); }, "", lay.purpose === "print"],
       "-",
       ["Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"],
     ];
@@ -1981,6 +1984,7 @@ class SignagePanel extends HTMLElement {
       ["list", "Kategorie-Listen", "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"],
       ["static", "Statisch / Plakat", I.image],
       ["overlay", "Overlays", "M12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27M12 18.54l-7.38-5.73L3 14.07l9 7 9-7-1.63-1.27L12 18.54z"],
+      ["print", "Druck-Layouts", I.print],
     ];
     const ALL_ICON = "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z", TAG_ICON = "M5.5 7A1.5 1.5 0 117 5.5 1.5 1.5 0 015.5 7m15.91 4.58l-9-9A2 2 0 0011 2H4a2 2 0 00-2 2v7a2 2 0 00.59 1.42l9 9A2 2 0 0013 22a2 2 0 001.41-.59l7-7A2 2 0 0022 13a2 2 0 00-.59-1.42z";
     const fill = () => {
@@ -2013,7 +2017,7 @@ class SignagePanel extends HTMLElement {
             preview(lay, 300, { width: "100%", maxHeight: "300px" }),
             h("div", { class: "row", style: { marginTop: "8px" } },
               h("div", { class: "grow" }, h("b", null, lay.name), h("br"),
-                h("span", { class: "muted", style: { fontSize: "12px" } }, `${this.formatLabel(lay.width, lay.height)} · ${PURPOSE[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`), tagPills(lay)),
+                h("span", { class: "muted", style: { fontSize: "12px" } }, `${this.formatLabel(lay.width, lay.height, lay.purpose)} · ${PURPOSE[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`), tagPills(lay)),
               actions(lay))), () => layMenu(lay)));
         }
         content.appendChild(grid);
@@ -2026,7 +2030,7 @@ class SignagePanel extends HTMLElement {
         content.appendChild(this.smartTable("layouts", [
           { k: "preview", l: "Vorschau", hl: "", cell: (lay) => preview(lay, 120, { height: "48px", width: "auto", display: "block" }) },
           { k: "name", l: "Name", fixed: true, sort: (lay) => lay.name || "", cell: (lay) => h("b", null, lay.name) },
-          { k: "format", l: "Format", nowrap: true, sort: (lay) => [lay.width / lay.height, lay.width], cell: (lay) => this.formatLabel(lay.width, lay.height) },
+          { k: "format", l: "Format", nowrap: true, sort: (lay) => [lay.width / lay.height, lay.width], cell: (lay) => this.formatLabel(lay.width, lay.height, lay.purpose) },
           { k: "purpose", l: "Zweck", sort: (lay) => PURPOSE[lay.purpose || "item"], cell: (lay) => PURPOSE[lay.purpose || "item"] },
           { k: "tags", l: "Tags", sort: (lay) => (lay.tags || []).join(", ") || null, cell: (lay) => tagPills(lay) },
           { k: "enabled", l: "Aktiv", sort: (lay) => (lay.enabled === false ? 1 : 0),
@@ -2096,7 +2100,8 @@ class SignagePanel extends HTMLElement {
         ], "Import / Export"),
         btn("+ Querformat", () => this.openLayout({ name: "Neues Layout", width: 3840, height: 2160, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
         btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
-        btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", enabled: true, tags: [], layers: [] }), "primary")),
+        btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", enabled: true, tags: [], layers: [] }), "primary"),
+        btn("+ Druck-Layout", () => this.newPrintLayout(), "primary")),
       h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
         sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive (Zufallsauswahl)"], ["no", "Nur inaktive"]], { onChange: fill }),
@@ -2208,6 +2213,28 @@ class SignagePanel extends HTMLElement {
     await renderLayout(ctx, layout, data, this.thumbMap(), { placeholders: true });
   }
 
+  /** Neues Druck-Layout (1200 dpi) aus einer Vorlage – Vorschau mit einem Produkt mit Foto. */
+  newPrintLayout() {
+    const fams = new Set(this.data.fonts.map((f) => f.family));
+    const font = fams.has("Frutiger LT Std") ? "Frutiger LT Std" : "sans-serif";
+    const tpls = printTemplates(font);
+    const sample = this.data.items.find((i) => i.image_id && i.description) || this.data.items.find((i) => i.image_id) || this.data.items[0];
+    const grid = h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(200px,1fr))", gap: "12px" } });
+    let close = () => {};
+    for (const [, label, make] of tpls) {
+      const lay = make();
+      const cv = h("canvas", { style: { width: "100%", aspectRatio: `${lay.width}/${lay.height}`, maxHeight: "240px", objectFit: "contain", background: "#eee", borderRadius: "4px" } });
+      this.lazyDraw(cv, () => this.thumb(cv, lay, sample ? this.itemFields(sample, true) : {}, 400));
+      grid.appendChild(h("button", { class: "card", style: { margin: 0, padding: "8px", cursor: "pointer", textAlign: "left", display: "flex", flexDirection: "column", gap: "6px" },
+        onclick: () => { close(); this.openLayout(make()); } },
+      cv, h("b", { style: { fontSize: "13px" } }, label),
+      h("span", { class: "muted", style: { fontSize: "12px" } }, `${String(toMm(lay.width)).replace(".", ",")} × ${String(toMm(lay.height)).replace(".", ",")} mm`)));
+    }
+    close = modal(this.root, "Neues Druck-Layout", h("div", null,
+      h("p", { class: "muted", style: { marginTop: 0 } }, "Druck-Layouts werden in 1200 dpi gestaltet und im Druckkarten-Editor über den Block „Signage-Layout“ verwendet. Halbierte DIN-Blätter haben dasselbe Seitenverhältnis – z. B. lassen sich 4 Produkte im Raster aus „DIN quer · 1 Produkt“ zusammensetzen."),
+      grid), [["Abbrechen", (c) => c()]], { wide: true }).close;
+  }
+
   openLayout(lay) {
     this.closeEditor();
     this.main.innerHTML = "";
@@ -2301,7 +2328,7 @@ class SignagePanel extends HTMLElement {
         const [kind, label] = describe(s);
         const cv = h("canvas", { width: 192, height: 108 });
         this.lazyDraw(cv, () => this.slideThumb(cv, s, firstItemLayout));
-        const layOpts = [["", "Zufällig"], ...this.data.layouts.filter((l) => (s.kind === "category_list" ? l.purpose === "list" : !["static", "overlay", "list"].includes(l.purpose))).map((l) => [l.id, l.name])];
+        const layOpts = [["", "Zufällig"], ...this.data.layouts.filter((l) => (s.kind === "category_list" ? l.purpose === "list" : !["static", "overlay", "list", "print"].includes(l.purpose))).map((l) => [l.id, l.name])];
         const moveTo = (to) => { if (to < 0 || to >= p.slides.length) return; const [m] = p.slides.splice(idx, 1); p.slides.splice(to, 0, m); dirty(); renderSlides(); };
         const menu = () => [
           ["Nach oben", () => moveTo(idx - 1), "", idx === 0],
@@ -2562,7 +2589,7 @@ class SignagePanel extends HTMLElement {
   }
 
   async exportPresentation(p) {
-    const itemLayouts = this.data.layouts.filter((l) => l.purpose !== "static");
+    const itemLayouts = this.data.layouts.filter((l) => !["static", "print", "overlay"].includes(l.purpose));
     const st = { layout: (itemLayouts[0] || {}).id || "" };
     modal(this.root, "Präsentation als PNG exportieren", h("div", null,
       h("p", null, "Für Folien mit „Zufällig“ wird dieses Layout verwendet:"),
@@ -2938,7 +2965,7 @@ class SignagePanel extends HTMLElement {
             field("Bilder einpassen", sel(e, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]]))));
       } else if (["highlight", "promo_items", "promo_cat"].includes(e.mode)) {
         const promo = e.mode !== "highlight";
-        const layOpts = [["", "Automatisch (Aktions-Layouts, sonst normale)"], ...this.data.layouts.filter((l) => !["static", "overlay"].includes(l.purpose)).map((l) => [l.id, l.name])];
+        const layOpts = [["", "Automatisch (Aktions-Layouts, sonst normale)"], ...this.data.layouts.filter((l) => !["static", "overlay", "print"].includes(l.purpose)).map((l) => [l.id, l.name])];
         const common = h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
           field("Aktions-Text ({highlight_label})", text(e, "label", { placeholder: promo ? "z. B. Pizza-Woche" : "z. B. Spargelwochen" })),
           field("Layout", sel(e, "layout_id", layOpts)),
@@ -3113,7 +3140,7 @@ class SignagePanel extends HTMLElement {
   /** Share of a layout among the layouts competing with it (same purpose, format and tag group). */
   layoutShare(lay) {
     const purpose = lay.purpose || "item";
-    if (lay.enabled === false || ["static", "overlay"].includes(purpose)) return null;
+    if (lay.enabled === false || ["static", "overlay", "print"].includes(purpose)) return null;
     const asp = (l) => (l.width || 1) / (l.height || 1);
     const tagKey = (l) => [...(l.tags || [])].sort().join("|");
     const all = this.data.layouts.map((l) => (l.id === lay.id ? lay : l));

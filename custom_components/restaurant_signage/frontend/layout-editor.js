@@ -2,6 +2,7 @@
 import { FONT_WEIGHTS, h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts, categoryFields } from "./render.js";
 import { usedTags } from "./tags.js";
+import { PRINT_SIZES, PRINT_DPI, printSizeKey, mm, toMm } from "./print-templates.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
 const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste", tags: "Tags" };
@@ -98,7 +99,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   }
   // overlays are previewed on top of a real product layout (same orientation preferred)
   const baseChoices = () => app.data.layouts
-    .filter((x) => x.id !== lay.id && (x.purpose || "item") !== "overlay")
+    .filter((x) => x.id !== lay.id && !["overlay", "print"].includes(x.purpose || "item"))
     .sort((a, b) => ((a.width >= a.height) !== (lay.width >= lay.height)) - ((b.width >= b.height) !== (lay.width >= lay.height)));
   let previewBaseId = (baseChoices()[0] || {}).id || "";
   let selIds = [];           // multi-selection, last entry = primary
@@ -106,7 +107,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   let sampleId = (app.data.items.find((i) => i.image_id) || app.data.items[0] || {}).id || "";
   let sampleHighlight = false;
   let listCol = 0;           // selected column of a product list layer
-  let snap = 10;
+  let snap = lay.purpose === "print" ? mm(0.5) : 10;
   let scale = 0.2;
   let dirty = false;
   let renderToken = 0;
@@ -377,7 +378,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   // Gleiche Art: alle Gestaltungs-Eigenschaften (nicht Position, Größe, Inhalt, Quelle, Bedingung); Listen auch die
   // Schrift/Farbe der Spalten (nach Reihenfolge). Andere Art: nur Deckkraft und Schatten.
   const NO_FMT = new Set(["id", "name", "type", "x", "y", "w", "h", "rotation", "text", "source", "media_id", "visible", "locked",
-    "show_if", "focus_x", "focus_y", "free_ratio", "columns", "target", "category", "categories", "items", "item_ids"]);
+    "show_if", "follow", "focus_x", "focus_y", "free_ratio", "columns", "target", "category", "categories", "items", "item_ids"]);
   const COL_FMT = ["font_family", "font_size", "font_weight", "font_style", "underline", "strike", "uppercase", "color", "text_bg",
     "align", "valign", "line_height", "letter_spacing", "shadow"];
   const anyFmt = (k) => k === "opacity" || k.startsWith("shadow");
@@ -801,6 +802,9 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         n > 1 ? h("span", { class: "pill" }, `${n} ausgewählt`) : null),
       field("Name", text(l, "name", { onChange: () => renderLayers() })),
       field("Bedingung", sel(l, "show_if", SHOW_IF, { onChange: onCh })),
+      l.type === "effect" ? null : field("Folgt auf Ebene (rückt nach oben, wenn diese weniger Platz braucht)", sel(l, "follow",
+        [["", "– fest positioniert –"], ...lay.layers.slice(0, lay.layers.indexOf(l)).filter((x) => x.type !== "effect").map((x) => [x.id, x.name || TYPE_LABEL[x.type]])],
+        { onChange: onCh })),
       field("Deckkraft", slider(l, "opacity", { onChange: onCh }))));
 
     const tabs = [];
@@ -1052,32 +1056,40 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     const draw = () => {
       body.innerHTML = "";
       const sizeKey = `${lay.width}x${lay.height}`;
-      const st = { preset: SIZE_PRESETS.some(([k]) => k === sizeKey) ? sizeKey : "custom" };
+      const pr = lay.purpose === "print";
+      const presets = pr ? [...PRINT_SIZES.map(([w, hh, n]) => [printSizeKey(w, hh), n]), ["custom", "Benutzerdefiniert"]] : SIZE_PRESETS;
+      const st = { preset: presets.some(([k]) => k === sizeKey) ? sizeKey : "custom" };
       const cats = app.data.categories.map((c) => [c.id, c.name]);
-      const ov = lay.purpose === "overlay";
+      const ov = lay.purpose === "overlay" || pr;
+      const mmSt = { w: toMm(lay.width), h: toMm(lay.height) };
       body.append(...[
         h("h4", { style: { marginTop: 0 } }, "Format"),
-        field("Größe", sel(st, "preset", SIZE_PRESETS, {
+        field("Größe", sel(st, "preset", presets, {
           onChange: (v) => {
             if (v === "custom") return;
             const [w, hh] = v.split("x").map(Number);
             lay.width = w; lay.height = hh; markDirty(); fit(); draw();
           },
         })),
+        pr ? h("div", { class: "two" },
+          field("Breite (mm)", num(mmSt, "w", { step: 0.25, onChange: (v) => { lay.width = mm(+v || 1); markDirty(); fit(); draw(); } })),
+          field("Höhe (mm)", num(mmSt, "h", { step: 0.25, onChange: (v) => { lay.height = mm(+v || 1); markDirty(); fit(); draw(); } }))) : null,
+        pr ? h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } },
+          `Druck-Layouts werden mit ${PRINT_DPI} dpi angelegt (${lay.width} × ${lay.height} px). Im Druckkarten-Editor (Block „Signage-Layout“) werden sie auf die Blockbreite skaliert und mit 300, 600 oder 1200 dpi gedruckt. Schriftgröße 1 pt = ${String(Math.round(PRINT_DPI / 72 * 10) / 10).replace(".", ",")} px.`) : null,
         h("div", { class: "two" },
-          field("Breite (px)", num(lay, "width", { onChange: () => { markDirty(); fit(); } })),
-          field("Höhe (px)", num(lay, "height", { onChange: () => { markDirty(); fit(); } }))),
+          field("Breite (px)", num(lay, "width", { onChange: () => { markDirty(); fit(); if (pr) draw(); } })),
+          field("Höhe (px)", num(lay, "height", { onChange: () => { markDirty(); fit(); if (pr) draw(); } }))),
         btn("Ebenen an Größe anpassen …", () => scaleLayersDialog(), "small"),
-        ov ? null : h("h4", null, "Hintergrund"),
-        ov ? null : field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
-        ov ? null : field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
+        ov && !pr ? null : h("h4", null, "Hintergrund"),
+        ov && !pr ? null : field("Hintergrundfarbe", color(lay, "background", { onChange: onCh })),
+        ov && !pr ? null : field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
         h("h4", null, "Verwendung"),
-        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["list", "Kategorie-Liste (alle Produkte einer Kategorie auf einer Folie)"], ["static", "Statisch (Plakat / eigene Folie)"], ["overlay", "Overlay (Deko über allen Layouts, solange seine Tags aktiv sind)"]], { onChange: () => { markDirty(); draw(); renderLayers(); renderPreviewBar(); scheduleRender(); } })),
-        field("Tags", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
-        h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, lay.purpose === "overlay"
+        field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["list", "Kategorie-Liste (alle Produkte einer Kategorie auf einer Folie)"], ["static", "Statisch (Plakat / eigene Folie)"], ["overlay", "Overlay (Deko über allen Layouts, solange seine Tags aktiv sind)"], ["print", "Druck-Layout (für Druckkarten, 1200 dpi, nicht auf Bildschirmen)"]], { onChange: () => { if (lay.purpose === "print") lay.dpi = PRINT_DPI; markDirty(); draw(); renderLayers(); renderPreviewBar(); scheduleRender(); } })),
+        pr ? null : field("Tags", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
+        pr ? null : h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, lay.purpose === "overlay"
           ? "Ein Overlay wird gezeigt, solange im Kalender einer dieser Tags aktiv ist – über jedem Produkt-Layout, in jedem Format angepasst."
           : "Ohne Tag: normales Layout. Mit Tag: wird nur verwendet, solange im Kalender dieser Tag aktiv ist (und ersetzt dann die normalen Layouts)."),
-        check(lay, "enabled", ov ? "Aktiv" : "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
+        pr ? null : check(lay, "enabled", ov ? "Aktiv" : "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
         ov ? null : field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: () => { markDirty(); shareInfo(); } })),
         ov ? null : shareBox,
         ov ? null : field("Anzeigen", sel(lay, "open_state", [["", "Immer"], ["open", "Nur während der Öffnungszeiten"], ["closed", "Nur außerhalb der Öffnungszeiten"]], { onChange: () => markDirty() })),
@@ -1144,7 +1156,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     check({ v: sampleHighlight }, "v", "als Aktion (−20 %)", { onChange: (v) => { sampleHighlight = v; scheduleRender(); } }),
     h("span", { class: "muted" }, "Raster"),
     h("select", { onchange: (e) => { snap = Number(e.target.value); } },
-      [["1", "aus"], ["10", "10 px"], ["20", "20 px"], ["40", "40 px"]].map(([v, l]) => h("option", { value: v, selected: v === "10" }, l))),
+      (lay.purpose === "print" ? [["1", "aus"], [String(mm(0.5)), "0,5 mm"], [String(mm(1)), "1 mm"], [String(mm(5)), "5 mm"]]
+        : [["1", "aus"], ["10", "10 px"], ["20", "20 px"], ["40", "40 px"]]).map(([v, l], i) => h("option", { value: v, selected: i === 1 }, l))),
     h("span", { class: "grow" }),
     exportSel);
 

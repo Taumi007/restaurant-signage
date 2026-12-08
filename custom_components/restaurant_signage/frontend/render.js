@@ -214,7 +214,7 @@ function layoutText(ctx, l, text, size) {
 function drawText(ctx, l, data) {
   let text = fillTemplate(l.text, data);
   if (l.uppercase) text = text.toUpperCase();
-  if (!text.trim()) return;
+  if (!text.trim()) return l.y;
   let size = l.font_size || 60;
   let res = layoutText(ctx, l, text, size);
   if (l.auto_shrink) {
@@ -265,6 +265,7 @@ function drawText(ctx, l, data) {
       if (l.strike) ctx.fillRect(lx, baseline - size * 0.3, w, t);
     }
   });
+  return y0 + res.height;
 }
 
 /**
@@ -277,7 +278,7 @@ function drawTags(ctx, l, data, opts = {}) {
   if (only.length) list = list.filter((t) => only.includes(t.key));
   const ph = !list.length && opts.placeholders;
   if (ph) list = [{ key: "", t: "Tags", en: "Tags", color: "", path: "" }];
-  if (!list.length) return;
+  if (!list.length) return l.y;
   const size = Number(l.font_size) || 40, style = l.style || "fill", icons = l.icons !== false;
   ctx.font = fontString(l, size);
   const padX = style === "text" ? 0 : size * 0.5, padY = style === "text" ? 0 : size * 0.28;
@@ -334,6 +335,7 @@ function drawTags(ctx, l, data, opts = {}) {
     }
     y += lh + gap;
   }
+  return y - gap;
 }
 
 /**
@@ -470,8 +472,16 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
     }
   }
   const ordered = resolveEffectLayers(combinedLayers(layout, overlays)).sort((a, b) => (a.type === "effect") - (b.type === "effect"));
-  for (const l of ordered) {
-    if (!opts.showHidden && !layerVisible(l, data)) continue;
+  // „folgt auf Ebene“: rückt um den Platz nach oben, den die Ebene darüber nicht braucht (kürzerer Text,
+  // keine Tags, kein Foto, ausgeblendet) – so bleiben Abstände in Textstapeln gleich
+  const ends = {};
+  for (const l0 of ordered) {
+    const ref = l0.follow && ends[l0.follow];
+    const dy = ref ? ref.end - ref.box : 0;
+    const l = dy ? { ...l0, y: l0.y + dy } : l0;
+    const end = { end: l.y + l.h, box: l0.y + l0.h }; // box: ursprüngliche Lage -> Verschiebungen addieren sich in Ketten
+    ends[l0.id] = end;
+    if (!opts.showHidden && !layerVisible(l, data)) { end.end = l.y; continue; }
     ctx.save();
     ctx.globalAlpha = l.opacity === undefined || l.opacity === null ? 1 : Number(l.opacity);
     if (l.rotation) {
@@ -515,6 +525,7 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
           const url = l.source === "media" ? media[l.media_id] : data && data.image;
           const img = await loadImage(url);
           if (!img) {
+            end.end = l.y;
             if (opts.placeholders) {
               ctx.fillStyle = "rgba(128,128,128,0.35)";
               ctx.fillRect(l.x, l.y, l.w, l.h);
@@ -538,13 +549,13 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
           break;
         }
         case "text":
-          drawText(ctx, l, data);
+          end.end = Math.max(l.y, drawText(ctx, l, data));
           break;
         case "list":
           drawList(ctx, l, data, opts);
           break;
         case "tags":
-          drawTags(ctx, l, data, opts);
+          end.end = Math.max(l.y, drawTags(ctx, l, data, opts));
           break;
       }
     } catch (e) {
