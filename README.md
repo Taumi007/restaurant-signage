@@ -68,8 +68,8 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
 * Eigener Layout-Zweck **„Druck-Layout“** (Layouts → **+ Druck-Layout**): wird nie auf Fernsehern gezeigt, sondern im
   Druckkarten-Editor (Block „Signage-Layout“) verwendet. Gestaltet wird in **1200 dpi** (1 mm = 47,24 px,
   1 pt = 16,7 px); Größe in den Layout-Einstellungen in mm, Raster in mm.
-* Vorlagen: **DIN hoch · 1 Produkt**, **DIN hoch · Drittel** (3 Produkte je Blatt), **DIN hoch · Viertel** (4 je Blatt),
-  **DIN quer · 1 Produkt**, **Highlight · Foto links/rechts** (190 × 80 mm, wie der Highlight-Block) und leer.
+* Vorlagen: **DIN hoch · Foto oben/unten**, **DIN hoch · Drittel** (3 Produkte je Blatt), **DIN hoch · Viertel · Foto
+  links/rechts** (4 je Blatt), **DIN quer · Foto links/rechts**, **Highlight · Foto links/rechts** (190 × 80 mm, wie der Highlight-Block) und leer.
   Ein halbiertes DIN-Blatt hat wieder dasselbe Seitenverhältnis – z. B. „Hochformat, 4 Produkte im Raster“ =
   Block mit „DIN quer · 1 Produkt“, 2 nebeneinander.
 * Neue Ebenen-Eigenschaft **„Folgt auf Ebene“** (für alle Layouts): die Ebene rückt um den Platz nach oben, den die

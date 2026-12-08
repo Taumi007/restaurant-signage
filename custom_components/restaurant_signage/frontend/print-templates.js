@@ -58,6 +58,7 @@ function fade(dir, x, y, w, h) {
   const g = { id: lid(), type: "rect", name: "Verlauf", radius: 0, show_if: "has_image" };
   if (dir === "r") return { ...g, x: x + w - Math.round(w * 0.22), y, w: Math.round(w * 0.22), h, fill: BG + "00", fill2: BG, gradient: "horizontal" };
   if (dir === "l") return { ...g, x, y, w: Math.round(w * 0.22), h, fill: BG, fill2: BG + "00", gradient: "horizontal" };
+  if (dir === "t") return { ...g, x, y, w, h: Math.round(h * 0.22), fill: BG, fill2: BG + "00", gradient: "vertical" };
   return { ...g, x, y: y + h - Math.round(h * 0.22), w, h: Math.round(h * 0.22), fill: BG + "00", fill2: BG, gradient: "vertical" };
 }
 
@@ -76,23 +77,30 @@ function rowLayout(name, wmm, hmm, { iw = 0.65, side = "L", k = 1, font, descLin
     layers: [photo(px, 0, pw, H), fade(side === "L" ? "r" : "l", px, 0, pw, H), ...stack] };
 }
 
-/** Hochformat: Foto oben, Text zentriert darunter. */
-function columnLayout(name, wmm, hmm, { ih = 0.55, k = 1.6, font } = {}) {
+/** Hochformat: Foto oben (pos "T") oder unten (pos "B"), Text zentriert im übrigen Bereich. */
+function columnLayout(name, wmm, hmm, { ih = 0.55, k = 1.6, font, pos = "T" } = {}) {
   const W = mm(wmm), H = mm(hmm), ph = Math.round(H * ih), pad = mm(16);
-  const stack = textStack({ x: pad, w: W - 2 * pad, y: ph + mm(6), k, font, align: "center", descLines: 4 });
+  const top = pos === "T", py = top ? 0 : H - ph, area = H - ph;
+  const stack = textStack({ x: pad, w: W - 2 * pad, y: 0, k, font, align: "center", descLines: 4 });
+  // im Textbereich senkrecht mittig, mindestens 6 mm Abstand zum Foto
+  const last = stack[stack.length - 1], dy = (top ? ph : 0) + Math.max(mm(6), Math.round((area - (last.y + last.h)) / 2));
+  for (const l of stack) l.y += dy;
   return { name, width: W, height: H, background: BG, purpose: "print", dpi: PRINT_DPI, enabled: true, tags: [],
     applies_to: { types: [], categories: [] },
-    layers: [photo(0, 0, W, ph), fade("b", 0, 0, W, ph), ...stack] };
+    layers: [photo(0, py, W, ph), fade(top ? "b" : "t", 0, py, W, ph), ...stack] };
 }
 
 /** Vorlagen für neue Druck-Layouts. font: Schriftfamilie (z. B. "Frutiger LT Std"), sonst serifenlos. */
 export function printTemplates(font = "sans-serif") {
   const o = { font };
   return [
-    ["din_p1", "DIN hoch · 1 Produkt", () => columnLayout("DIN hoch · 1 Produkt", 210, 297, o)],
+    ["din_p1", "DIN hoch · Foto oben", () => columnLayout("DIN hoch · Foto oben", 210, 297, o)],
+    ["din_p1b", "DIN hoch · Foto unten", () => columnLayout("DIN hoch · Foto unten", 210, 297, { ...o, pos: "B" })],
     ["din_p3", "DIN hoch · Drittel (3 Produkte je Blatt)", () => rowLayout("DIN hoch · Drittel", 210, 99, { ...o, iw: 0.5, k: 1.1, descLines: 4 })],
-    ["din_p4", "DIN hoch · Viertel (4 Produkte je Blatt)", () => rowLayout("DIN hoch · Viertel", 210, 74.25, { ...o, iw: 0.5, k: 0.95, descLines: 3 })],
-    ["din_l1", "DIN quer · 1 Produkt", () => rowLayout("DIN quer · 1 Produkt", 297, 210, { ...o, iw: 0.56, k: 1.7, descLines: 6 })],
+    ["din_p4", "DIN hoch · Viertel · Foto links", () => rowLayout("DIN hoch · Viertel · Foto links", 210, 74.25, { ...o, iw: 0.5, k: 0.95, descLines: 3 })],
+    ["din_p4r", "DIN hoch · Viertel · Foto rechts", () => rowLayout("DIN hoch · Viertel · Foto rechts", 210, 74.25, { ...o, iw: 0.5, k: 0.95, descLines: 3, side: "R" })],
+    ["din_l1", "DIN quer · Foto links", () => rowLayout("DIN quer · Foto links", 297, 210, { ...o, iw: 0.56, k: 1.7, descLines: 6 })],
+    ["din_l1r", "DIN quer · Foto rechts", () => rowLayout("DIN quer · Foto rechts", 297, 210, { ...o, iw: 0.56, k: 1.7, descLines: 6, side: "R" })],
     ["hl_l", "Highlight · Foto links (190 × 80 mm)", () => rowLayout("Highlight · Foto links", 190, 80, { ...o, iw: 0.65, side: "L", descLines: 4 })],
     ["hl_r", "Highlight · Foto rechts (190 × 80 mm)", () => rowLayout("Highlight · Foto rechts", 190, 80, { ...o, iw: 0.65, side: "R", descLines: 4 })],
     ["empty", "Leer (DIN hoch)", () => ({ name: "Neues Druck-Layout", width: mm(210), height: mm(297), background: "#ffffff", purpose: "print",
