@@ -643,6 +643,17 @@ def layout_needs_photo(lay: dict[str, Any]) -> bool:
     return False
 
 
+def _image_shape(data: dict[str, Any], item: dict[str, Any]) -> str | None:
+    """'portrait' or 'landscape' for the item's photo, None when unknown."""
+    if not item.get("image_id"):
+        return None
+    img = _by_id(data.get("media", []), item.get("image_id"))
+    w, h = (img or {}).get("width") or 0, (img or {}).get("height") or 0
+    if not w or not h:
+        return None
+    return "portrait" if h > w else "landscape"
+
+
 def layout_candidates(
     data: dict[str, Any], item: dict[str, Any], width: int, height: int, purpose: str = "item",
     themes: set[str] | None = None,
@@ -661,6 +672,20 @@ def layout_candidates(
         lay for lay in layouts
         if not (lay.get("applies_to") or {}).get("requires") or str(item.get((lay.get("applies_to") or {}).get("requires")) or "").strip()
     ]
+    # layouts marked for a photo format (Hoch / Quer / ohne Foto); unmarked = suits every product
+    shape = _image_shape(data, item)
+
+    def fits_photo(lay: dict[str, Any]) -> bool:
+        want = (lay.get("applies_to") or {}).get("image") or ""
+        if not want:
+            return True
+        if not item.get("image_id"):
+            return want == "none"
+        if want == "none":
+            return False
+        return shape is None or want == shape
+
+    layouts = [lay for lay in layouts if fits_photo(lay)] or layouts
     if not layouts:
         return []
     themes = themes or set()

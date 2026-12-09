@@ -1097,6 +1097,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         ov ? null : field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
         ov ? null : field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
         ov || lay.purpose === "list" || lay.purpose === "static" ? null : field("Nur für Produkte mit", sel(lay.applies_to, "requires", [["", "– keine Bedingung –"], ["long_description", "Langtext"], ["origin", "Herkunft / Produzent"]], { onChange: () => markDirty() })),
+        ["item", "highlight"].includes(lay.purpose || "item") ? field("Geeignet für Produktfotos im", sel(lay.applies_to, "image", [["", "Hoch- und Querformat (alle)"], ["portrait", "Hochformat"], ["landscape", "Querformat"], ["none", "keins – nur Produkte ohne Foto"]], { onChange: () => markDirty() })) : null,
       ].filter(Boolean));
     };
     draw(); shareInfo();
