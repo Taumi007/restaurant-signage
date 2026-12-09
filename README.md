@@ -74,7 +74,9 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
   Block mit „DIN quer · 1 Produkt“, 2 nebeneinander.
 * Neue Ebenen-Eigenschaft **„Folgt auf Ebene“** (für alle Layouts): die Ebene rückt um den Platz nach oben, den die
   gewählte Ebene darüber nicht braucht (kürzerer Name, einzeilige Beschreibung, keine Tags, kein Foto) – Textstapel
-  wie Kategorie → Name → Linie → Tags → Beschreibung → Preis bleiben so ohne Lücken. Die Vorlagen nutzen das.
+  wie Kategorie → Name → Linie → Tags → Beschreibung → Preis bleiben so ohne Lücken. Optional – die Vorlagen nutzen
+  feste Rahmen: jeder Text bleibt in seinem Rahmen (zu lange Namen werden verkleinert, Beschreibungen nach der
+  eingestellten Zeilenzahl gekürzt).
 
 ### Tags (Advent, Ostern, …) und Overlays
 

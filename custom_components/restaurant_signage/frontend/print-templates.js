@@ -22,13 +22,13 @@ const lid = () => "p" + (++seq).toString(36) + Math.random().toString(36).slice(
 
 /**
  * Textstapel wie im Highlight-Block: Kategorie, Name, Linie, Tags, Beschreibung, Preis.
- * Jede Ebene „folgt“ der vorherigen – kürzere Namen/Texte lassen keine Lücken.
  */
 function textStack(o) {
   const { x, w, y, k, font, align = "left", nameLines = 2, descLines = 5 } = o;
   const F = (pt) => Math.round(pt * k * PT);
   const out = [];
-  const add = (l) => { const id = lid(); out.push({ id, ...l, follow: out.length ? out[out.length - 1].id : "" }); return l; };
+  // feste Rahmen: jeder Text bleibt in seinem Rahmen (kein „Folgt auf Ebene“)
+  const add = (l) => { out.push({ id: lid(), ...l }); return l; };
   const fc = F(9), fn = F(22), ft = F(8), fd = F(9.5), fp = F(23);
   let cy = y;
   add({ type: "text", name: "Kategorie", text: "{category}", x, y: cy, w, h: Math.round(fc * 1.3), font_family: font, font_size: fc, font_weight: "400",
