@@ -1127,13 +1127,16 @@ function startEditor(host, getHass) {
         const l1 = tr(it, "price_label"), l2 = it.price2 != null ? tr(it, "price2_label") : "";
         if (!l2) continue;
         const key = `${normU(l1)}|${normU(l2)}`;
-        if (!two.has(key)) two.set(key, { l1, l2, n1: normU(l1), n2: normU(l2), rows: [] });
+        if (!two.has(key)) two.set(key, { l1, l2, n1: normU(l1), n2: normU(l2), rows: [], cnt: 0 });
+        two.get(key).cnt++;
       }
       for (const it of seg) {
         const l1 = tr(it, "price_label"), l2 = it.price2 != null ? tr(it, "price2_label") : "";
         if (l2) { two.get(`${normU(l1)}|${normU(l2)}`).rows.push({ it, c: 0 }); continue; }
-        // Einzelgröße: in die erste Tabelle, deren Spaltenkopf passt – Spalte 1 oder 2, die andere Zelle bleibt leer
-        const n = normU(l1), g = merge && n ? [...two.values()].find((x) => x.n1 === n || x.n2 === n) : null;
+        // Einzelgröße: in die passende Tabelle mit den meisten Zwei-Größen-Produkten (Gleichstand: die erste) –
+        // Spalte 1 oder 2, die andere Zelle bleibt leer. So bestimmt die Sortierung nur die Reihenfolge der Tabellen.
+        const n = normU(l1);
+        const g = merge && n ? [...two.values()].filter((x) => x.n1 === n || x.n2 === n).reduce((a, x) => (!a || x.cnt > a.cnt ? x : a), null) : null;
         if (g) g.rows.push({ it, c: g.n1 === n ? 1 : 2 }); else rest.push(it);
       }
       const pc = (it, v) => `<span class="p">${fp(it, v)}</span>`;
