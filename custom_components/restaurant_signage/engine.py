@@ -975,6 +975,7 @@ def build_playlist(
                 and (i.get("category") == slide.get("category") or (
                     not slide.get("category") and slide.get("item_type") in (None, "", i.get("type"))
                 ))
+                and (not slide.get("only_with_image") or i.get("image_id"))
             ]
             members.sort(key=lambda i: (i.get("sort", 0) or 0, i.get("name", "")))
             base_slides.extend(item_slide(i, slide) for i in members)
@@ -998,6 +999,8 @@ def build_playlist(
         if kind == "category":
             cat = _by_id(data.get("categories", []), slide.get("category"))
             why["text"] += f" · Kategorie {cat.get('name', '') if cat else 'alle'}"
+            if slide.get("only_with_image"):
+                why["text"] += " · nur mit Foto"
         elif kind == "category_list":
             why["text"] += " · Kategorie als Liste"
         for added in base_slides[count:]:
