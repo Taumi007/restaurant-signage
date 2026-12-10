@@ -36,10 +36,17 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 
 ## Druckkarten
 
-- **Direkt drucken aus der App** (ohne Browser-Druckdialog): PDF in der App erzeugen und per IPP (AirPrint /
-  IPP Everywhere) von Home Assistant an den Netzwerkdrucker schicken; Kopien, Papierformat, Duplex, Farbe als
-  Auswahl in der App. Das Datum „zuletzt gedruckt“ würde erst beim tatsächlichen Senden gesetzt – Grundlage für
-  einen Hinweis „Druckkarte veraltet“. Aufwändig: die PDF-Erzeugung ohne Druckdialog ist der große Teil.
+- **Zwei Druck-Buttons** im Druckkarten-Editor:
+  - **„Drucken / PDF“** wie bisher: öffnet den Druckdialog des Browsers.
+  - **„Direkt-Druck“**: schickt die Karte ohne Dialog an den Netzwerkdrucker (per IPP von Home Assistant aus).
+    - Druckeinstellungen (Drucker, Papierformat, Duplex, Farbe, Fach …) global festgelegt, pro Dokument überschreibbar.
+    - Muss in den Dokumenteneinstellungen **freigeschaltet** werden – z. B. der A0-Schaukasten bleibt ohne Direkt-Druck.
+    - Beim Drücken nur eine Abfrage: **Anzahl Kopien**, mit pro Dokument voreinstellbarem Vorschlag
+      (Tischaufsteller immer mit derselben Anzahl).
+    - Braucht eine PDF ohne Browser-Dialog: die App rendert die Seiten selbst (als Bild in Druckauflösung je Seite).
+  - Das Datum „zuletzt gedruckt“ wird erst beim Direkt-Druck gesetzt (Grundlage für „Druckkarte veraltet“).
+- **Sprechender Dateiname** für PDF/Druckauftrag: mindestens Druckdatum + Dokumentname,
+  z. B. „2026-12-10 Speisekarte A4.pdf“.
 
 ## Erledigt
 
