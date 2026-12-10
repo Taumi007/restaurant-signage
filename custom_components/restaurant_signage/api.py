@@ -107,8 +107,10 @@ class CollectionItemView(HomeAssistantView):
         obj = sig.store.get(coll, obj_id)
         if obj is None:
             return self.json_message("not found", HTTPStatus.NOT_FOUND)
-        # files stay until the trash entry expires or is deleted for good
+        # originals stay until the trash entry expires (restore re-creates the optimized image)
         sig.store.delete(coll, obj_id)
+        if coll == "media":
+            await sig.async_media_deleted([obj])
         trash = sig.data.get("trash") or []
         return self.json({"deleted": obj_id, "trash_id": trash[-1]["id"] if trash else None})
 
@@ -312,6 +314,8 @@ async def _act_trash_restore(view, sig, body: dict):
         entry = sig.store.restore(body.get("id", ""))
     except ValueError as err:
         return view.json_message(str(err), HTTPStatus.BAD_REQUEST)
+    if entry["coll"] == "media":
+        await sig.async_media_restored(entry["obj"])
     return view.json({"ok": True, "coll": entry["coll"], "obj_id": entry["obj"].get("id")})
 
 

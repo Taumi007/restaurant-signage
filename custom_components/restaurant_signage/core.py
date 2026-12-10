@@ -83,6 +83,54 @@ class Signage:
         created = await self.hass.async_add_executor_job(media_util.ensure_thumbs, self.media_dir, names)
         if created:
             _LOGGER.info("%s Vorschaubilder erzeugt", created)
+        await self.async_clean_media()
+
+    def _media_keep(self) -> set[str]:
+        """Files in the media folder that are still needed (active media, videos in the trash)."""
+        objs = list(self.data["media"]) + [
+            (t.get("obj") or {}) for t in self.data.get("trash", []) if t.get("coll") == "media"
+            and (t.get("obj") or {}).get("kind") == "video"]
+        return {n for o in objs for n in (o.get("optimized"), o.get("poster")) if n}
+
+    async def async_clean_media(self) -> int:
+        """Delete optimized images / thumbnails that no media entry uses any more."""
+        from . import media as media_util
+
+        removed = await self.hass.async_add_executor_job(media_util.remove_orphans, self.media_dir, self._media_keep())
+        if removed:
+            _LOGGER.info("%s verwaiste optimierte Mediendateien gelöscht", removed)
+        return removed
+
+    async def async_media_deleted(self, objs: list[dict[str, Any]]) -> None:
+        """A deleted image keeps only its original (for restoring); the optimized file goes right away."""
+        from . import media as media_util
+
+        names = [o.get("optimized") for o in objs if o.get("kind") != "video" and o.get("original")]
+        names += [h for o in objs if o.get("kind") != "video" for h in o.get("history", [])]
+        if names:
+            await self.hass.async_add_executor_job(media_util.remove_files, self.media_dir, names)
+
+    async def async_media_restored(self, obj: dict[str, Any]) -> None:
+        """Re-create the optimized image of a restored media entry from its original."""
+        from . import media as media_util
+
+        if obj.get("kind") == "video" or not obj.get("original"):
+            return
+        if obj.get("optimized") and os.path.isfile(os.path.join(self.media_dir, obj["optimized"])):
+            return
+        settings = self.data["settings"]
+        try:
+            res = await self.hass.async_add_executor_job(
+                media_util.process_image, os.path.join(self.original_dir, obj["original"]), self.media_dir,
+                obj.get("edit") or {}, int(settings.get("image_max_long_edge", 3840)), int(settings.get("image_quality", 82)),
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Bild %s konnte nicht wiederhergestellt werden: %s", obj.get("name"), err)
+            return
+        entry = self.store.get("media", obj.get("id"))
+        if entry is not None:
+            entry.update({"optimized": res["file"], "width": res["width"], "height": res["height"], "bytes": res["bytes"]})
+            self.store.save()
 
     async def async_unload(self) -> None:
         """Stop timers and persist data."""

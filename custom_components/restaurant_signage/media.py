@@ -179,3 +179,24 @@ def remove_files(directory: str, names: list[str]) -> None:
                 os.remove(path)
             except FileNotFoundError:
                 pass
+
+
+def remove_orphans(media_dir: str, keep: set[str]) -> int:
+    """Delete optimized files / posters / thumbnails no media entry refers to any more. Returns the count."""
+    removed = 0
+    keep_thumbs = {thumb_name(n) for n in keep if n}
+    for directory, wanted in ((media_dir, keep), (os.path.join(media_dir, THUMB_DIR), keep_thumbs)):
+        try:
+            names = os.listdir(directory)
+        except FileNotFoundError:
+            continue
+        for name in names:
+            path = os.path.join(directory, name)
+            if name in wanted or name.startswith(".") or not os.path.isfile(path):
+                continue  # sub folders (fonts, thumbs) and referenced files stay
+            try:
+                os.remove(path)
+                removed += 1
+            except OSError:
+                continue
+    return removed
