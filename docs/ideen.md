@@ -27,6 +27,20 @@ Offene Wünsche, die noch nicht umgesetzt sind.
   (Homepage, Speisekarte, Bewertungen, Reservierung, WLAN …). Ziel fest eingetragen oder als Datenfeld
   (z. B. Produkt-Link), Farbe/Hintergrund einstellbar, ohne externen Dienst erzeugt.
 
+## Produkte
+
+- **Saison-Produkte** mit **mehreren Datumsbereichen** (z. B. Spargelwochen jedes Jahr zu anderer Zeit, Martinigansl,
+  Glühwein): außerhalb der Bereiche automatisch inaktiv – auf Fernsehern und in Druckkarten.
+- **Produkte nicht drucken** (temporäre Produkte): Einstellung am Produkt „Erscheint auf: Fernseher und Druck /
+  nur Fernseher / nur Druck“ – Druckkarten lassen „nur Fernseher“ automatisch weg, ohne Abwählen in jedem Block.
+
+## Druckkarten
+
+- **Direkt drucken aus der App** (ohne Browser-Druckdialog): PDF in der App erzeugen und per IPP (AirPrint /
+  IPP Everywhere) von Home Assistant an den Netzwerkdrucker schicken; Kopien, Papierformat, Duplex, Farbe als
+  Auswahl in der App. Das Datum „zuletzt gedruckt“ würde erst beim tatsächlichen Senden gesetzt – Grundlage für
+  einen Hinweis „Druckkarte veraltet“. Aufwändig: die PDF-Erzeugung ohne Druckdialog ist der große Teil.
+
 ## Erledigt
 
 - Datenfeld „Stand des Drucks“: `{stand}` / `{heute}` in Druckkarten-Texten (1.30.0b1).
