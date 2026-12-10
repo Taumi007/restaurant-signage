@@ -16,6 +16,11 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Videos **innerhalb von Layouts** (z. B. Produktvideo als Ebene) – bisher nur als ganze Folie
   (Präsentation, Kalender-Plakat); in Layouts erscheint ein Video als Standbild.
 
+## Kalender / Events
+
+- **Event duplizieren** direkt im Bearbeiten-Dialog: ein neues Event auf Basis des gerade geöffneten anlegen.
+  (In der Kalenderansicht per Rechtsklick und in der Event-Liste gibt es „Duplizieren“ schon.)
+
 ## Erledigt
 
 - Datenfeld „Stand des Drucks“: `{stand}` / `{heute}` in Druckkarten-Texten (1.30.0b1).
