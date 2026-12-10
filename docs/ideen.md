@@ -43,6 +43,12 @@ Offene Wünsche, die noch nicht umgesetzt sind.
     - Muss in den Dokumenteneinstellungen **freigeschaltet** werden – z. B. der A0-Schaukasten bleibt ohne Direkt-Druck.
     - Beim Drücken nur eine Abfrage: **Anzahl Kopien**, mit pro Dokument voreinstellbarem Vorschlag
       (Tischaufsteller immer mit derselben Anzahl).
+    - **Papier-Hinweis:** pro Dokument das Papier festlegen (z. B. „Karton 250 g, A4“, Fach). Vor dem Senden
+      erscheint „Bitte … einlegen“, wenn es vom zuletzt verwendeten bzw. vom Drucker gemeldeten Papier abweicht
+      (IPP meldet Format/Sorte je Fach); danach optional „Wieder Normalpapier einlegen“.
+    - Drucker: HP Color LaserJet MFP M283fdn („Drucker“, Raum Theke, 10.80.10.26) – AirPrint/IPP, bis A4,
+      automatischer Duplex. In HA über die HP-Integration eingebunden (Status, Toner) – Status vor dem Senden
+      prüfen (aus, Papierstau, Papier leer) und als Meldung anzeigen.
     - Braucht eine PDF ohne Browser-Dialog: die App rendert die Seiten selbst (als Bild in Druckauflösung je Seite).
   - Das Datum „zuletzt gedruckt“ wird erst beim Direkt-Druck gesetzt (Grundlage für „Druckkarte veraltet“).
 - **Sprechender Dateiname** für PDF/Druckauftrag: mindestens Druckdatum + Dokumentname,
