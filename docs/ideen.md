@@ -21,6 +21,12 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - **Event duplizieren** direkt im Bearbeiten-Dialog: ein neues Event auf Basis des gerade geöffneten anlegen.
   (In der Kalenderansicht per Rechtsklick und in der Event-Liste gibt es „Duplizieren“ schon.)
 
+## QR-Codes
+
+- **QR-Code als Ebene** in Layouts (Fernseher) und als Element in Druckkarten: Link zu einer Webseite
+  (Homepage, Speisekarte, Bewertungen, Reservierung, WLAN …). Ziel fest eingetragen oder als Datenfeld
+  (z. B. Produkt-Link), Farbe/Hintergrund einstellbar, ohne externen Dienst erzeugt.
+
 ## Erledigt
 
 - Datenfeld „Stand des Drucks“: `{stand}` / `{heute}` in Druckkarten-Texten (1.30.0b1).
