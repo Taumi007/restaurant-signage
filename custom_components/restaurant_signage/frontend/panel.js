@@ -759,6 +759,9 @@ class SignagePanel extends HTMLElement {
     // geplante Preisänderung direkt in der jeweiligen Preisspalte
     const schedIn = (i, k) => plannedPrices(i).filter((e) => num_(e[k]) !== null).map((e) => h("div", null, h("span", { class: "sched", style: { marginLeft: 0 }, title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
       ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e[k])}`)));
+    const dm = (v) => (v ? v.slice(8, 10).replace(/^0/, "") + "." + v.slice(5, 7).replace(/^0/, "") + "." + v.slice(2, 4) : "…");
+    const whereOf = (i) => [i.show_on === "tv" ? "nur TV" : i.show_on === "print" ? "nur Druck" : "",
+      ...(i.seasons || []).filter((r) => r && (r.from || r.to)).map((r) => `${dm(r.from)}–${dm(r.to)}`)].filter(Boolean).join(" · ");
     const COLS = [
       { k: "photo", l: "Foto", sort: (i) => (hasPhoto(i) ? 0 : 1),
         cell: (i) => { const m = this.mediaById(i.image_id); return m ? this.thumbImg(m, { class: "thumb" }) : h("div", { class: "thumb" }); } },
@@ -793,10 +796,11 @@ class SignagePanel extends HTMLElement {
       { k: "tags", l: "Tags", sort: (i) => tagsOf(i).join(", ") || null, cell: (i) => tagsOf(i).map((t) => this.tagPill(t, { paddingRight: "10px", marginRight: "4px", fontSize: "11px" })) },
       { k: "badge", l: "Badge", sort: (i) => badgeOf(i) || null, cell: (i) => (badgeOf(i) ? h("span", { class: "badge-pill" }, badgeOf(i)) : "") },
       { k: "sort", l: "Sortierung", sort: (i) => num_(i.sort), cell: (i) => (i.sort ?? "") },
+      { k: "where", l: "Wo & wann", sort: (i) => whereOf(i) || null, cell: (i) => whereOf(i) },
       { k: "active", l: "Aktiv", sort: (i) => (i.active === false ? 1 : 0),
         cell: (i) => h("input", { type: "checkbox", checked: i.active !== false, onchange: (e) => this.save("items", { id: i.id, active: e.target.checked }) }) },
     ];
-    const DEFAULT_COLS = ["photo", "name", "category", "price", "price2", "allergens", "tags", "badge", "active"];
+    const DEFAULT_COLS = ["photo", "name", "category", "price", "price2", "allergens", "tags", "badge", "where", "active"];
     let cols = ls("signage_item_cols", DEFAULT_COLS).filter((k) => COLS.some((c) => c.k === k));
     // 1.27.0b3: "2. Preis" is shown by default – add it once to column sets saved before
     if (ls("signage_item_cols_v", 0) < 2) {
@@ -1425,6 +1429,38 @@ class SignagePanel extends HTMLElement {
     return box;
   }
 
+  /** „Erscheint auf“ (Fernseher/Druck) und Saison-Zeiträume eines Produkts. */
+  seasonBox(it) {
+    const box = h("div");
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const nextYear = (v) => { if (!v) return ""; const d = new Date(v + "T12:00:00"); d.setFullYear(d.getFullYear() + 1); return iso(d); };
+    const render = () => {
+      box.innerHTML = "";
+      const list = (it.seasons = (it.seasons || []).filter((r) => r));
+      const today = iso(new Date());
+      const rows = list.map((r, i) => {
+        const state = !r.from && !r.to ? "" : (r.to && r.to < today) ? "vorbei" : (r.from && r.from > today) ? "kommt" : "läuft";
+        return h("div", { class: "row", style: { gap: "8px", alignItems: "center", marginBottom: "6px", flexWrap: "wrap" } },
+          h("span", { class: "muted" }, "von"), text(r, "from", { type: "date" }),
+          h("span", { class: "muted" }, "bis"), text(r, "to", { type: "date" }),
+          state ? h("span", { class: "pill" + (state === "läuft" ? " ok" : "") }, state) : null,
+          iconBtn(I.copy, "Duplizieren (ein Jahr später)", () => { list.splice(i + 1, 0, { from: nextYear(r.from), to: nextYear(r.to) }); render(); }),
+          iconBtn(I.del, "Zeitraum entfernen", () => { list.splice(i, 1); render(); }));
+      });
+      box.append(
+        field("Erscheint auf", sel(it, "show_on", [["", "Fernseher und Druck"], ["tv", "nur Fernseher (wird nie gedruckt)"], ["print", "nur Druck (nie auf den Fernsehern)"]], { onChange: render })),
+        h("div", { class: "field" }, h("span", { class: "lbl" }, "Saison (Zeiträume mit Jahr)")),
+        ...rows,
+        h("div", { class: "row", style: { gap: "8px", marginBottom: "4px" } },
+          btn("+ Zeitraum hinzufügen", () => { list.push({ from: today, to: "" }); render(); }, "small")),
+        h("p", { class: "muted", style: { fontSize: "12px", margin: "4px 0 0" } }, list.length
+          ? "Saisonprodukt: auf den Fernsehern nur in diesen Zeiträumen. In Speisekarten-Listen wird es nie gedruckt, lässt sich aber ausdrücklich auswählen (z. B. Aktionsflyer, Highlight)."
+          : "Ohne Zeitraum: ganzjährig. Mehrere Zeiträume möglich, z. B. Advent und Ostern."));
+    };
+    render();
+    return box;
+  }
+
   editItem(item) {
     const it = clone(item);
     const imgBox = h("div");
@@ -1523,6 +1559,7 @@ class SignagePanel extends HTMLElement {
         field("Badge", text(it, "badge", { placeholder: "NEU" })), field("Sortierung", num(it, "sort"))),
       this.allergenField(it),
       check(it, "active", "Aktiv (wird angezeigt)", { invert: false }),
+      h("h3", { class: "sec" }, "Wo & wann"), this.seasonBox(it),
       h("h3", { class: "sec" }, "Preisverlauf"), this.priceHistoryBox(it));
     if (it.active === undefined) it.active = true;
     const orig = { price: num_(item.price), price2: num_(item.price2) };
@@ -1534,6 +1571,8 @@ class SignagePanel extends HTMLElement {
         if (num_(it.price) !== orig.price || num_(it.price2) !== orig.price2 || !(it.price_history || []).length) {
           setPriceEntry(it, { valid_from: todayIso(), price: num_(it.price), price2: num_(it.price2), label: item.id ? "Direkte Änderung" : "Erstanlage" });
         }
+        it.seasons = (it.seasons || []).filter((r) => r && (r.from || r.to));
+        if (it.seasons.some((r) => r.from && r.to && r.from > r.to)) { this.toast("Saison: „von“ liegt nach „bis“", true); return; }
         syncPrice(it);
         await this.save("items", it); close(); this.render();
       }, "primary"],

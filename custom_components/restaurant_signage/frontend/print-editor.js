@@ -527,8 +527,10 @@ function startEditor(host, getHass) {
     mediaById = Object.fromEntries(DATA.media.map((m) => [m.id, m]));
     buildFonts();
   }
-  const active = (i) => i && i.active !== false;
-  const itemsOf = (cat) => DATA.items.filter((i) => i.category === cat && active(i)).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+  // „Erscheint auf: nur Fernseher“ wird nie gedruckt; Saisonprodukte nur, wenn sie ausdrücklich ausgewählt sind (z. B. Aktionsflyer)
+  const active = (i) => i && i.active !== false && i.show_on !== "tv";
+  const seasonal = (i) => (i.seasons || []).some((r) => r && (r.from || r.to));
+  const itemsOf = (cat) => DATA.items.filter((i) => i.category === cat && active(i) && !seasonal(i)).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
   const tr = (o, k) => (S.lang === "en" && o && o[k + "_en"]) || (o && o[k]) || "";
   const missingEn = (o, k) => S.lang === "en" && o && o[k] && !o[k + "_en"];
   function priceAt(it) {
@@ -981,14 +983,14 @@ function startEditor(host, getHass) {
       if (!b.item) return null;
       const it = byId[b.item];
       out.total = 1; out.shown = active(it) ? 1 : 0;
-      if (!it) out.gone.push("Produkt " + b.item + " (gelöscht)"); else if (!active(it)) out.off.push(it.name + " (inaktiv)");
+      if (!it) out.gone.push("Produkt " + b.item + " (gelöscht)"); else if (!active(it)) out.off.push(it.name + (it.show_on === "tv" ? " (nur Fernseher)" : " (inaktiv)"));
     } else if (LISTS.includes(b.t) || b.t === "hl" || b.t === "lay") {
       if (b.t === "lay" && b.lay && !layById(b.lay)) out.gone.push("Druck-Layout gelöscht");
       out.shown = blockItems(b).filter((i) => !i.gap).length;
       if (b.ids) {
         const refs = b.ids.filter((id) => id !== "|");
         out.total = refs.length;
-        for (const id of refs) { const it = byId[id]; if (!it) out.gone.push(`Produkt ${id} (gelöscht)`); else if (!active(it)) out.off.push(it.name + " (inaktiv)"); }
+        for (const id of refs) { const it = byId[id]; if (!it) out.gone.push(`Produkt ${id} (gelöscht)`); else if (!active(it)) out.off.push(it.name + (it.show_on === "tv" ? " (nur Fernseher)" : " (inaktiv)")); }
         for (const id of b.exclude || []) if (byId[id] && refs.includes(id) && active(byId[id])) out.off.push(byId[id].name + " (abgewählt)");
       } else {
         if (b.cat && !catById[b.cat]) out.gone.push("Kategorie gelöscht");
@@ -1957,7 +1959,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const cats = DATA.categories.slice().sort((a, c) => (a.sort ?? 0) - (c.sort ?? 0));
     const groups = cats.map((c) => {
       const its = DATA.items.filter((i) => i.category === c.id).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-      return its.length ? `<optgroup label="${esc(c.name)}">${its.map((i) => `<option value="${i.id}"${i.id === cur ? " selected" : ""}>${esc(i.name)}${active(i) ? "" : " (inaktiv)"}</option>`).join("")}</optgroup>` : "";
+      return its.length ? `<optgroup label="${esc(c.name)}">${its.map((i) => `<option value="${i.id}"${i.id === cur ? " selected" : ""}>${esc(i.name)}${i.show_on === "tv" ? " (nur Fernseher)" : !active(i) ? " (inaktiv)" : seasonal(i) ? " (Saison)" : ""}</option>`).join("")}</optgroup>` : "";
     }).join("");
     return (placeholder ? `<option value="">${placeholder}</option>` : "") + groups;
   }

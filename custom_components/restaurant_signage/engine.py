@@ -488,6 +488,20 @@ PROMO_MODES = ("promo_items", "promo_cat")
 HIGHLIGHT_MODES = ("highlight", *PROMO_MODES)
 
 
+def in_season(item: dict[str, Any], today: date) -> bool:
+    """Seasonal product: only within one of its date ranges (``seasons``: [{from, to}] ISO dates). No ranges = always."""
+    ranges = [r for r in item.get("seasons") or [] if isinstance(r, dict) and (r.get("from") or r.get("to"))]
+    if not ranges:
+        return True
+    day = today.isoformat()
+    return any((r.get("from") or "0000") <= day <= (r.get("to") or "9999") for r in ranges)
+
+
+def on_tv(item: dict[str, Any] | None, today: date) -> bool:
+    """Product shown on the TVs: active, not "nur Druck" and in season."""
+    return item is not None and item.get("active", True) is not False and item.get("show_on") != "print" and in_season(item, today)
+
+
 def event_item_ids(ev: dict[str, Any], data: dict[str, Any]) -> list[str]:
     """Items an highlight/promotion event applies to (category promotions are dynamic)."""
     if ev.get("mode") == "promo_cat":
@@ -811,7 +825,8 @@ def build_playlist(
     group_id = group["id"] if group else None
     events = display_events(data, now, display)
     themes = active_themes(events)
-    sd_fields = special_day_fields(settings, now.date())
+    today = now.date()
+    sd_fields = special_day_fields(settings, today)
     oh_fields = opening_hours_fields(settings)
     if sd_fields["special_days"]:
         themes.add(SPECIAL_TAG)  # automatic tag while special days are coming up
@@ -945,7 +960,7 @@ def build_playlist(
             cats = [c for c in cats if (c.get("type") or "food") == slide["item_type"]]
         out = []
         for cat in cats:
-            members = [i for i in data.get("items", []) if i.get("active", True) and i.get("category") == cat.get("id")]
+            members = [i for i in data.get("items", []) if on_tv(i, today) and i.get("category") == cat.get("id")]
             if not members:
                 continue
             members.sort(key=lambda i: (i.get("sort", 0) or 0, i.get("name", "")))
@@ -991,12 +1006,12 @@ def build_playlist(
         count = len(base_slides)
         if kind == "item":
             item = items_by_id.get(slide.get("item_id"))
-            if item and item.get("active", True):
+            if on_tv(item, today):
                 base_slides.append(item_slide(item, slide))
         elif kind == "category":
             members = [
                 i for i in data.get("items", [])
-                if i.get("active", True)
+                if on_tv(i, today)
                 and (i.get("category") == slide.get("category") or (
                     not slide.get("category") and slide.get("item_type") in (None, "", i.get("type"))
                 ))
@@ -1065,7 +1080,7 @@ def build_playlist(
             hl_slides = []
             for item_id in event_item_ids(ev, data):
                 item = items_by_id.get(item_id)
-                if item and item.get("active", True):
+                if on_tv(item, today):
                     extra = item_slide(item, {"duration": ev.get("duration")})
                     extra["why"] = {"src": "promo" if ev.get("mode") in PROMO_MODES else "highlight",
                                     "text": f"Kalender „{ev.get('title', '')}“ · {_every_text(every)}"}
