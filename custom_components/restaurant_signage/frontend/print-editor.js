@@ -2,6 +2,7 @@
 // Eigenes HA-Panel ohne Seitenleisten-Eintrag, läuft in einem iframe (embed_iframe) -> eigenes Dokument:
 // globale Styles, @page und window.print() betreffen nur die Karte. Daten live über restaurant_signage/subscribe.
 import { loadFonts, renderToCanvas, englishItemFields, categoryFields } from "./render.js";
+import { qrSvg, qrPayload, qrLabel, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { priceEntryAt, formatNumber, formatPrice, PRICE_FROM } from "./prices.js";
 import { tagList, tagKey, tagStyle, tagIconSvg, usedTags, tagItems } from "./tags.js";
 
@@ -389,6 +390,7 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></symbol>
   <symbol id="i-head" viewBox="0 0 24 24"><path d="M6 4v16M18 4v16M6 12h12"/></symbol>
   <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM16 16h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z"/></symbol>
   <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
@@ -1500,6 +1502,12 @@ function startEditor(host, getHass) {
       const freeR = e.k === "img" && e.free && e.h;
       const pos = `left:${e.x}mm;top:${e.y}mm;width:${e.w}mm;${freeR ? `height:${e.h}mm;` : ""}`;
       const sel = (S.el === e.id ? " sel" : "") + (freeR ? " free-r" : "");
+      if (e.k === "qr") {
+        let inner;
+        if (e.qr_mode === "image") inner = imgSrc(e.src) ? `<img src="${imgSrc(e.src)}" alt="">` : `<div class="ph">QR-Bild wählen</div>`;
+        else inner = qrSvg(qrPayload(e), { color: colorOf(e.color || "#000000"), background: e.qr_clear ? "" : "#fff", margin: e.qr_margin ?? 2, ecl: e.qr_ecl || "M" }) || `<div class="ph">QR-Inhalt eingeben</div>`;
+        return `<div class="el qr${sel}" data-el="${e.id}" data-b="${b.id}" style="${pos}height:${e.w}mm">${inner}<span class="rz"></span></div>`;
+      }
       if (e.k === "img") {
         const src = imgSrc(e.src), dark = e.srcDark && imgSrc(e.srcDark) ? `<img class="l-dark" src="${imgSrc(e.srcDark)}" alt="">` : "";
         const inner = src ? `<img class="${dark ? "l-light" : ""}" src="${src}" alt="">${dark}` : `<div class="ph">Bild wählen</div>`;
@@ -1779,7 +1787,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const t = tmp.textContent || (b.ids ? "Eigene Auswahl" : "(Kategorie fehlt)");
     return b.range && !b.ids ? `${t} (${(b.range[0] || 0) + 1}–${Math.min(b.range[1] ?? 9999, itemsOf(b.cat).length)})` : t;
   }
-  const elLabel = (e) => e.k === "img" ? (mediaById[e.src] ? mediaById[e.src].name : "Bild") : (T(e.text) || e.text.de || "Text").split("\n")[0];
+  const elIcon = (e) => e.k === "img" ? "i-img" : e.k === "qr" ? "i-qr" : "i-text";
+  const elLabel = (e) => e.k === "qr" ? "QR: " + (qrLabel(e) || "leer") : e.k === "img" ? (mediaById[e.src] ? mediaById[e.src].name : "Bild") : (T(e.text) || e.text.de || "Text").split("\n")[0];
   function blockMeta(b) {
     const out = [];
     const hl = blockHealth(b);
@@ -1813,7 +1822,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       html += `<div class="row${S.sel === b.id && !S.el ? " sel" : ""}${b.half ? " half" : ""}" draggable="${!fixed}" data-idx="${idx}" data-id="${b.id}">
         <svg class="i s grip"><use href="#i-grip"/></svg><svg class="i" style="color:var(--ui-muted)"><use href="#${b.half ? "i-half" : ty.i}"/></svg>
         <span class="t" title="${esc(ty.n)}">${esc(blockLabel(b))}</span>${blockMeta(b)}</div>`;
-      if (b.els) html += b.els.map((e) => `<div class="row sub${S.el === e.id ? " sel" : ""}" data-id="${b.id}" data-el="${e.id}"><svg class="i s"><use href="#${e.k === "img" ? "i-img" : "i-text"}"/></svg><span class="t">${esc(elLabel(e))}</span></div>`).join("");
+      if (b.els) html += b.els.map((e) => `<div class="row sub${S.el === e.id ? " sel" : ""}" data-id="${b.id}" data-el="${e.id}"><svg class="i s"><use href="#${elIcon(e)}"/></svg><span class="t">${esc(elLabel(e))}</span></div>`).join("");
     });
     el.innerHTML = html;
     el.querySelectorAll(".row[data-id]").forEach((r) => {
@@ -1965,8 +1974,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (b.t === "free" || b.t === "header") {
       if (b.t === "free") h += `<label class="f"><span>Name</span><input type="text" data-k="b.name" value="${esc(b.name || "")}"></label><p class="hint">Füllt die ganze Spalte bzw. Seite (randlos). Position der Elemente in mm ab der linken oberen Ecke.</p>`;
       if (b.t === "header") h += `<div class="colrow" style="gap:10px;margin-bottom:10px"><label class="f" style="flex:1;margin:0"><span>Höhe (mm)</span>${num("b.h", b.h, 1)}</label><label class="f" style="margin:0"><span>Hintergrund</span><input type="color" data-k="b.bg" value="${b.bg}"></label></div>${hexRow("b.bg", b.bg)}<div style="height:10px"></div>`;
-      h += `<h4>Elemente</h4>` + b.els.map((e) => `<div class="row sub" data-pick="${e.id}" style="margin-left:0"><svg class="i s"><use href="#${e.k === "img" ? "i-img" : "i-text"}"/></svg><span class="t">${esc(elLabel(e))}</span></div>`).join("");
-      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-act="addText"><svg class="i s"><use href="#i-text"/></svg>Text hinzufügen</button><button class="btn sm" data-act="addImg"><svg class="i s"><use href="#i-img"/></svg>Bild hinzufügen</button></div>`;
+      h += `<h4>Elemente</h4>` + b.els.map((e) => `<div class="row sub" data-pick="${e.id}" style="margin-left:0"><svg class="i s"><use href="#${elIcon(e)}"/></svg><span class="t">${esc(elLabel(e))}</span></div>`).join("");
+      h += `<div class="btns" style="margin-top:10px"><button class="btn sm" data-act="addText"><svg class="i s"><use href="#i-text"/></svg>Text hinzufügen</button><button class="btn sm" data-act="addImg"><svg class="i s"><use href="#i-img"/></svg>Bild hinzufügen</button><button class="btn sm" data-act="addQr"><svg class="i s"><use href="#i-qr"/></svg>QR-Code hinzufügen</button></div>`;
       return h + delBtn();
     }
     if (b.t === "break") return `<h3><svg class="i"><use href="#${b.k === "page" ? "i-break" : "i-colbreak"}"/></svg>${b.k === "page" ? "Seitenumbruch" : "Spaltenumbruch"}</h3>
@@ -2119,7 +2128,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
   const delBtn = (dup) => `<div class="btns endsec" style="margin-top:12px">${dup ? `<button class="btn sm" data-act="dupBlock"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button>` : ""}<button class="btn sm" data-act="del"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
   function elPanel(b, e) {
-    let h = `<h3><svg class="i"><use href="#${e.k === "img" ? "i-img" : "i-text"}"/></svg>${e.k === "img" ? "Bild" : "Text"} <span style="text-transform:none;font-weight:400">in „${esc(blockLabel(b))}“</span></h3>`;
+    let h = `<h3><svg class="i"><use href="#${elIcon(e)}"/></svg>${e.k === "img" ? "Bild" : e.k === "qr" ? "QR-Code" : "Text"} <span style="text-transform:none;font-weight:400">in „${esc(blockLabel(b))}“</span></h3>`;
     h += `<div class="f3"><label class="f"><span>X (mm)</span>${num("e.x", e.x)}</label><label class="f"><span>Y (mm)</span>${num("e.y", e.y)}</label><label class="f"><span>Breite (mm)</span>${num("e.w", e.w)}</label></div>`;
     if (e.k === "img") {
       h += `<label class="chk"><input type="checkbox" data-act="lockRatio"${e.free ? "" : " checked"}>Seitenverhältnis sperren (Original)</label>`;
@@ -2127,7 +2136,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       else h += `<p class="hint">Die Höhe ergibt sich aus dem Bild. Ohne Sperre lassen sich Breite und Höhe getrennt ziehen (Bild wird verzerrt).</p>`;
     }
     h += `<div class="btns"><button class="btn sm" data-act="centerX">Horizontal zentrieren</button><button class="btn sm" data-act="centerY">Vertikal zentrieren</button></div>`;
-    if (e.k === "img") {
+    if (e.k === "qr") h += qrPanel(e);
+    else if (e.k === "img") {
       h += `<div class="imgprev">${imgSrc(e.src) ? `<img src="${imgSrc(e.src)}" alt="">` : `<span class="hint">Kein Bild</span>`}</div>
         <div class="btns"><button class="btn sm" data-act="pickImg"><svg class="i s"><use href="#i-img"/></svg>Bild wählen …</button></div>
         <h4>Variante für die dunkle Vorschau</h4>
@@ -2147,6 +2157,33 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       h += `<label class="chk${own("upper")}"><input type="checkbox" data-k="e.upper"${es.upper ? " checked" : ""}>Großbuchstaben</label>`;
     }
     h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-act="dupEl"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button><button class="btn sm" data-act="delEl"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
+    return h;
+  }
+  function qrPanel(e) {
+    const m = e.qr_mode || "url", opt = (v, n, cur) => `<option value="${v}"${cur === v ? " selected" : ""}>${n}</option>`;
+    const sug = qrSuggestions({ layouts: DATA.layouts, print_docs: Object.values(DOCS) }).filter((x) => qrPayload(x.fields) !== qrPayload(e));
+    let h = `<label class="f"><span>Inhalt</span><select data-k="e.qr_mode">${opt("url", "Link (Webseite)", m)}${opt("text", "Freitext", m)}${opt("wifi", "WLAN-Zugang", m)}${opt("image", "Eigenes Bild (extern erzeugter Code)", m)}</select></label>`;
+    if (sug.length && m !== "image") h += `<label class="f"><span>Vorhandenen Inhalt übernehmen</span><select data-qrsug><option value="">– aus anderen Layouts / Druckkarten –</option>${sug.map((x, i) => `<option value="${i}">${esc(x.label)}</option>`).join("")}</select></label>`;
+    if (m === "url") h += `<label class="f"><span>Adresse</span><input type="text" data-k="e.qr_text" value="${esc(e.qr_text || "")}" placeholder="www.beispiel.at"></label>`;
+    if (m === "text") h += `<label class="f"><span>Text</span><textarea rows="3" data-k="e.qr_text">${esc(e.qr_text || "")}</textarea></label>`;
+    if (m === "wifi") {
+      const sec = e.qr_security || "WPA";
+      h += `<label class="f"><span>Netzwerkname (SSID)</span><input type="text" data-k="e.qr_ssid" value="${esc(e.qr_ssid || "")}"></label>
+        <div class="f2"><label class="f"><span>Verschlüsselung</span><select data-k="e.qr_security">${opt("WPA", "WPA/WPA2/WPA3", sec)}${opt("WEP", "WEP", sec)}${opt("nopass", "offen (kein Passwort)", sec)}</select></label>
+        ${sec === "nopass" ? "" : `<label class="f"><span>Passwort</span><input type="text" data-k="e.qr_password" value="${esc(e.qr_password || "")}"></label>`}</div>
+        <label class="chk"><input type="checkbox" data-k="e.qr_hidden"${e.qr_hidden ? " checked" : ""}>Verstecktes Netzwerk</label>`;
+    }
+    if (m === "image") {
+      h += `<div class="imgprev">${imgSrc(e.src) ? `<img src="${imgSrc(e.src)}" alt="">` : `<span class="hint">Kein Bild</span>`}</div>
+        <div class="btns"><button class="btn sm" data-act="pickImg"><svg class="i s"><use href="#i-img"/></svg>Bild wählen …</button></div>
+        <p class="hint">Für Codes, die woanders erzeugt wurden (z. B. Bewertungs- oder Zahlungs-Codes). Bild vorher unter Signage → Medien hochladen.</p>`;
+    } else {
+      h += `<div class="f"><span>Farbe</span>${colorPick("e.color", e.color || "#000000")}</div>
+        <div class="f2"><label class="f"><span>Ruhezone (Kästchen)</span>${num("e.qr_margin", e.qr_margin ?? 2, 1, 'min="0" max="8"')}</label>
+        <label class="f"><span>Fehlerkorrektur</span><select data-k="e.qr_ecl">${[["L", "niedrig (7 %)"], ["M", "mittel (15 %)"], ["Q", "hoch (25 %)"], ["H", "sehr hoch (30 %)"]].map(([v, n]) => opt(v, n, e.qr_ecl || "M")).join("")}</select></label></div>
+        <label class="chk"><input type="checkbox" data-k="e.qr_clear"${e.qr_clear ? " checked" : ""}>Ohne weißen Hintergrund</label>
+        <p class="hint">Dunkle Farbe auf hellem Grund scannt am sichersten. Kleinste sinnvolle Größe: etwa 2 cm.${(() => { const t = qrPayload(e); return t ? ` Codierter Inhalt: <code>${esc(t)}</code>` : ""; })()}</p>`;
+    }
     return h;
   }
   function docPanel() {
@@ -2233,6 +2270,13 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       d.tags = [...on]; // leere Liste bleibt stehen (= keine Tags), fehlt sie, wird das Dokument übernommen (migrateTags)
       save(); renderPages(); renderOutline();
     }));
+    root.querySelectorAll("[data-qrsug]").forEach((sl) => sl.addEventListener("change", () => {
+      const x = qrSuggestions({ layouts: DATA.layouts, print_docs: Object.values(DOCS) }).filter((o) => qrPayload(o.fields) !== qrPayload(e))[+sl.value];
+      if (!x || !e) return;
+      for (const k of QR_FIELDS) delete e[k];
+      Object.assign(e, x.fields);
+      save(); renderPages(); renderOutline(); inspector();
+    }));
     // Textfeld mit Textstil: nach dem Ändern eines Werts die Markierung „eigener Wert“ aktualisieren
     root.querySelectorAll('[data-k^="e."]:not([data-k^="e.text"])').forEach((inp) => inp.addEventListener("change", () => { if (e && e.sty) setTimeout(inspector); }));
     root.querySelectorAll("[data-k]").forEach((inp) => {
@@ -2281,6 +2325,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
           if (r) r.textContent = "RGB " + rgbOf(v);
         }
         save(); renderPages(); renderOutline();
+        if (scope === "e" && ["qr_mode", "qr_security"].includes(path)) inspector();
         if (evn === "change" && inp.tagName === "SELECT" && (k === "src" || scope === "b" || scope === "d" || ((scope === "s" || scope === "e") && inp.hasAttribute("data-color")))) inspector();
       });
     });
@@ -2319,6 +2364,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       else if (a === "prodDlg") { prodDlg(b); return; }
       else if (a === "addText") { const ne = { id: newId("e"), k: "text", x: 10, y: 20, w: 80, text: { de: "Neuer Text", en: "" }, sty: "tx_body", align: "left", ...(b.t === "header" ? { color: "white" } : {}) }; b.els.push(ne); S.el = ne.id; }
       else if (a === "addImg") { const ne = { id: newId("e"), k: "img", src: "", x: 10, y: 4, w: 30 }; b.els.push(ne); S.el = ne.id; render(); pickMedia((id) => { ne.src = id; render(); }); return; }
+      else if (a === "addQr") { const ne = { id: newId("e"), k: "qr", qr_mode: "url", qr_text: "", x: 10, y: 10, w: 25 }; b.els.push(ne); S.el = ne.id; }
       else if (a === "pickImg") { pickMedia((id) => { e.src = id; render(); }); return; }
       else if (a === "pickDark") { pickMedia((id) => { e.srcDark = id; render(); }); return; }
       else if (a === "noDark") delete e.srcDark;

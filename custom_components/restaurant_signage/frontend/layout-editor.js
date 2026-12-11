@@ -3,9 +3,10 @@ import { FONT_WEIGHTS, h, field, text, num, sel, check, color, colorPopover, mul
 import { renderLayout, renderToCanvas, FIELDS, loadFonts, categoryFields } from "./render.js";
 import { usedTags } from "./tags.js";
 import { PRINT_SIZES, PRINT_DPI, printSizeKey, mm, toMm } from "./print-templates.js";
+import { qrPayload, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
-const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste", tags: "Tags" };
+const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste", tags: "Tags", qr: "QR-Code" };
 const SIZE_PRESETS = [
   ["3840x2160", "4K Querformat 3840×2160"], ["2160x3840", "4K Hochformat 2160×3840"],
   ["1920x1080", "Full HD Querformat"], ["1080x1920", "Full HD Hochformat"], ["custom", "Benutzerdefiniert"],
@@ -27,6 +28,7 @@ const P = {
   redo: "M18.4 10.6C16.55 9 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16a8 8 0 017.6-5.5c1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z",
   ratio: "M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3a2 2 0 00-2 2v14a2 2 0 002 2h18a2 2 0 002-2V5a2 2 0 00-2-2zm0 16H3V5h18v14z",
   text: "M5 4h14v3h-5.5v13h-3V7H5z",
+  qr: "M3 3h8v8H3zm2 2v4h4V5zM13 3h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zM13 13h3v3h-3zM18 13h3v3h-3zM16 16h2v2h-2zM13 18h3v3h-3zM18 18h3v3h-3z",
   rect: "M3 6h18v12H3z",
   ellipse: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z",
   line: "M4.2 18.4L18.4 4.2l1.4 1.4L5.6 19.8z",
@@ -511,6 +513,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       line: { stroke: "#ffffff", stroke_width: 8, h: 0 },
       effect: { ...EFFECT_DEFAULTS, x: 0, y: 0, w: lay.width, h: lay.height, opacity: 0.8, name: "Schneefall" },
       list: listDefaults(),
+      qr: { qr_mode: "url", qr_text: "", color: "#000000", fill: "#ffffff", qr_margin: 2, w: Math.round(Math.min(lay.width, lay.height) * 0.25), h: Math.round(Math.min(lay.width, lay.height) * 0.25) },
       tags: { font_family: "sans-serif", font_size: Math.round(lay.height / 27), font_weight: "600", style: "fill", icons: true, color: "#039be5",
         text_color: "#ffffff", align: "left", valign: "top", h: Math.round(lay.height / 12) },
     }[type];
@@ -521,6 +524,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     else if (type === "effect") propTab = "effect";
     else if (type === "list") { propTab = "list"; listCol = 0; }
     else if (type === "tags") propTab = "tags";
+    else if (type === "qr") propTab = "qr";
     else propTab = "shape";
     markDirty();
     select(l.id);
@@ -729,6 +733,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         tbb(P.rect, "Rechteck", () => addLayer("rect")),
         tbb(P.ellipse, "Ellipse", () => addLayer("ellipse")),
         tbb(P.line, "Linie", () => addLayer("line")),
+        tbb(P.qr, "QR-Code (Link, Text oder WLAN – oder ein eigenes Bild eines Codes)", () => addLayer("qr")),
         tbb(P.effect, "Effekt (z. B. Schneefall, liegt immer ganz vorne)", () => addLayer("effect")),
         lay.purpose === "list" ? null : tbb(P.tag, "Tags des Produkts (z. B. scharf, vegan) mit Farbe und Symbol", () => addLayer("tags")),
         lay.purpose === "list" ? tbb(P.list, "Produktliste (alle Produkte der Kategorie, eine Zeile pro Produkt)", () => addLayer("list")) : null),
@@ -814,6 +819,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (l.type === "effect") tabs.push(["effect", "Effekt"]);
     if (l.type === "list") tabs.push(["list", "Liste"]);
     if (l.type === "tags") tabs.push(["tags", "Tags"]);
+    if (l.type === "qr") tabs.push(["qr", "QR-Code"]);
     tabs.push(["pos", "Position"]);
     if (!tabs.some(([k]) => k === propTab)) propTab = tabs[0][0];
     propPane.append(h("div", { class: "tabs" }, tabs.map(([k, label]) =>
@@ -828,6 +834,43 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (propTab === "effect") body.append(...effectTab(l));
     if (propTab === "list") body.append(...listTab(l));
     if (propTab === "tags") body.append(...tagsTab(l));
+    if (propTab === "qr") body.append(...qrTab(l));
+  }
+
+  function qrTab(l) {
+    const re = () => { onCh(); renderProps(); };
+    const m = l.qr_mode || "url";
+    const sug = qrSuggestions(app.data).filter((x) => qrPayload(x.fields) !== qrPayload(l));
+    const pick = sug.length && m !== "image" ? h("select", { onchange: (e) => {
+      const x = sug[+e.target.value];
+      if (!x) return;
+      for (const k of QR_FIELDS) delete l[k];
+      Object.assign(l, x.fields);
+      re();
+    } }, h("option", { value: "" }, "– aus anderen Layouts / Druckkarten –"), sug.map((x, i) => h("option", { value: String(i) }, x.label))) : null;
+    const payload = qrPayload(l);
+    return [
+      field("Inhalt", sel(l, "qr_mode", [["url", "Link (Webseite)"], ["text", "Freitext"], ["wifi", "WLAN-Zugang"], ["image", "Eigenes Bild (extern erzeugter Code)"]], { onChange: re })),
+      pick ? field("Vorhandenen Inhalt übernehmen", pick) : null,
+      m === "url" ? field("Adresse", text(l, "qr_text", { onChange: onCh, placeholder: "www.beispiel.at" })) : null,
+      m === "text" ? field("Text", text(l, "qr_text", { multiline: true, rows: 3, onChange: onCh })) : null,
+      m === "wifi" ? field("Netzwerkname (SSID)", text(l, "qr_ssid", { onChange: onCh })) : null,
+      m === "wifi" ? h("div", { class: "two" },
+        field("Verschlüsselung", sel(l, "qr_security", [["WPA", "WPA/WPA2/WPA3"], ["WEP", "WEP"], ["nopass", "offen"]], { onChange: re })),
+        l.qr_security === "nopass" ? h("span") : field("Passwort", text(l, "qr_password", { onChange: onCh }))) : null,
+      m === "wifi" ? h("div", { class: "multicheck", style: { margin: "-2px 0 8px" } }, check(l, "qr_hidden", "Verstecktes Netzwerk", { onChange: onCh })) : null,
+      m === "image" ? field("Bild des Codes", sel(l, "media_id", mediaOptions(), { onChange: onCh })) : null,
+      m === "image" ? h("p", { class: "muted", style: { fontSize: "12px" } }, "Für Codes, die woanders erzeugt wurden (z. B. Bewertungs- oder Zahlungs-Codes). Bild vorher unter Medien hochladen.") : null,
+      m !== "image" ? h("div", { class: "two" },
+        field("Farbe", color(l, "color", { onChange: onCh })),
+        field("Hintergrund (leer = durchsichtig)", color(l, "fill", { onChange: onCh }))) : null,
+      m !== "image" ? h("div", { class: "two" },
+        field("Ruhezone (Kästchen)", num(l, "qr_margin", { min: 0, max: 8, step: 1, onChange: onCh })),
+        field("Fehlerkorrektur", sel(l, "qr_ecl", [["L", "niedrig (7 %)"], ["M", "mittel (15 %)"], ["Q", "hoch (25 %)"], ["H", "sehr hoch (30 %)"]], { onChange: onCh }))) : null,
+      m !== "image" ? h("p", { class: "muted", style: { fontSize: "12px" } },
+        "Dunkle Farbe auf hellem Grund scannt am sichersten. Der Code wird immer quadratisch in die Fläche eingepasst.",
+        payload ? h("span", null, " Codiert: ", h("code", null, payload)) : null) : null,
+    ].filter(Boolean);
   }
 
   function effectTab(l) {

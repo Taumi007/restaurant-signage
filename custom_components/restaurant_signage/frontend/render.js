@@ -1,5 +1,6 @@
 // Shared canvas renderer for layouts (editor, player, PNG export).
 import { drawEffectStatic, resolveEffectLayers } from "./effects.js";
+import { drawQR, qrPayload } from "./qr.js";
 
 const imageCache = new Map();
 const loadedFonts = new Set();
@@ -398,6 +399,7 @@ export async function preloadSlide(layout, data, media) {
   const urls = [];
   if (layout.background_media_id && media[layout.background_media_id]) urls.push(media[layout.background_media_id]);
   for (const l of layout.layers || []) {
+    if (l.type === "qr" && l.qr_mode === "image" && media[l.media_id] && layerVisible(l, data)) urls.push(media[l.media_id]);
     if (l.type !== "image" || !layerVisible(l, data)) continue;
     if (l.source === "media" && media[l.media_id]) urls.push(media[l.media_id]);
     else if ((l.source || "item") === "item" && data && data.image) urls.push(data.image);
@@ -548,6 +550,9 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
           }
           break;
         }
+        case "qr":
+          if (!(await drawQRLayer(ctx, l, media, opts))) end.end = l.y;
+          break;
         case "text":
           end.end = Math.max(l.y, drawText(ctx, l, data));
           break;
@@ -564,6 +569,33 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
     ctx.restore();
   }
   ctx.restore();
+}
+
+/** QR layer / element: generated code (link, text, WLAN) or an own image of a code. */
+export async function drawQRLayer(ctx, l, media, opts = {}) {
+  const placeholder = (msg) => {
+    if (!opts.placeholders) return false;
+    ctx.fillStyle = "rgba(128,128,128,0.35)";
+    ctx.fillRect(l.x, l.y, l.w, l.h);
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    ctx.font = `${Math.max(8, Math.min(l.w, l.h) / 8)}px sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(msg, l.x + l.w / 2, l.y + l.h / 2);
+    return false;
+  };
+  if (l.qr_mode === "image") {
+    const img = await loadImage(media && media[l.media_id]);
+    if (!img) return placeholder("QR-Bild");
+    drawImageFit(ctx, img, l.x, l.y, l.w, l.h, "contain");
+    return true;
+  }
+  const ok = drawQR(ctx, qrPayload(l), l.x, l.y, l.w, l.h, {
+    color: cssColor(l.color || "#000000"),
+    background: l.fill === "" || l.fill === null ? "" : cssColor(l.fill || "#ffffff"),
+    margin: l.qr_margin === undefined || l.qr_margin === null || l.qr_margin === "" ? 2 : Number(l.qr_margin),
+    ecl: l.qr_ecl || "M",
+  });
+  return ok || placeholder("QR-Code");
 }
 
 /** Render to a new canvas of given pixel scale and return it. */
