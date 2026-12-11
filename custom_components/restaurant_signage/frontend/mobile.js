@@ -300,7 +300,10 @@ class SignageMobile extends HTMLElement {
       fld("Präsentation an diesem Fernseher", choose(pick, "v", this.selectOptions(), (v) => this.choose("displays", d, v))),
       h("div", { class: "two" },
         b("Einschalten", () => this.act({ action: "display_power", display_id: d.id, on: true }).then(() => this.toast("Eingeschaltet")), "", I.power),
-        b("Ausschalten", () => this.act({ action: "display_power", display_id: d.id, on: false }).then(() => this.toast("Ausgeschaltet")), "", I.power)));
+        b("Ausschalten", () => this.act({ action: "display_power", display_id: d.id, on: false }).then(() => this.toast("Ausgeschaltet")), "", I.power)),
+      h("div", { class: "two" },
+        b("Neu laden", () => this.act({ action: "reload", display_id: d.id }).then((r) => r && this.toast(r.reached ? "Player wird neu geladen" : "Lädt bei der nächsten Abfrage neu")), "", I.refresh),
+        b("Identifizieren", () => this.act({ action: "identify", display_id: d.id }).then((r) => r && this.toast(r.reached ? "Name wird angezeigt" : "Fernseher nicht direkt verbunden", !r.reached)), "", I.tv)));
     this.sheet(d.name, body);
   }
   /** Live-Bild des Fernsehers: links tippen = Folie zurück, rechts = weiter, Mitte = Infos ein/aus. */
@@ -398,7 +401,7 @@ class SignageMobile extends HTMLElement {
         displays.length ? h("div", { class: "drows" }, displays.map(dispRow)) : h("p", { class: "muted small" }, "Keine Fernseher in dieser Gruppe."),
         h("div", { class: "two" },
           b("Laufschrift", () => this.messageSheet(g), "", I.megaphone),
-          b("Neu laden", () => this.act({ action: "reload", group_id: g.id }).then(() => this.toast("Player werden neu geladen")), "", I.refresh))));
+          b("Neu laden", () => this.act({ action: "reload", group_id: g.id }).then((r) => r && this.toast(r.reached ? `${r.reached} Player neu geladen` : "Lädt bei der nächsten Abfrage neu")), "", I.refresh))));
     }
     const loose = this.data.displays.filter((d) => !this.data.groups.some((g) => g.id === d.group_id));
     if (loose.length) wrap.append(h("div", { class: "card" }, h("h2", null, "Ohne Gruppe"), h("div", { class: "drows" }, loose.map(dispRow))));

@@ -222,6 +222,15 @@ class SignagePanel extends HTMLElement {
     } catch (e) { this.toast(e.message, true); }
   }
 
+  // reload / identify: say whether the TVs got it at once (socket) or only at their next poll
+  async playerAction(body) {
+    const res = await this.action(body);
+    if (!res) return;
+    const n = res.reached || 0;
+    if (body.action === "identify") this.toast(n ? `Name wird auf ${n} Fernseher${n > 1 ? "n" : ""} angezeigt` : "Kein Fernseher direkt verbunden", !n);
+    else this.toast(n ? `${n} Player ${body.hard ? "hart " : ""}neu geladen` : "Kein Player direkt verbunden – lädt bei der nächsten Abfrage neu");
+  }
+
   // manual presentation choice in the overview: keep the local copy in sync, then reload data + status
   async selectPresentation(target, obj, value) {
     const res = await this.action({ action: "select", target, id: obj.id, value });
@@ -557,7 +566,9 @@ class SignagePanel extends HTMLElement {
           h("h2", { class: "grow", style: { margin: 0 } }, ii(I.dot, { color: st.open ? "#2ecc71" : "#e74c3c" }), st.open ? "Geöffnet" : "Geschlossen",
             h("span", { class: "muted", style: { fontSize: "14px", marginLeft: "12px" } }, "Heute: " + (st.today || "") + this.nextChangeText(st))),
           this.dotsMenu(() => [
-            ["Alle Player neu laden", () => this.action({ action: "reload" })],
+            ["Alle Player neu laden", () => this.playerAction({ action: "reload" })],
+            ["Alle Player hart neu laden (Zwischenspeicher leeren)", () => this.playerAction({ action: "reload", hard: true })],
+            ["Alle Fernseher identifizieren", () => this.playerAction({ action: "identify" })],
             ["Zeitplan für alle anwenden", () => this.action({ action: "apply_schedule" })],
             ["Laufschrift für alle …", () => this.messageDialog(null)],
             Object.keys(msgs).length ? ["Alle Laufschriften entfernen", () => this.action({ action: "message", text: "" }), "danger"] : null,
@@ -574,6 +585,7 @@ class SignagePanel extends HTMLElement {
       return h("div", { class: "card" },
         h("div", { class: "row" },
           h("h2", { style: { margin: 0 } }, g.name),
+          g.sync ? h("span", { class: "pill", title: "Die Fernseher dieser Gruppe laufen synchron" }, "synchron") : null,
           h("span", { class: "grow", style: { fontSize: "14px" } },
             (gs.tags || []).length ? h("span", { style: { marginRight: "14px" } }, h("span", { class: "muted" }, "Tags: "), tagPills(gs.tags)) : null,
             (gs.events || []).some((e) => e.mode !== "theme")
@@ -583,7 +595,8 @@ class SignagePanel extends HTMLElement {
           h("span", { class: "muted" }, "Präsentation:"),
           sel(gsel, "v", this.selectOptions(), { onChange: (v) => this.selectPresentation("groups", g, v) }),
           this.dotsMenu(() => [
-            ["Player dieser Gruppe neu laden", () => this.action({ action: "reload", group_id: g.id })],
+            ["Player dieser Gruppe neu laden", () => this.playerAction({ action: "reload", group_id: g.id })],
+            ["Fernseher dieser Gruppe identifizieren", () => this.playerAction({ action: "identify", group_id: g.id })],
             ["Zeitplan anwenden", () => this.action({ action: "apply_schedule", group_id: g.id })],
             ["Laufschrift für diese Gruppe …", () => this.messageDialog(g)],
             msgs[g.id] ? ["Laufschrift dieser Gruppe entfernen", () => this.action({ action: "message", text: "", groups: [g.id] }), "danger"] : null,
@@ -611,12 +624,17 @@ class SignagePanel extends HTMLElement {
         ["Einschalten", () => this.action({ action: "display_power", display_id: d.id, on: true })],
         ["Ausschalten", () => this.action({ action: "display_power", display_id: d.id, on: false })],
         d.url_script ? ["URL an den Display Cast senden", () => this.action({ action: "send_url", display_id: d.id })] : null,
+        "-",
+        ["Player neu laden", () => this.playerAction({ action: "reload", display_id: d.id })],
+        ["Player hart neu laden (Zwischenspeicher leeren)", () => this.playerAction({ action: "reload", display_id: d.id, hard: true })],
+        ["Identifizieren (Name anzeigen)", () => this.playerAction({ action: "identify", display_id: d.id })],
       ];
     };
     const playing = (d) => { const ds = dsOf(d); return ds.blank ? "Schwarz" : (ds.presentation && ds.presentation.name) || null; };
     return this.smartTable("overview_displays", [
       { k: "online", l: "Online", hl: "", sort: (d) => (dsOf(d).online ? 0 : 1),
-        cell: (d) => { const ds = dsOf(d); return h("span", { class: "dot " + (ds.online ? "on" : "off"), title: ds.online ? "online" : "offline" }); } },
+        cell: (d) => { const ds = dsOf(d); return h("span", { class: "dot " + (ds.online ? "on" : "off"),
+          title: !ds.online ? "offline" : ds.socket ? "online – direkt verbunden (Befehle kommen sofort an)" : "online – nur Abfrage (Befehle mit Verzögerung)" }); } },
       { k: "name", l: "Fernseher", fixed: true, sort: (d) => d.name || "",
         cell: (d) => [h("b", null, d.name), h("div", { class: "muted", style: { fontSize: "12px" } }, `${d.width}×${d.height}${d.rotation ? " · ⟳" + d.rotation + "°" : ""}`)] },
       { k: "playing", l: "Läuft gerade", sort: playing, tdStyle: { fontSize: "13px" },
@@ -3117,6 +3135,8 @@ class SignagePanel extends HTMLElement {
     const content = h("div", null, h("div", { class: "evdlg" }, left, right), playerSec);
     modal(this.root, e.id ? "Event bearbeiten" : "Neues Event", content, [
       ...(e.id ? [["Löschen", async (c) => { if (await this.remove("events", e.id, e.title)) c(); }, "danger"]] : []),
+      // new event based on the one open now (including changes not saved yet); the original stays as it was
+      ...(e.id ? [["Duplizieren", (c) => { c(); this.editEvent({ ...clone(e), id: undefined, title: (e.title || "") + " (Kopie)" }); }]] : []),
       ["Abbrechen", (c) => c()],
       ["Speichern", async (c) => {
         if (!e.title) { this.toast("Titel fehlt", true); return; }
@@ -3465,6 +3485,10 @@ class SignagePanel extends HTMLElement {
         field("Name", text(g, "name", { placeholder: "z. B. Gastraum, Bar, Terrasse" })),
         field("Standard-Präsentation", sel(g, "presentation_id", this.presentationOptions("– globaler Standard –")))),
       h("div", { style: { margin: "6px 0 14px" } }, field("Präsentation nach Uhrzeit (Normalbetrieb)", this.presScheduleEditor(g, "Standard-Präsentation"))),
+      h("div", { style: { margin: "0 0 12px" } },
+        check(g, "sync", "Fernseher dieser Gruppe synchron"),
+        h("div", { class: "muted", style: { fontSize: "12px", marginTop: "2px" } },
+          "Alle Fernseher der Gruppe wechseln gleichzeitig auf dieselbe Folie (gleiches Layout, wenn vorhanden). Einer führt, die anderen folgen; fällt er aus, übernimmt der nächste.")),
       field("Ein-/Ausschalten", sel(g, "power_mode", POWER_MODES, { onChange: renderSched })),
       h("small", { class: "muted" }, "Geschaltet wird nur beim Wechsel laut Zeitplan – manuelles Ein/Aus bleibt bis zum nächsten Wechsel bestehen."),
       schedBox), [

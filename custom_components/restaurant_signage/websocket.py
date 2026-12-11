@@ -341,8 +341,11 @@ async def ws_pdf(hass, connection, msg) -> None:
 # ---------------------------------------------------------------------------- actions
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/action",
-    vol.Required("action"): vol.In(["reload", "apply_schedule", "message", "group_power", "all_power"]),
+    vol.Required("action"): vol.In(["reload", "apply_schedule", "message", "group_power", "all_power", "identify", "player_cmd", "players"]),
     vol.Optional("group_id"): str,
+    vol.Optional("display_id"): str,
+    vol.Optional("hard"): bool,
+    vol.Optional("cmd"): vol.In(["next", "prev", "pause", "resume"]),
     vol.Optional("on"): bool,
     vol.Optional("text"): str,
     vol.Optional("duration"): vol.Coerce(float),
@@ -354,7 +357,17 @@ async def ws_action(hass, connection, msg) -> None:
     sig = _sig(hass)
     action = msg["action"]
     if action == "reload":
-        sig.reload_players(msg.get("group_id"))
+        sig.reload_players(msg.get("group_id"), msg.get("display_id"), bool(msg.get("hard")))
+    elif action == "identify":
+        sig.identify(msg.get("display_id"), msg.get("group_id"))
+    elif action == "player_cmd":
+        sig.player_command(msg.get("cmd", "next"), msg.get("display_id"), msg.get("group_id"))
+    elif action == "players":
+        # open player sockets (diagnostics)
+        connection.send_result(msg["id"], {"players": [
+            {"display_id": c.display_id, "ip": c.ip, "role": c.role, "group": c.group, "playing": c.playing,
+             "connected_at": c.connected_at} for c in sig.hub.clients]})
+        return
     elif action == "apply_schedule":
         await sig.async_apply_schedule(msg.get("group_id"))
     elif action == "message":

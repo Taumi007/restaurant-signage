@@ -12,12 +12,20 @@
   },
   "services": {
     "reload_players": {
-      "name": "Player neu laden",
-      "description": "Lädt die Seite auf allen Fernsehern neu.",
+      "name": "Reload players",
+      "description": "Reloads the player page on the TVs (at once for connected players, otherwise at their next poll).",
       "fields": {
         "group": {
           "name": "Group",
-          "description": "Only this group (name or id), empty = all"
+          "description": "Only this group (name or ID), empty = all"
+        },
+        "display": {
+          "name": "TV",
+          "description": "Only this TV (name or ID)"
+        },
+        "hard": {
+          "name": "Hard reload",
+          "description": "Drop the cached playlist and fetch everything again"
         }
       }
     },
@@ -135,6 +143,35 @@
           "name": "Original photos",
           "description": "Include unedited originals (large; only needed to re-edit crops later)"
         }
+      }
+    },
+    "player_command": {
+      "name": "Player command",
+      "description": "Sends a command to the TVs: next, previous, pause, resume or show the name (identify).",
+      "fields": {
+        "command": {
+          "name": "Command",
+          "description": "What the TV should do"
+        },
+        "group": {
+          "name": "Group",
+          "description": "Only this group (name or ID), empty = all"
+        },
+        "display": {
+          "name": "TV",
+          "description": "Only this TV (name or ID)"
+        }
+      }
+    }
+  },
+  "selector": {
+    "player_command": {
+      "options": {
+        "next": "Next slide",
+        "prev": "Previous slide",
+        "pause": "Pause",
+        "resume": "Resume",
+        "identify": "Identify (show name)"
       }
     }
   }

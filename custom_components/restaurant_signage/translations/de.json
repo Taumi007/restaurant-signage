@@ -13,11 +13,19 @@
   "services": {
     "reload_players": {
       "name": "Player neu laden",
-      "description": "Lädt die Seite auf allen Fernsehern neu.",
+      "description": "Lädt die Player-Seite auf den Fernsehern neu (sofort bei verbundenen Playern, sonst bei der nächsten Abfrage).",
       "fields": {
         "group": {
           "name": "Gruppe",
           "description": "Nur diese Gruppe (Name oder ID), leer = alle"
+        },
+        "display": {
+          "name": "Fernseher",
+          "description": "Nur dieser Fernseher (Name oder ID)"
+        },
+        "hard": {
+          "name": "Hart neu laden",
+          "description": "Zwischengespeicherte Playlist verwerfen und alles neu holen"
         }
       }
     },
@@ -135,6 +143,35 @@
           "name": "Originalfotos",
           "description": "Unbearbeitete Originale mitsichern (groß; nur nötig, um Zuschnitte später neu zu bearbeiten)"
         }
+      }
+    },
+    "player_command": {
+      "name": "Player-Befehl",
+      "description": "Schickt einen Befehl an die Fernseher: weiter, zurück, Pause, fortsetzen oder den Namen anzeigen (Identifizieren).",
+      "fields": {
+        "command": {
+          "name": "Befehl",
+          "description": "Was der Fernseher tun soll"
+        },
+        "group": {
+          "name": "Gruppe",
+          "description": "Nur diese Gruppe (Name oder ID), leer = alle"
+        },
+        "display": {
+          "name": "Fernseher",
+          "description": "Nur dieser Fernseher (Name oder ID)"
+        }
+      }
+    }
+  },
+  "selector": {
+    "player_command": {
+      "options": {
+        "next": "Nächste Folie",
+        "prev": "Vorige Folie",
+        "pause": "Pause",
+        "resume": "Fortsetzen",
+        "identify": "Identifizieren (Name anzeigen)"
       }
     }
   }

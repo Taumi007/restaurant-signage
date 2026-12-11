@@ -19,6 +19,10 @@ class Remote:
 
     def __init__(self) -> None:
         self._state: dict[str, dict[str, Any]] = {}
+        # set by the hub: deliver over the player socket when open (returns the number of sockets reached)
+        self.on_send = None
+        # synchronised groups: next / prev of any member goes to the group leader
+        self.route = None
 
     def _st(self, display_id: str) -> dict[str, Any]:
         st = self._state.get(display_id)
@@ -32,12 +36,20 @@ class Remote:
         st["event"] = asyncio.Event()
 
     def command(self, display_id: str, cmd: str) -> None:
-        """Queue "next" / "prev" for one display."""
+        """Queue "next" / "prev" for one display (over the socket when the player has one open)."""
         st = self._st(display_id)
         st["seq"] += 1
-        st["cmds"] = [*st["cmds"], (st["seq"], cmd)][-20:]
+        if not (self.on_send and self.on_send({"t": "cmd", "cmd": cmd}, display_id)):
+            st["cmds"] = [*st["cmds"], (st["seq"], cmd)][-20:]
         st["watch"] = max(st["watch"], time.time() + WATCH_SECONDS)
+        self._send_watch(display_id, st)
         self._wake(st)
+
+    def _send_watch(self, display_id: str, st: dict[str, Any]) -> None:
+        """Tell a socket-connected player that a phone watches (at most every 5 s)."""
+        if self.on_send and time.time() - st.get("watch_sent", 0) > 5:
+            st["watch_sent"] = time.time()
+            self.on_send({"t": "watch"}, display_id)
 
     def watch(self, display_id: str) -> dict[str, Any] | None:
         """A phone looks at this display: keep snapshots coming, return the last one."""
@@ -45,7 +57,9 @@ class Remote:
         started = time.time() >= st["watch"]
         st["watch"] = time.time() + WATCH_SECONDS
         if started:
-            self._wake(st)  # player sends a snapshot of the slide shown now
+            st["watch_sent"] = 0
+            self._wake(st)
+        self._send_watch(display_id, st)  # player sends a snapshot of the slide shown now
         return st["now"]
 
     def watching(self, display_id: str) -> bool:

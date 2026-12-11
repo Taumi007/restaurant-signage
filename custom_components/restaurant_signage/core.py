@@ -35,7 +35,13 @@ class Signage:
         from .remote import Remote
 
         self.remote = Remote()
+        from .hub import PlayerHub
+
+        self.hub = PlayerHub(self)
+        self.remote.on_send = self.hub.send_soon
+        self.remote.route = self.hub.remote_target
         self.reload_groups: dict[str, int] = {}
+        self.reload_displays: dict[str, int] = {}
         # ticker messages: "*" = all TVs, otherwise per group id (a group message wins over "*")
         self.messages: dict[str, dict[str, Any]] = {}
         self._desired: dict[str, bool | None] = {}
@@ -139,6 +145,7 @@ class Signage:
         """Stop timers and persist data."""
         if self._unsub_tick:
             self._unsub_tick()
+        await self.hub.async_close()
         await self.store.async_save_now()
 
     @property
@@ -186,7 +193,9 @@ class Signage:
         return bool(self.data["runtime"]["power"].get(gid, True)) if gid else True
 
     def is_online(self, display_id: str) -> bool:
-        """Player polled recently."""
+        """Player connected (socket) or polled recently."""
+        if self.hub.connected(display_id):
+            return True
         interval = float(self.data["settings"].get("poll_interval", 20))
         last = self.last_seen.get(display_id)
         return last is not None and time.time() - last < max(90, interval * 4)
@@ -223,8 +232,7 @@ class Signage:
 
     def signature(self, display: dict[str, Any]) -> str:
         """Signature to detect playlist changes."""
-        gid = display.get("group_id")
-        extra = f"{self.reload_counter}|{self.reload_groups.get(gid, 0)}|{self.display_power(display)}"
+        extra = f"{self.display_power(display)}"
         return engine.playlist_signature(self.data, display, dt_util.now(), extra)
 
     def _purge_messages(self) -> None:
@@ -333,13 +341,56 @@ class Signage:
 
     # ------------------------------------------------------------------ actions
     @callback
-    def reload_players(self, group_id: str | None = None) -> None:
-        """Force the players (of one group, or all) to reload."""
-        if group_id:
+    def reload_players(self, group_id: str | None = None, display_id: str | None = None, hard: bool = False) -> int:
+        """Reload the player pages (of one TV, one group, or all).
+
+        Connected players get the command over their socket at once; the others see a changed reload mark at their
+        next state poll and reload then. Returns the number of players reached directly.
+        """
+        reached = self.hub.send_soon({"t": "reload", "hard": hard}, display_id, group_id)
+        if display_id:
+            self.reload_displays[display_id] = self.reload_displays.get(display_id, 0) + 1
+        elif group_id:
             self.reload_groups[group_id] = self.reload_groups.get(group_id, 0) + 1
         else:
             self.reload_counter += 1
         self.store.notify()
+        return reached
+
+    def reload_mark(self, display: dict[str, Any]) -> str:
+        """Changes whenever a reload of this player was requested (fallback for players without socket)."""
+        return f"{self.reload_counter}|{self.reload_groups.get(display.get('group_id'), 0)}|{self.reload_displays.get(display['id'], 0)}"
+
+    @callback
+    def identify(self, display_id: str | None = None, group_id: str | None = None, seconds: float = 15) -> int:
+        """Show the TV name in large letters on the addressed TVs."""
+        n = 0
+        for c in self.hub._targets(display_id, group_id):  # noqa: SLF001
+            display = next((d for d in self.data["displays"] if d.get("id") == c.display_id), None)
+            if display is None:
+                continue
+            group = next((g for g in self.data["groups"] if g.get("id") == display.get("group_id")), None)
+            self.hass.async_create_background_task(c.send({
+                "t": "identify", "name": display.get("name", ""), "group": group.get("name", "") if group else "",
+                "seconds": seconds,
+            }), "restaurant_signage_identify")
+            n += 1
+        return n
+
+    @callback
+    def player_command(self, cmd: str, display_id: str | None = None, group_id: str | None = None) -> int:
+        """next / prev / pause / resume for the addressed TVs (synchronised groups: their leader)."""
+        if cmd in ("next", "prev"):
+            targets = [display_id] if display_id else [
+                d["id"] for d in self.data["displays"] if not group_id or d.get("group_id") == group_id]
+            done = set()
+            for did in targets:
+                did = self.hub.remote_target(did)
+                if did not in done:
+                    done.add(did)
+                    self.remote.command(did, cmd)
+            return len(done)
+        return self.hub.send_soon({"t": "cmd", "cmd": cmd}, display_id, group_id)
 
     @callback
     def show_message(self, text: str, duration: float | None = None, groups: list[str] | None = None) -> None:
@@ -495,6 +546,7 @@ class Signage:
                 "power": self.display_power(display),
                 "desired": engine.display_desired_power(self.data, display, now),
                 "player": self.player_info.get(display["id"]),
+                "socket": self.hub.connected(display["id"]),
             })
         groups = []
         for group in self.data["groups"]:

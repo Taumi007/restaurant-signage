@@ -33,7 +33,18 @@ let paused = false;
 let history = [];   // shown slides [{index, layout}] for the back key
 let pauseBox, infoBox;
 let watched = false;   // a phone is looking at this TV (remote control) – report the slide shown
+let watchUntil = 0;    // same, announced over the socket
 let nowTimer = null;
+// back channel (hub.py): socket to Home Assistant, clock offset to the server, role in a synchronised group
+let sock = null, sockOpen = false, sockRetry = 0;
+let clockOffset = 0, bestRtt = Infinity;
+let role = null;       // null | "leader" | "follower"
+let showSeq = 0;       // newer show() calls cancel older ones still preparing
+let reloadMark = null; // reload request seen by the state poll (players without socket)
+let identBox = null;
+const SYNC_LEAD = 1200; // ms between the leader's announcement and the common slide change
+const serverNow = () => Date.now() + clockOffset;
+const isWatched = () => watched || Date.now() < watchUntil;
 
 const css = `
 #stage{position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#000}
@@ -57,6 +68,9 @@ const css = `
 #pause i{display:block;width:14px;height:44px;background:#fff;border-radius:3px}
 #info{position:fixed;left:0;right:0;bottom:0;z-index:98;background:#000c;color:#fff;font:14px/1.4 sans-serif;padding:6px 12px;display:none}
 #info b{color:#4fc3f7}
+#ident{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;flex-direction:column;gap:2vh;background:#005028ee;color:#fff;font-family:sans-serif;text-align:center}
+#ident b{font-size:12vh;line-height:1.1}
+#ident span{font-size:4vh;opacity:.85}
 `;
 
 function setup() {
@@ -91,7 +105,9 @@ function setup() {
   pauseBox.innerHTML = "<i></i><i></i>";
   infoBox = document.createElement("div");
   infoBox.id = "info";
-  document.body.append(pauseBox, infoBox);
+  identBox = document.createElement("div");
+  identBox.id = "ident";
+  document.body.append(pauseBox, infoBox, identBox);
   window.addEventListener("resize", () => { if (playlist) fitStage(); });
   window.addEventListener("keydown", onKey);
 }
@@ -282,6 +298,10 @@ async function pollState() {
       `${API}/state?screen=${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio || 1}&slide=${encodeURIComponent(slide)}`
     );
     if (signature && st.signature !== signature) needsReload = true;
+    if (!PREVIEW && st.reload !== undefined) {
+      if (reloadMark === null) reloadMark = st.reload;
+      else if (st.reload !== reloadMark) { location.reload(); return; }
+    }
     if (st.live && !PREVIEW) {
       if (assets === null) assets = st.live.assets;
       else if (st.live.assets === assets || st.live.restart_needed) pendingAssets = null;
@@ -290,9 +310,9 @@ async function pollState() {
       else pendingAssets = st.live.assets;
     }
     applyMessage(st.message);
-    if (needsReload && (!playlist || playlist.blank || playlist.camera || !playlist.slides.length)) {
+    if (needsReload && (!playlist || playlist.blank || playlist.camera || !playlist.slides.length || paused)) {
       start();
-    }
+    } else if (needsReload && !sockOpen) refreshNow();
   } catch (e) { /* offline – keep playing */ }
   const interval = ((playlist && playlist.settings && playlist.settings.poll_interval) || 20) * 1000;
   stateTimer = setTimeout(pollState, interval);
@@ -445,7 +465,7 @@ function slideAllowed(slide) {
 
 async function next(tries = 0) {
   clearTimeout(timer);
-  if (needsReload) return start();
+  if (needsReload && role !== "follower") return start();
   if (!playlist || !playlist.slides.length) {
     timer = setTimeout(start, 15000);
     return;
@@ -472,14 +492,16 @@ async function next(tries = 0) {
   return show(i, null, true);
 }
 
-async function show(i, forcedLayout, push) {
+async function show(i, forcedLayout, push, at) {
   clearTimeout(timer);
+  const seq = ++showSeq;
   index = i;
   const slide = playlist.slides[index];
   let layoutId = null;
   const ms = ((playlist.settings && playlist.settings.transition_duration) || 1.2) * 1000;
   try {
     if (slide.kind === "camera") {
+      if (!(await syncPoint(seq, slide, null, at))) return;
       stopEffects();
       stopVideo(ms);
       stopLayerVideos(ms);
@@ -488,6 +510,7 @@ async function show(i, forcedLayout, push) {
       // preload next slide images in the background
       const geo = await drawSlide(back, slide, forcedLayout);
       layoutId = geo && geo.layout ? geo.layout.id : null;
+      if (!(await syncPoint(seq, slide, layoutId, at))) return;
       const shown = transitionTo(slide.transition, ms);
       if (slide.kind === "media" && slide.video) playVideo(slide, ms); else stopVideo(ms);
       startLayerVideos(geo, slide, ms);
@@ -503,11 +526,196 @@ async function show(i, forcedLayout, push) {
   if (push) { history.push({ index, layout: layoutId }); if (history.length > 100) history.shift(); }
   showInfo(slide, layoutId);
   reportNow(ms + 150, layoutId);
+  sendStatus();
   prefetch(index + 1);
   if (paused) { if (video) video.pause(); return; }
+  // follower: the leader decides when to go on; only if it stays silent, go on alone
+  if (role === "follower") { timer = setTimeout(next, (Math.max(2, slide.duration || 60) + 20) * 1000); return; }
   if (video && vidSlide === slide && slide.until_end && !slide.loop) armVideoEnd(slide);
-  else timer = setTimeout(next, Math.max(2, slide.duration) * 1000);
+  // leader: the announcement lead of the next slide is part of this slide's time
+  else timer = setTimeout(next, Math.max(2, slide.duration) * 1000 - (role === "leader" && sockOpen ? SYNC_LEAD : 0));
 }
+
+// ---------------------------------------------------------------- synchronised groups
+// The leader announces each slide with a common start time (server clock) a moment ahead; every follower draws
+// the same slide (same layout where it has it) and all of them change at that moment.
+function slideKey(s) {
+  if (!s) return "";
+  return `${s.kind}|${s.item_id || s.url || (s.layouts || []).join(",") || (s.entities || []).join(",") || s.layout_id || s.title || ""}`;
+}
+
+async function syncPoint(seq, slide, layoutId, at) {
+  if (seq !== showSeq) return false; // a newer slide was requested meanwhile
+  if (role === "leader" && at === undefined && sockOpen) {
+    at = serverNow() + SYNC_LEAD;
+    sockSend({ t: "show", key: slideKey(slide), i: index, n: playlist.slides.length, layout: layoutId, at, signature });
+  }
+  if (at !== undefined) {
+    const wait = at - serverNow();
+    if (wait > 0) await new Promise((r) => setTimeout(r, Math.min(wait, 5000)));
+  }
+  return seq === showSeq;
+}
+
+async function followShow(m) {
+  if (role !== "follower" || paused || !playlist || playlist.blank || playlist.camera) return;
+  if ((m.signature && m.signature !== signature) || (m.i === 0 && index > 0)) {
+    const pl = await loadPlaylist();
+    if (pl && !pl.blank && !pl.camera) { playlist = pl; signature = pl.signature; needsReload = false; }
+  }
+  const slides = playlist.slides;
+  if (!slides.length) return;
+  let i = -1;
+  if (slides.length === m.n && slideKey(slides[m.i]) === m.key) i = m.i;
+  else {
+    for (let k = 1; k <= slides.length && i < 0; k++) {
+      const j = (index + k + slides.length) % slides.length;
+      if (slideKey(slides[j]) === m.key) i = j;
+    }
+  }
+  if (i < 0) i = (m.i || 0) % slides.length;
+  const s = slides[i];
+  const forced = m.layout && (s.layouts || []).includes(m.layout) && playlist.layouts[m.layout] ? m.layout : null;
+  show(i, forced, true, m.at);
+}
+
+function setRole(r) {
+  const was = role;
+  role = r || null;
+  debug(`Synchron: ${role || "aus"}`);
+  if (was === role) return;
+  if (!playlist || playlist.blank || playlist.camera || !playlist.slides.length || paused) return;
+  clearTimeout(timer);
+  if (role === "follower") {
+    const slide = playlist.slides[index];
+    timer = setTimeout(next, (Math.max(2, (slide && slide.duration) || 10) + 20) * 1000);
+  } else {
+    timer = setTimeout(next, 2000); // leader (or alone again): go on shortly
+  }
+}
+
+// ---------------------------------------------------------------- content changed (pushed over the socket)
+// Load the playlist again at once. Same kind of state (playing / black / camera): keep the slide shown and redraw it
+// if its content changed (e.g. a price), otherwise start over.
+async function refreshNow() {
+  const pl = await loadPlaylist();
+  if (!pl) return;
+  const same = playlist && !!pl.blank === !!playlist.blank && JSON.stringify(pl.camera || null) === JSON.stringify(playlist.camera || null)
+    && JSON.stringify(pl.display) === JSON.stringify(playlist.display) && pl.slides.length && playlist.slides.length;
+  if (!same) { start(); return; }
+  const cur = playlist.slides[index];
+  const old = JSON.stringify(cur || null);
+  const oldLayouts = playlist.layouts;
+  playlist = pl; signature = pl.signature; needsReload = false;
+  applyMessage(pl.message);
+  await loadFonts(pl.fonts);
+  let i = pl.slides.findIndex((s) => slideKey(s) === slideKey(cur));
+  if (i < 0) i = Math.min(index, pl.slides.length - 1);
+  index = i;
+  history = [{ index, layout: lastLayoutId }];
+  const now = pl.slides[index];
+  const layChanged = lastLayoutId && JSON.stringify(oldLayouts[lastLayoutId] || null) !== JSON.stringify(pl.layouts[lastLayoutId] || null);
+  if (now && now.kind === "item" && !video && !layerVids.length && (JSON.stringify(now) !== old || layChanged)) {
+    const forced = lastLayoutId && pl.layouts[lastLayoutId] ? lastLayoutId : null;
+    const geo = await drawSlide(back, now, forced);
+    transitionTo("fade", 500);
+    startEffects(geo, now, 500);
+    reportNow(650, geo && geo.layout ? geo.layout.id : null);
+  }
+}
+
+// ---------------------------------------------------------------- socket
+function sockSend(msg) {
+  if (sock && sockOpen) { try { sock.send(JSON.stringify(msg)); } catch (e) { /* closing */ } }
+}
+
+function sendStatus() {
+  if (!sockOpen) return;
+  const slide = playlist && playlist.slides && playlist.slides[index];
+  sockSend({
+    t: "status", screen: `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio || 1}`,
+    slide: slide ? (slide.item_id || slide.kind) : "", ua: navigator.userAgent,
+    playing: !!(playlist && !playlist.blank && !playlist.camera && playlist.slides.length),
+  });
+}
+
+function ping() { sockSend({ t: "ping", c: Date.now() }); }
+
+function onPong(m) {
+  const t = Date.now(), rtt = t - m.c;
+  if (rtt < 0 || rtt > 5000) return;
+  // keep the sample with the shortest round trip (best estimate); let it age so drift is followed
+  if (rtt <= bestRtt * 1.5 || bestRtt === Infinity) {
+    bestRtt = Math.min(bestRtt, rtt);
+    clockOffset = m.s - (m.c + rtt / 2);
+  }
+}
+
+function identify(m) {
+  identBox.innerHTML = "";
+  const b = document.createElement("b"); b.textContent = m.name || "Fernseher";
+  const sp = document.createElement("span");
+  const d = playlist && playlist.display;
+  sp.textContent = [m.group, d ? `${d.width}×${d.height}` : "", role ? (role === "leader" ? "synchron – führt" : "synchron – folgt") : ""].filter(Boolean).join(" · ");
+  identBox.append(b, sp);
+  identBox.style.display = "flex";
+  clearTimeout(identBox._t);
+  identBox._t = setTimeout(() => (identBox.style.display = "none"), (m.seconds || 15) * 1000);
+}
+
+function hardReload() {
+  try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* blocked */ }
+  const done = () => location.reload();
+  if (window.caches && caches.keys) caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))).then(done, done);
+  else done();
+}
+
+function onSocket(m) {
+  switch (m.t) {
+    case "hello":
+      if (signature && m.signature !== signature) { needsReload = true; refreshNow(); }
+      applyMessage(m.message);
+      clockOffset = m.server - Date.now(); bestRtt = Infinity;
+      for (let k = 0; k < 5; k++) setTimeout(ping, k * 400);
+      sendStatus();
+      break;
+    case "pong": onPong(m); break;
+    case "sig": if (m.signature !== signature) { needsReload = true; refreshNow(); } break;
+    case "msg": applyMessage(m.message); break;
+    case "reload": if (m.hard) hardReload(); else location.reload(); break;
+    case "identify": identify(m); break;
+    case "watch": { const was = isWatched(); watchUntil = Date.now() + 20000; if (!was) reportNow(0); break; }
+    case "cmd":
+      if (m.cmd === "next") step(1);
+      else if (m.cmd === "prev") step(-1);
+      else if (m.cmd === "pause") togglePause(true);
+      else if (m.cmd === "resume") togglePause(false);
+      if (isWatched()) reportNow(1500);
+      break;
+    case "sync": setRole(m.role); break;
+    case "show": followShow(m); break;
+    default: break;
+  }
+}
+
+function connectSocket() {
+  if (PREVIEW || !("WebSocket" in window)) return;
+  const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/ws";
+  let ws;
+  try { ws = new WebSocket(url); } catch (e) { setTimeout(connectSocket, 10000); return; }
+  sock = ws;
+  ws.onopen = () => { sockOpen = true; sockRetry = 0; };
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } onSocket(m); };
+  ws.onclose = () => {
+    if (sock !== ws) return;
+    sockOpen = false; sock = null;
+    if (role) setRole(null); // alone again until the group is back
+    sockRetry = Math.min(sockRetry + 1, 6);
+    setTimeout(connectSocket, [1, 2, 5, 10, 20, 30, 30][sockRetry] * 1000);
+  };
+  ws.onerror = () => { /* onclose follows */ };
+}
+setInterval(() => { if (sockOpen) { ping(); sendStatus(); } }, 30000);
 
 function showInfo(slide, layoutId) {
   if (!AT) return;
@@ -525,13 +733,13 @@ function showInfo(slide, layoutId) {
 let lastLayoutId = null;
 function reportNow(delay = 0, layoutId) {
   if (layoutId !== undefined) lastLayoutId = layoutId;
-  if (!watched || PREVIEW) return;
+  if (!isWatched() || PREVIEW) return;
   clearTimeout(nowTimer);
   nowTimer = setTimeout(sendNow, delay);
 }
 
 async function sendNow() {
-  if (!watched || !playlist) return;
+  if (!isWatched() || !playlist) return;
   const slide = playlist.slides && playlist.slides[index];
   const lay = lastLayoutId && playlist.layouts[lastLayoutId];
   const info = {
@@ -569,6 +777,7 @@ async function sendNow() {
 async function remoteLoop() {
   let seq = -1;
   for (;;) {
+    if (sockOpen) { seq = -1; await new Promise((res) => setTimeout(res, 3000)); continue; }
     try {
       const r = await fetchJSON(`${API}/remote?seq=${seq}`);
       const first = seq < 0;
@@ -606,13 +815,14 @@ async function start() {
   blank.style.display = pl.blank ? "block" : "none";
   index = -1;
   history = [];
-  if (pl.blank) { stopEffects(); stopVideo(); stopLayerVideos(); hideCamera(); debug("Schwarz / aus"); reportNow(0); return; }
+  if (pl.blank) { stopEffects(); stopVideo(); stopLayerVideos(); hideCamera(); debug("Schwarz / aus"); reportNow(0); sendStatus(); return; }
   if (pl.camera) {
     stopEffects();
     stopVideo();
     stopLayerVideos();
     showCamera(pl.camera.entities, 800);
     debug("Kamera: " + pl.camera.entities.join(", "));
+    sendStatus();
     return;
   }
   hideCamera();
@@ -620,7 +830,7 @@ async function start() {
 }
 
 setup();
-start().then(() => { if (!AT) pollState(); if (!PREVIEW) remoteLoop(); });
+start().then(() => { if (!AT) pollState(); if (!PREVIEW) { connectSocket(); remoteLoop(); } });
 
 // safety net: full reload once a day at ~04:00 to avoid memory creep on the device
 setInterval(() => {

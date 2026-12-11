@@ -128,7 +128,7 @@ die PC-Oberfläche bleibt unverändert. Öffnet man die PC-Oberfläche am Handy,
 
 | Bereich | Was geht |
 |---|---|
-| Jetzt | Geöffnet/geschlossen, alle Fernseher ein/aus, Laufschrift (alle oder je Gruppe, mit Dauer), je Gruppe Ein/Aus-Schalter, Präsentation wählen, Player neu laden; Tippen auf einen Fernseher: **Live-Bild** der gerade gezeigten Folie als Fernbedienung (links tippen = Folie zurück, rechts = weiter, Mitte = Infos zu Präsentation, Folie, Layout ein/aus – standardmäßig aus), Status, eigene Präsentation, ein/aus. Die Präsentation läuft danach normal weiter |
+| Jetzt | Geöffnet/geschlossen, alle Fernseher ein/aus, Laufschrift (alle oder je Gruppe, mit Dauer), je Gruppe Ein/Aus-Schalter, Präsentation wählen, Player neu laden; Tippen auf einen Fernseher: **Live-Bild** der gerade gezeigten Folie als Fernbedienung (links tippen = Folie zurück, rechts = weiter, Mitte = Infos zu Präsentation, Folie, Layout ein/aus – standardmäßig aus), Status, eigene Präsentation, ein/aus, Neu laden, Identifizieren. Die Präsentation läuft danach normal weiter |
 | Karte | Suche, Speisen/Getränke, Kategorien; Produkt aktiv/ausverkauft per Schalter; Bearbeiten von Name, Beschreibung, Preisen (geplante Preisänderungen werden angezeigt), Kategorie, Tags, Badge, Allergene, Englisch; **Foto direkt mit der Kamera** hochladen oder aus den Medien wählen; neue Produkte |
 | Kalender | Nächste 14 Tage (geschlossene Tage rot), Events mit Aktiv-Schalter; neue Events „Plakat / Folie“ (Bilder, Plakate, Videos) und „Präsentation ersetzen“; bei Aktionen/Tags lassen sich Titel, Zeitraum und Aktiv ändern, der Rest am PC |
 | Zeiten | Wochenzeiten und Sondertage (geschlossen oder eigene Zeiten, Notiz) |
@@ -396,7 +396,13 @@ action: restaurant_signage.set_power
 data: { group: "Terrasse", power: false }
 ```
 
-Außerdem: `reload_players`, `apply_schedule`.
+```yaml
+# Fernseher per Automation steuern: next, prev, pause, resume, identify
+action: restaurant_signage.player_command
+data: { display: "TV Bar", command: identify }
+```
+
+Außerdem: `reload_players` (optional `group`, `display`, `hard: true` = Zwischenspeicher leeren), `apply_schedule`.
 
 ## UniFi Connect / Display Cast anbinden
 
@@ -485,6 +491,29 @@ data:
 ```
 
 Ersetzt die gesamte Konfiguration, Bilder werden Datei für Datei entpackt (kein Upload, wenig Arbeitsspeicher).
+
+### Verbindung zu den Fernsehern (Rückkanal) und Synchronisation
+
+Jeder Player hält eine **WebSocket-Verbindung** zu Home Assistant (`/api/restaurant_signage/play/<token>/ws`).
+Darüber kommt alles sofort an:
+
+* **Neu laden** lädt die Seite wirklich neu – auch bei Pause, während eines Videos oder wenn der Player hängt.
+  „Hart neu laden“ verwirft zusätzlich die zwischengespeicherte Playlist. Per Fernseher, Gruppe oder alle
+  (Übersicht → ⋮, Handy, Dienst `reload_players`).
+* **Änderungen** (Preise, ausverkauft, Präsentation, Laufschrift) erscheinen sofort statt nach bis zu 20 s plus
+  Restzeit der Folie; die gerade gezeigte Produktfolie wird mit den neuen Daten neu gezeichnet.
+* **Identifizieren** zeigt den Namen des Fernsehers groß an (Gruppe, Auflösung, Rolle bei Synchronisation).
+* **Online-Status** in Echtzeit; in der Übersicht zeigt der Tooltip des Punkts, ob ein Fernseher direkt
+  verbunden ist oder nur abfragt.
+* Fällt die Verbindung aus, laufen die bisherigen Abfragen weiter (Status alle 20 s, Fernbedienung per Long-Poll);
+  der Player verbindet sich selbst wieder.
+
+**Synchron:** In den Gruppeneinstellungen „Fernseher dieser Gruppe synchron“ – alle Fernseher der Gruppe wechseln
+gleichzeitig auf dieselbe Folie (mit demselben Layout, wo vorhanden). Ein Fernseher führt und kündigt jede Folie
+1,2 s vorher mit einer gemeinsamen Startzeit an; jeder Player gleicht seine Uhr mit Home Assistant ab, die
+Wechsel liegen so auf wenige Millisekunden genau beieinander. Fällt der führende Fernseher aus, übernimmt der
+nächste; Weiter/Zurück vom Handy wirkt auf die ganze Gruppe. Am besten zeigen alle Fernseher der Gruppe dieselbe
+Präsentation (gleiche Folien werden über das Produkt bzw. Bild zugeordnet).
 
 ### Bedienung des Players per Tastatur / Fernbedienung
 

@@ -4,6 +4,34 @@ reload_players:
       example: "Gastraum"
       selector:
         text:
+    display:
+      example: "TV Bar"
+      selector:
+        text:
+    hard:
+      selector:
+        boolean:
+player_command:
+  fields:
+    command:
+      required: true
+      selector:
+        select:
+          translation_key: player_command
+          options:
+            - next
+            - prev
+            - pause
+            - resume
+            - identify
+    group:
+      example: "Gastraum"
+      selector:
+        text:
+    display:
+      example: "TV Bar"
+      selector:
+        text:
 show_message:
   fields:
     message:

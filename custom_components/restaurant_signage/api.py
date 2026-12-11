@@ -45,7 +45,7 @@ def register_views(hass: HomeAssistant) -> None:
         DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
         ActionView, ExportView, ImportView, StatusView,
         PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView, PlayerRemoteView, PlayerNowView,
-        PrintView,
+        PlayerSocketView, PrintView,
     ):
         hass.http.register_view(view())
 
@@ -402,10 +402,15 @@ async def _act_printer_info(view, sig, body: dict):
     return view.json({"uri": uri, "candidates": candidates, "printer": attrs})
 
 
+def _reached(view, sig, n: int):
+    """Answer of a player command: how many TVs got it at once over their socket (the others at their next poll)."""
+    return view.json({"ok": True, "reached": n, "status": sig.status()})
+
+
 async def _act_remote(view, sig, body: dict):
     if body.get("cmd") not in ("next", "prev") or sig.store.get("displays", body.get("display_id")) is None:
         return view.json_message("unbekannter Fernseher oder Befehl", HTTPStatus.BAD_REQUEST)
-    sig.remote.command(body["display_id"], body["cmd"])
+    sig.player_command(body["cmd"], body["display_id"])
     return view.json({"ok": True})
 
 
@@ -423,7 +428,9 @@ ACTIONS = {
     "all_power": lambda v, sig, b: sig.async_set_all_power(bool(b.get("on"))),
     "display_power": lambda v, sig, b: _display_action(sig, b, lambda d: sig.async_set_display_power(d, bool(b.get("on")))),
     "send_url": lambda v, sig, b: _display_action(sig, b, sig.async_send_url),
-    "reload": lambda v, sig, b: sig.reload_players(b.get("group_id")),
+    "reload": lambda v, sig, b: _reached(v, sig, sig.reload_players(b.get("group_id"), b.get("display_id"), bool(b.get("hard")))),
+    "identify": lambda v, sig, b: _reached(v, sig, sig.identify(b.get("display_id"), b.get("group_id"))),
+    "player_cmd": lambda v, sig, b: _reached(v, sig, sig.player_command(b["cmd"], b.get("display_id"), b.get("group_id"))),
     "apply_schedule": lambda v, sig, b: sig.async_apply_schedule(b.get("group_id")),
     "message": lambda v, sig, b: sig.show_message(b.get("text", ""), b.get("duration"), b.get("groups")),
     "select": _act_select,
@@ -708,6 +715,7 @@ class PlayerStateView(HomeAssistantView):
         return self.json(
             {
                 "signature": sig.signature(display),
+                "reload": sig.reload_mark(display),
                 "message": sig.current_message(display),
                 "live": await live.async_info(request.app["hass"]),
             },
@@ -791,6 +799,21 @@ class PlayerNowView(HomeAssistantView):
             return self.json_message("invalid json", HTTPStatus.BAD_REQUEST)
         sig.remote.set_now(display["id"], body if isinstance(body, dict) else {})
         return self.json({"ok": True})
+
+
+class PlayerSocketView(HomeAssistantView):
+    """Back channel to the player (commands, change push, group sync) – see hub.py."""
+
+    url = URL_API + "/play/{token}/ws"
+    name = f"api:{DOMAIN}:play_ws"
+    requires_auth = False
+
+    async def get(self, request: web.Request, token: str) -> web.StreamResponse:
+        sig = _sig(request.app["hass"])
+        display = sig.display_by_token(token)
+        if display is None:
+            return self.json_message("unknown display", HTTPStatus.NOT_FOUND)
+        return await sig.hub.async_handle(request, display)
 
 
 class PrintView(HomeAssistantView):

@@ -127,7 +127,20 @@ def _find(sig: Signage, coll: str, ref: str) -> dict:
 def _register_services(hass: HomeAssistant) -> None:
     async def reload_players(call: ServiceCall) -> None:
         sig = _sig(hass)
-        sig.reload_players(_find(sig, "groups", call.data["group"])["id"] if call.data.get("group") else None)
+        sig.reload_players(
+            _find(sig, "groups", call.data["group"])["id"] if call.data.get("group") else None,
+            _find(sig, "displays", call.data["display"])["id"] if call.data.get("display") else None,
+            bool(call.data.get("hard")),
+        )
+
+    async def player_command(call: ServiceCall) -> None:
+        sig = _sig(hass)
+        group = _find(sig, "groups", call.data["group"])["id"] if call.data.get("group") else None
+        display = _find(sig, "displays", call.data["display"])["id"] if call.data.get("display") else None
+        if call.data["command"] == "identify":
+            sig.identify(display, group)
+        else:
+            sig.player_command(call.data["command"], display, group)
 
     async def show_message(call: ServiceCall) -> None:
         sig = _sig(hass)
@@ -200,6 +213,13 @@ def _register_services(hass: HomeAssistant) -> None:
     }), supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "reload_players", reload_players, vol.Schema({
         vol.Optional("group"): cv.string,
+        vol.Optional("display"): cv.string,
+        vol.Optional("hard", default=False): cv.boolean,
+    }))
+    hass.services.async_register(DOMAIN, "player_command", player_command, vol.Schema({
+        vol.Required("command"): vol.In(["next", "prev", "pause", "resume", "identify"]),
+        vol.Optional("group"): cv.string,
+        vol.Optional("display"): cv.string,
     }))
     hass.services.async_register(DOMAIN, "show_message", show_message, vol.Schema({
         vol.Optional("message", default=""): cv.string,

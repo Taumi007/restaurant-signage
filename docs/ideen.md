@@ -7,17 +7,17 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - **Interaktive Speisekarte** für Gäste (z. B. per QR-Code am Tisch): Kategorien mit Untermenüs, Fotos, Tags,
   Allergene, Deutsch/Englisch – live aus den Produktdaten. Für später.
 
-## Kalender / Events
-
-- **Event duplizieren** direkt im Bearbeiten-Dialog: ein neues Event auf Basis des gerade geöffneten anlegen.
-  (In der Kalenderansicht per Rechtsklick und in der Event-Liste gibt es „Duplizieren“ schon.)
-
 ## Druckkarten
 
 - Datum „zuletzt gedruckt“ als Grundlage für eine Anzeige **„Druckkarte veraltet“** (Preise/Produkte seit dem
   letzten Direkt-Druck geändert).
 
 ## Fernseher
+
+- **Instagram-Werbung:** hin und wieder eine Folie mit einem der letzten Posts des Restaurant-Accounts und einem
+  QR-Code zum Profil. Posts über die offizielle Instagram Graph API (Business-/Creator-Konto mit Facebook-Seite,
+  Zugangsschlüssel, den die Integration selbst verlängert) – Scraping ist unzuverlässig und verstößt gegen die
+  Nutzungsbedingungen. Rückfallebene: Post-Bild selbst wählen, Folie mit QR-Code baut die App.
 
 - **Geteilter Bildschirm (teilweise statische Folien):** ein Bereich zeigt dauerhaft eine statische Folie / ein
   Plakat (Info, Öffnungszeiten, Aktion), im anderen läuft die normale Präsentation durch.
@@ -37,3 +37,7 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Videos als Ebene in Layouts, Ton global und je Präsentation abschaltbar (1.30.0b10).
 - Direkt-Druck per IPP (Kopienabfrage, Papiersorte/Fach/Farbe/Duplex global und je Dokument, Papier-Hinweis,
   Druckerstatus) und sprechender Dateiname „Datum Dokumentname“ (1.30.0b11).
+- Event duplizieren direkt im Bearbeiten-Dialog (1.30.0b12).
+- Rückkanal zu den Fernsehern (WebSocket): echtes Neuladen (auch hart), Änderungen sofort, Identifizieren,
+  Online-Status in Echtzeit, Dienst `player_command` (1.30.0b12).
+- Synchrone Fernseher je Gruppe (gemeinsamer Takt, führender Fernseher, Uhrabgleich) (1.30.0b12).
