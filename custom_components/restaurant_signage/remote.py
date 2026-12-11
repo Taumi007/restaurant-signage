@@ -1,0 +1,72 @@
+"""Remote control of single TVs from the phone: previous / next slide and a live view of the current slide.
+
+The player keeps one long-poll request open (``/play/{token}/remote``); commands from the phone wake it up
+immediately. While a phone is watching, the player posts a small JPEG of the slide shown (``/play/{token}/now``).
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+WATCH_SECONDS = 15  # a phone that stopped asking is no longer watching after this
+WAIT_SECONDS = 25   # long-poll timeout (the player asks again right away)
+MAX_IMAGE = 1_500_000  # data URL size limit of a snapshot
+
+
+class Remote:
+    """Per display: command queue, watch flag, last snapshot."""
+
+    def __init__(self) -> None:
+        self._state: dict[str, dict[str, Any]] = {}
+
+    def _st(self, display_id: str) -> dict[str, Any]:
+        st = self._state.get(display_id)
+        if st is None:
+            st = {"seq": 0, "cmds": [], "event": asyncio.Event(), "watch": 0.0, "now": None}
+            self._state[display_id] = st
+        return st
+
+    def _wake(self, st: dict[str, Any]) -> None:
+        st["event"].set()
+        st["event"] = asyncio.Event()
+
+    def command(self, display_id: str, cmd: str) -> None:
+        """Queue "next" / "prev" for one display."""
+        st = self._st(display_id)
+        st["seq"] += 1
+        st["cmds"] = [*st["cmds"], (st["seq"], cmd)][-20:]
+        st["watch"] = max(st["watch"], time.time() + WATCH_SECONDS)
+        self._wake(st)
+
+    def watch(self, display_id: str) -> dict[str, Any] | None:
+        """A phone looks at this display: keep snapshots coming, return the last one."""
+        st = self._st(display_id)
+        started = time.time() >= st["watch"]
+        st["watch"] = time.time() + WATCH_SECONDS
+        if started:
+            self._wake(st)  # player sends a snapshot of the slide shown now
+        return st["now"]
+
+    def watching(self, display_id: str) -> bool:
+        return time.time() < self._st(display_id)["watch"]
+
+    async def async_wait(self, display_id: str, since: int) -> dict[str, Any]:
+        """Long poll of the player: new commands after ``since`` (or the timeout)."""
+        st = self._st(display_id)
+        was_watching = self.watching(display_id)
+        if since >= 0 and since >= st["seq"]:
+            event = st["event"]
+            try:
+                await asyncio.wait_for(event.wait(), WAIT_SECONDS)
+            except TimeoutError:
+                pass
+        cmds = [c for s, c in st["cmds"] if since >= 0 and s > since]
+        return {"seq": st["seq"], "cmds": cmds, "watch": self.watching(display_id) or was_watching}
+
+    def set_now(self, display_id: str, data: dict[str, Any]) -> None:
+        image = data.get("image")
+        if not isinstance(image, str) or not image.startswith("data:image/") or len(image) > MAX_IMAGE:
+            image = None
+        info = data.get("info") if isinstance(data.get("info"), dict) else {}
+        self._st(display_id)["now"] = {"image": image, "info": info, "at": time.time()}

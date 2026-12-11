@@ -32,6 +32,9 @@ class Signage:
         self.last_seen: dict[str, float] = {}
         self.player_info: dict[str, dict[str, Any]] = {}
         self.reload_counter = 0
+        from .remote import Remote
+
+        self.remote = Remote()
         self.reload_groups: dict[str, int] = {}
         # ticker messages: "*" = all TVs, otherwise per group id (a group message wins over "*")
         self.messages: dict[str, dict[str, Any]] = {}

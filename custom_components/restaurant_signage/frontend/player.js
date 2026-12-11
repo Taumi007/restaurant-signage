@@ -31,6 +31,8 @@ let stateTimer = null;
 let paused = false;
 let history = [];   // shown slides [{index, layout}] for the back key
 let pauseBox, infoBox;
+let watched = false;   // a phone is looking at this TV (remote control) – report the slide shown
+let nowTimer = null;
 
 const css = `
 #stage{position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#000}
@@ -439,6 +441,7 @@ async function show(i, forcedLayout, push) {
         `Folie ${index + 1}/${playlist.slides.length}: ${slide.kind} ${slide.data ? slide.data.name : slide.title || ""}`);
   if (push) { history.push({ index, layout: layoutId }); if (history.length > 100) history.shift(); }
   showInfo(slide, layoutId);
+  reportNow(ms + 150, layoutId);
   prefetch(index + 1);
   if (paused) { if (video) video.pause(); return; }
   if (video && vidSlide === slide && slide.until_end && !slide.loop) armVideoEnd(slide);
@@ -453,6 +456,65 @@ function showInfo(slide, layoutId) {
   infoBox.innerHTML = `<b>Vorschau ${esc(new Date(AT).toLocaleString("de-AT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}</b>`
     + ` · Folie ${index + 1}/${playlist.slides.length} · ${esc((slide.why && slide.why.text) || "")}`
     + (lay ? ` · Layout „${esc(lay.name)}“` : "") + " · ← → blättern, Leertaste Pause";
+}
+
+// ---------------------------------------------------------------- remote control from the phone
+// The phone sends "prev" / "next" (long poll, answered immediately); while it watches, the player posts a small
+// picture of the slide shown plus a short description.
+let lastLayoutId = null;
+function reportNow(delay = 0, layoutId) {
+  if (layoutId !== undefined) lastLayoutId = layoutId;
+  if (!watched || PREVIEW) return;
+  clearTimeout(nowTimer);
+  nowTimer = setTimeout(sendNow, delay);
+}
+
+async function sendNow() {
+  if (!watched || !playlist) return;
+  const slide = playlist.slides && playlist.slides[index];
+  const lay = lastLayoutId && playlist.layouts[lastLayoutId];
+  const info = {
+    presentation: playlist.presentation ? playlist.presentation.name : "",
+    index: index + 1, count: (playlist.slides || []).length, paused,
+    blank: !!playlist.blank, camera: !!playlist.camera || !!(slide && slide.kind === "camera"),
+    kind: slide ? slide.kind : "", title: slide ? ((slide.data && slide.data.name) || slide.title || "") : "",
+    layout: lay ? lay.name : "", why: slide && slide.why ? slide.why.text : "",
+    width: playlist.display.width, height: playlist.display.height,
+  };
+  let image = null;
+  try {
+    if (!info.blank && !info.camera && front.width) {
+      const sc = Math.min(1, 720 / front.width);
+      const c = document.createElement("canvas");
+      c.width = Math.round(front.width * sc); c.height = Math.round(front.height * sc);
+      const ctx = c.getContext("2d");
+      ctx.drawImage(front, 0, 0, c.width, c.height);
+      if (video && video.readyState >= 2) {
+        try { ctx.drawImage(video, 0, 0, c.width, c.height); } catch (e) { /* not drawable */ }
+      }
+      image = c.toDataURL("image/jpeg", 0.7);
+    }
+  } catch (e) { image = null; /* tainted canvas etc. */ }
+  try {
+    await fetch(API + "/now", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image, info }) });
+  } catch (e) { /* offline */ }
+}
+
+async function remoteLoop() {
+  let seq = -1;
+  for (;;) {
+    try {
+      const r = await fetchJSON(`${API}/remote?seq=${seq}`);
+      const first = seq < 0;
+      seq = r.seq;
+      const was = watched;
+      watched = !!r.watch;
+      if (!first) for (const c of r.cmds || []) step(c === "prev" ? -1 : 1);
+      if (watched && (!was || !(r.cmds || []).length)) reportNow(0);
+    } catch (e) {
+      await new Promise((res) => setTimeout(res, 5000));
+    }
+  }
 }
 
 function prefetch(i) {
@@ -478,7 +540,7 @@ async function start() {
   blank.style.display = pl.blank ? "block" : "none";
   index = -1;
   history = [];
-  if (pl.blank) { stopEffects(); stopVideo(); hideCamera(); debug("Schwarz / aus"); return; }
+  if (pl.blank) { stopEffects(); stopVideo(); hideCamera(); debug("Schwarz / aus"); reportNow(0); return; }
   if (pl.camera) {
     stopEffects();
     stopVideo();
@@ -491,7 +553,7 @@ async function start() {
 }
 
 setup();
-start().then(() => { if (!AT) pollState(); });
+start().then(() => { if (!AT) pollState(); if (!PREVIEW) remoteLoop(); });
 
 // safety net: full reload once a day at ~04:00 to avoid memory creep on the device
 setInterval(() => {

@@ -291,6 +291,7 @@ class SignageMobile extends HTMLElement {
     const ds = st.displays.find((x) => x.id === d.id) || {};
     const pick = { v: d.select_override || "auto" };
     const body = h("div", null,
+      this.remoteBox(d),
       h("div", { class: "kv" },
         h("span", null, "Status"), h("b", null, h("span", { class: "dot " + (ds.online ? "on" : "off") }), ds.online ? "online" : "offline"),
         h("span", null, "Läuft gerade"), h("b", null, ds.blank ? "Schwarz" : (ds.presentation && ds.presentation.name) || "–"),
@@ -301,6 +302,63 @@ class SignageMobile extends HTMLElement {
         b("Einschalten", () => this.act({ action: "display_power", display_id: d.id, on: true }).then(() => this.toast("Eingeschaltet")), "", I.power),
         b("Ausschalten", () => this.act({ action: "display_power", display_id: d.id, on: false }).then(() => this.toast("Ausgeschaltet")), "", I.power)));
     this.sheet(d.name, body);
+  }
+  /** Live-Bild des Fernsehers: links tippen = Folie zurück, rechts = weiter, Mitte = Infos ein/aus. */
+  remoteBox(d) {
+    const st = { info: false, image: "", now: null, online: true };
+    const img = h("img", { class: "rimg", alt: "" });
+    const ph = h("div", { class: "rph" }, "Verbinde mit dem Fernseher …");
+    const info = h("div", { class: "rinfo" });
+    const flash = h("div", { class: "rflash" });
+    const box = h("div", { class: "remote", style: { aspectRatio: `${d.width || 16} / ${d.height || 9}` } }, img, ph, info, flash);
+    const draw = () => {
+      const n = st.now, i = (n && n.info) || {};
+      img.style.display = st.image ? "block" : "none";
+      ph.style.display = st.image ? "none" : "flex";
+      ph.textContent = !st.online ? "Fernseher ist offline" : !n ? "Verbinde mit dem Fernseher …"
+        : i.blank ? "Fernseher zeigt Schwarz" : i.camera ? "Fernseher zeigt Kamerabilder" : "Kein Bild";
+      info.style.display = st.info && n ? "block" : "none";
+      info.innerHTML = "";
+      if (n) {
+        info.append(
+          h("b", null, i.count ? `Folie ${i.index} / ${i.count}` : "–", i.paused ? " · pausiert" : ""),
+          i.title ? h("div", null, i.title) : null,
+          i.layout ? h("div", null, `Layout „${i.layout}“`) : null,
+          i.presentation ? h("div", null, i.presentation) : null,
+          i.why ? h("small", null, i.why) : null);
+      }
+    };
+    const load = async () => {
+      if (!box.isConnected) { clearInterval(timer); return; }
+      try {
+        const r = await this.api("POST", "/action", { action: "remote_now", display_id: d.id });
+        st.online = r.online;
+        st.now = r.now;
+        const im = (r.now && r.now.image) || "";
+        if (im !== st.image) { st.image = im; if (im) img.src = im; }
+        draw();
+      } catch (e) { /* offline – nächster Versuch */ }
+    };
+    const send = async (cmd) => {
+      flash.className = "rflash " + cmd;
+      flash.innerHTML = "";
+      flash.appendChild(icon(I.chev));
+      setTimeout(() => { flash.className = "rflash"; }, 450);
+      try {
+        await this.api("POST", "/action", { action: "remote", display_id: d.id, cmd });
+        setTimeout(load, 1600);
+      } catch (e) { this.toast(e.message, true); }
+    };
+    box.addEventListener("click", (e) => {
+      const r = box.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+      if (x < 1 / 3) send("prev");
+      else if (x > 2 / 3) send("next");
+      else { st.info = !st.info; draw(); }
+    });
+    const timer = setInterval(load, 1500);
+    draw();
+    setTimeout(load, 50);
+    return h("div", null, box, h("p", { class: "muted small rhint" }, "Links tippen: Folie zurück · rechts: weiter · Mitte: Infos"));
   }
   tab_now() {
     const st = this.status || { displays: [], groups: [] };
@@ -794,6 +852,17 @@ h2{font-size:18px;margin:0;font-weight:600}
 .row{display:flex;align-items:center;gap:8px}
 .grow{flex:1;min-width:0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.remote{position:relative;width:100%;background:#000;border-radius:10px;overflow:hidden;margin-bottom:6px;user-select:none;-webkit-user-select:none;cursor:pointer;touch-action:manipulation}
+.remote .rimg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.remote .rph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#bbb;font-size:14px;padding:12px;text-align:center}
+.remote .rinfo{position:absolute;left:0;right:0;bottom:0;background:#000c;color:#fff;font-size:13px;line-height:1.35;padding:8px 10px}
+.remote .rinfo small{display:block;color:#bbb;margin-top:2px}
+.remote .rflash{position:absolute;top:0;bottom:0;width:33%;display:none;align-items:center;justify-content:center;background:#ffffff22;pointer-events:none}
+.remote .rflash svg{width:48px;height:48px;fill:#fff;filter:drop-shadow(0 1px 3px #000)}
+.remote .rflash.next{display:flex;right:0}
+.remote .rflash.prev{display:flex;left:0}
+.remote .rflash.prev svg{transform:rotate(180deg)}
+.rhint{margin:0 0 12px;text-align:center}
 .muted{color:var(--muted)}
 .small{font-size:13px}
 .center{text-align:center}

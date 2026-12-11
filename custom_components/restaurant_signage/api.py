@@ -43,7 +43,7 @@ def register_views(hass: HomeAssistant) -> None:
     for view in (
         DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
         ActionView, ExportView, ImportView, StatusView,
-        PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView,
+        PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView, PlayerRemoteView, PlayerNowView,
     ):
         hass.http.register_view(view())
 
@@ -356,6 +356,20 @@ async def _act_new_token(view, sig, body: dict):
     await _display_action(sig, body, renew)
 
 
+async def _act_remote(view, sig, body: dict):
+    if body.get("cmd") not in ("next", "prev") or sig.store.get("displays", body.get("display_id")) is None:
+        return view.json_message("unbekannter Fernseher oder Befehl", HTTPStatus.BAD_REQUEST)
+    sig.remote.command(body["display_id"], body["cmd"])
+    return view.json({"ok": True})
+
+
+async def _act_remote_now(view, sig, body: dict):
+    display = sig.store.get("displays", body.get("display_id"))
+    if display is None:
+        return view.json_message("unbekannter Fernseher", HTTPStatus.BAD_REQUEST)
+    return view.json({"now": sig.remote.watch(display["id"]), "online": sig.is_online(display["id"])})
+
+
 # Quick actions of the panel: name -> handler(view, sig, body). A handler returns its own response,
 # or None for the default answer {"ok": true, "status": ...}.
 ACTIONS = {
@@ -378,6 +392,8 @@ ACTIONS = {
     "notify_test": _act_notify_test,
     "notify_services": _act_notify_services,
     "new_token": _act_new_token,
+    "remote": _act_remote,
+    "remote_now": _act_remote_now,
 }
 
 
@@ -686,3 +702,45 @@ class PlayerCameraView(HomeAssistantView):
         if stream is None:
             return web.Response(status=502, text="Kein MJPEG-Stream")
         return stream
+
+
+class PlayerRemoteView(HomeAssistantView):
+    """Long poll of the player for remote commands (previous / next slide from the phone)."""
+
+    url = URL_API + "/play/{token}/remote"
+    name = f"api:{DOMAIN}:play_remote"
+    requires_auth = False
+
+    async def get(self, request: web.Request, token: str) -> web.Response:
+        sig = _sig(request.app["hass"])
+        display = sig.display_by_token(token)
+        if display is None:
+            return self.json_message("unknown display", HTTPStatus.NOT_FOUND)
+        try:
+            since = int(request.query.get("seq", "-1"))
+        except ValueError:
+            since = -1
+        res = await sig.remote.async_wait(display["id"], since)
+        return self.json(res, headers={"Cache-Control": "no-store"})
+
+
+class PlayerNowView(HomeAssistantView):
+    """The player reports the slide shown now (small JPEG + info) while a phone is watching."""
+
+    url = URL_API + "/play/{token}/now"
+    name = f"api:{DOMAIN}:play_now"
+    requires_auth = False
+
+    async def post(self, request: web.Request, token: str) -> web.Response:
+        sig = _sig(request.app["hass"])
+        display = sig.display_by_token(token)
+        if display is None:
+            return self.json_message("unknown display", HTTPStatus.NOT_FOUND)
+        if request.content_length and request.content_length > 2_000_000:
+            return self.json_message("too large", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        try:
+            body = await request.json()
+        except ValueError:
+            return self.json_message("invalid json", HTTPStatus.BAD_REQUEST)
+        sig.remote.set_now(display["id"], body if isinstance(body, dict) else {})
+        return self.json({"ok": True})
