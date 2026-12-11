@@ -54,6 +54,15 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - **Sprechender Dateiname** für PDF/Druckauftrag: mindestens Druckdatum + Dokumentname,
   z. B. „2026-12-10 Speisekarte A4.pdf“.
 
+## Fernseher
+
+- **Geteilter Bildschirm (teilweise statische Folien):** ein Bereich zeigt dauerhaft eine statische Folie / ein
+  Plakat (Info, Öffnungszeiten, Aktion), im anderen läuft die normale Präsentation durch.
+  - Querformat links/rechts geteilt, Hochformat oben/unten; Aufteilung einstellbar (z. B. 1/3 – 2/3).
+  - Einstellung pro Fernseher bzw. Gruppe, optional auch per Kalender-Event (z. B. nur während einer Aktion).
+  - Der wechselnde Bereich hat ein eigenes Seitenverhältnis (halbes 16:9 ≈ 8:9) – die Layout-Auswahl muss dafür
+    passende Layouts nehmen bzw. es braucht Layouts in diesem Format.
+
 ## Erledigt
 
 - Datenfeld „Stand des Drucks“: `{stand}` / `{heute}` in Druckkarten-Texten (1.30.0b1).
