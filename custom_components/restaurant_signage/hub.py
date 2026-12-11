@@ -15,7 +15,11 @@ Home Assistant → player
 player → Home Assistant
   ping      {c}                                      clock sync
   status    {screen, slide, playing, ua, version}    every slide change / every 30 s
-  show      {...}                                    (leader only) relayed to the followers of its group
+  show      {...}                                    slide announcement: leader -> followers of its group,
+                                                     any announcing player -> previews mirroring it
+Mirrors (preview in the panel, ``?mirror=1``) connect with ``?observe=1``: they never count as a player, get the
+announcements of "their" TV (and of the leader of its synchronised group) and the last one right away. A TV that is
+watched like this announces its slides a moment ahead (``observed``), so preview and TV change at the same time.
 
 Players without a working socket keep using the HTTP polls (state, remote long poll); nothing depends on the
 socket being there.
@@ -57,6 +61,7 @@ class Client:
         self.role: str | None = None
         self.group: str | None = None
         self.ip: str | None = None
+        self.observer = False  # preview mirroring this TV, not a player
 
     async def send(self, msg: dict[str, Any]) -> bool:
         if self.ws.closed:
@@ -75,11 +80,27 @@ class PlayerHub:
         self.sig = sig
         self.clients: list[Client] = []
         self._push_handle: asyncio.TimerHandle | None = None
+        self.last_show: dict[str, dict[str, Any]] = {}  # display id -> last slide announcement (for new mirrors)
         self._unsub = sig.store.add_listener(self._changed)
 
     # ------------------------------------------------------------------ connections
     def connected(self, display_id: str) -> bool:
-        return any(c.display_id == display_id and not c.ws.closed for c in self.clients)
+        return any(c.display_id == display_id and not c.observer and not c.ws.closed for c in self.clients)
+
+    def _observers(self, display_ids: set[str]) -> list[Client]:
+        return [c for c in self.clients if c.observer and c.display_id in display_ids and not c.ws.closed]
+
+    async def _send_observed(self, display_id: str) -> None:
+        """Tell the players of a TV how many previews mirror it (they then announce slides ahead)."""
+        n = len(self._observers({display_id}))
+        gid = self._sync_group(display_id)
+        ids = {display_id}
+        if gid:  # mirrors of any group member are served by the leader's announcements
+            ids = {d["id"] for d in self.sig.data["displays"] if d.get("group_id") == gid}
+            n = len(self._observers(ids))
+        for c in self.clients:
+            if not c.observer and c.display_id in ids:
+                await c.send({"t": "observed", "n": n})
 
     def _display(self, display_id: str) -> dict[str, Any] | None:
         return next((d for d in self.sig.data["displays"] if d.get("id") == display_id), None)
@@ -101,14 +122,21 @@ class PlayerHub:
         await ws.prepare(request)
         client = Client(ws, display["id"])
         client.ip = request.remote
+        client.observer = request.query.get("observe") == "1"
         client.signature = self.sig.signature(display)
         client.message = self.sig.current_message(display)
         self.clients.append(client)
         await client.send({
             "t": "hello", "signature": client.signature, "message": client.message, "server": now_ms(),
         })
-        self.sig.touch(display)
-        self.sig.store.notify()  # online state changed
+        if client.observer:
+            last = self.last_show.get(display["id"])
+            if last:
+                await client.send(last)
+            await self._send_observed(display["id"])
+        else:
+            self.sig.touch(display)
+            self.sig.store.notify()  # online state changed
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -124,9 +152,11 @@ class PlayerHub:
         finally:
             if client in self.clients:
                 self.clients.remove(client)
-            if client.role == "leader":
-                await self._elect(client.group)
-            if self.sig.store is not None:
+            if client.observer:
+                await self._send_observed(client.display_id)
+            else:
+                if client.role == "leader":
+                    await self._elect(client.group)
                 self.sig.store.notify()
         return ws
 
@@ -138,6 +168,8 @@ class PlayerHub:
         display = self._display(client.display_id)
         if display is None:
             await client.ws.close()
+            return
+        if client.observer:
             return
         if kind == "status":
             was = client.playing
@@ -162,21 +194,30 @@ class PlayerHub:
                 elif client.role:
                     client.role = None
                     await client.send({"t": "sync", "role": None})
-        elif kind == "show" and client.role == "leader" and client.group:
+                await self._send_observed(client.display_id)
+        elif kind == "show" and client.role != "follower":
             out = {
                 "t": "show", "key": data.get("key"), "i": data.get("i"), "n": data.get("n"),
                 "layout": data.get("layout"), "at": data.get("at"), "signature": data.get("signature"),
+                "duration": data.get("duration"),
             }
-            for other in self.clients:
-                if other is not client and other.group == client.group and other.role == "follower":
-                    await other.send(out)
+            ids = {client.display_id}
+            if client.role == "leader" and client.group:
+                ids = {d["id"] for d in self.sig.data["displays"] if d.get("group_id") == client.group}
+                for other in self.clients:
+                    if other is not client and not other.observer and other.group == client.group and other.role == "follower":
+                        await other.send(out)
+            for did in ids:
+                self.last_show[did] = out
+            for obs in self._observers(ids):
+                await obs.send(out)
 
     # ------------------------------------------------------------------ sync groups
     async def _elect(self, gid: str | None) -> None:
         """Pick the leader of a synchronised group: the longest connected TV that is playing."""
         if not gid:
             return
-        members = [c for c in self.clients if c.group == gid and not c.ws.closed]
+        members = [c for c in self.clients if c.group == gid and not c.observer and not c.ws.closed]
         if not members:
             return
         leader = next((c for c in members if c.role == "leader" and c.playing), None)
@@ -192,6 +233,8 @@ class PlayerHub:
     async def async_resync(self) -> None:
         """Group settings changed: re-check membership of every player (cheap)."""
         for c in list(self.clients):
+            if c.observer:
+                continue
             gid = self._sync_group(c.display_id)
             if gid == c.group:
                 continue
@@ -235,7 +278,7 @@ class PlayerHub:
     def _targets(self, display_id: str | None = None, group_id: str | None = None) -> list[Client]:
         out = []
         for c in self.clients:
-            if c.ws.closed:
+            if c.ws.closed or c.observer:
                 continue
             if display_id and c.display_id != display_id:
                 continue
@@ -263,7 +306,7 @@ class PlayerHub:
         """Next / previous on a synchronised TV goes to the leader of its group."""
         gid = self._sync_group(display_id)
         if gid:
-            leader = next((c for c in self.clients if c.group == gid and c.role == "leader"), None)
+            leader = next((c for c in self.clients if c.group == gid and c.role == "leader" and not c.observer), None)
             if leader:
                 return leader.display_id
         return display_id

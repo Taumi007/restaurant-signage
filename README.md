@@ -503,6 +503,9 @@ Darüber kommt alles sofort an:
 * **Änderungen** (Preise, ausverkauft, Präsentation, Laufschrift) erscheinen sofort statt nach bis zu 20 s plus
   Restzeit der Folie; die gerade gezeigte Produktfolie wird mit den neuen Daten neu gezeichnet.
 * **Identifizieren** zeigt den Namen des Fernsehers groß an (Gruppe, Auflösung, Rolle bei Synchronisation).
+* **Vorschau = Spiegel:** Die Vorschau eines Fernsehers in der Übersicht (und „Im Browser öffnen“) zeigt genau das,
+  was der Fernseher gerade zeigt, und wechselt im selben Moment (auch mitten in einem Video an derselben Stelle).
+  Solange jemand zuschaut, kündigt der Fernseher seine Folien 1,2 s vorher an; die Vorschau zählt nicht als Player.
 * **Online-Status** in Echtzeit; in der Übersicht zeigt der Tooltip des Punkts, ob ein Fernseher direkt
   verbunden ist oder nur abfragt.
 * Fällt die Verbindung aus, laufen die bisherigen Abfragen weiter (Status alle 20 s, Fernbedienung per Long-Poll);

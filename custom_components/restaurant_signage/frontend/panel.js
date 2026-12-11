@@ -1,6 +1,6 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
-  h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, clone, fmtBytes, STYLE, setPalette,
+  h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, copyText, clone, fmtBytes, STYLE, setPalette,
   contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon, FONT_WEIGHTS, weightLabel,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening, englishItemFields, categoryFields } from "./render.js";
@@ -618,7 +618,7 @@ class SignagePanel extends HTMLElement {
       const ds = dsOf(d);
       return [
         ["Vorschau", () => this.previewDisplay(d)],
-        ["Im Browser öffnen", () => window.open(`/signage/${d.token}?debug=1&preview=1`, "_blank")],
+        ["Im Browser öffnen (wie der Fernseher)", () => window.open(`/signage/${d.token}?preview=1&mirror=1`, "_blank")],
         ["Player-URL kopieren", () => this.copy(ds.url || "")],
         "-",
         ["Einschalten", () => this.action({ action: "display_power", display_id: d.id, on: true })],
@@ -731,13 +731,13 @@ class SignagePanel extends HTMLElement {
   }
 
   copy(t) {
-    navigator.clipboard?.writeText(t).then(() => this.toast("Kopiert: " + t), () => prompt("URL:", t));
+    copyText(this.root, t);
   }
 
   previewDisplay(d) {
     const portrait = d.height > d.width !== (d.rotation % 180 !== 0);
     const w = portrait ? 400 : 960;
-    const frame = h("iframe", { src: `/signage/${d.token}?preview=1&debug=1`, style: { width: w + "px", aspectRatio: portrait ? "9/16" : "16/9", border: 0, background: "#000", maxWidth: "100%" } });
+    const frame = h("iframe", { src: `/signage/${d.token}?preview=1&mirror=1&debug=1`, style: { width: w + "px", aspectRatio: portrait ? "9/16" : "16/9", border: 0, background: "#000", maxWidth: "100%" } });
     modal(this.root, "Vorschau: " + d.name, h("div", { style: { textAlign: "center" } }, frame), [], { wide: !portrait });
   }
 

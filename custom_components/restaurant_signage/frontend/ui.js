@@ -342,6 +342,41 @@ export function toast(root, msg, isError = false) {
   setTimeout(() => t.remove(), isError ? 6000 : 2500);
 }
 
+/**
+ * Copy text to the clipboard – also where the Clipboard API is missing (HA over plain http, iOS in the companion
+ * app): falls back to a hidden textarea, and if that fails too, shows the text in a dialog to copy or share.
+ */
+export async function copyText(root, text, label = "Kopiert") {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      toast(root, label + ": " + text);
+      return true;
+    }
+  } catch (e) { /* not allowed here – try the old way */ }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  Object.assign(ta.style, { position: "fixed", top: "0", left: "0", width: "1px", height: "1px", opacity: "0", fontSize: "16px" });
+  document.body.appendChild(ta);
+  let ok = false;
+  try {
+    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    ok = document.execCommand("copy");
+  } catch (e) { ok = false; }
+  ta.remove();
+  if (ok) { toast(root, label + ": " + text); return true; }
+  const inp = h("input", { value: text, readonly: true, style: { width: "100%", fontSize: "16px", boxSizing: "border-box" }, onfocus: (e) => e.target.select() });
+  modal(root, "Link", h("div", null,
+    h("p", { class: "muted" }, "Automatisches Kopieren ist hier nicht möglich. Link markieren und kopieren" + (navigator.share ? " oder teilen." : ".")),
+    inp), [
+    ...(navigator.share ? [["Teilen", () => navigator.share({ url: text }).catch(() => {})]] : []),
+    ["Schließen", (c) => c(), "primary"],
+  ]);
+  setTimeout(() => { inp.focus(); inp.select(); }, 50);
+  return false;
+}
+
 export function confirmBox(root, message) {
   return new Promise((resolve) => {
     modal(root, "Bitte bestätigen", h("p", null, message), [

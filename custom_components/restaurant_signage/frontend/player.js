@@ -7,6 +7,8 @@ const params = new URLSearchParams(location.search);
 const AT = params.get("at") || "";           // time machine: playlist as it would be at this time
 const PREVIEW = params.get("preview") === "1" || !!AT;
 const DEBUG = params.get("debug") === "1";
+// preview that mirrors the TV: follows its slide announcements over the socket (never acts as a player)
+const MIRROR = PREVIEW && !AT && params.get("mirror") === "1";
 let startAt = parseInt(params.get("start") || "", 10);  // start with this slide (preview gallery)
 const CACHE_KEY = "signage_playlist_" + window.SIGNAGE_TOKEN;
 // clock for the opening-hours fields: in the time-machine preview it runs from the chosen time
@@ -38,7 +40,8 @@ let nowTimer = null;
 // back channel (hub.py): socket to Home Assistant, clock offset to the server, role in a synchronised group
 let sock = null, sockOpen = false, sockRetry = 0;
 let clockOffset = 0, bestRtt = Infinity;
-let role = null;       // null | "leader" | "follower"
+let role = MIRROR ? "follower" : null; // null | "leader" | "follower" (a mirror always follows)
+let observed = false;  // a preview mirrors this TV: announce slides ahead so it changes at the same time
 let showSeq = 0;       // newer show() calls cancel older ones still preparing
 let reloadMark = null; // reload request seen by the state poll (players without socket)
 let identBox = null;
@@ -152,9 +155,10 @@ function armVideoEnd(slide) {
   timer = setTimeout(next, (left + 5) * 1000);
 }
 
-function playVideo(slide, ms) {
+function playVideo(slide, ms, offset = 0) {
   stopVideo(ms);
   const v = document.createElement("video");
+  if (offset) v.addEventListener("loadedmetadata", () => { if (isFinite(v.duration)) v.currentTime = slide.loop ? offset % v.duration : Math.min(offset, Math.max(0, v.duration - 0.5)); }, { once: true });
   v.playsInline = true; v.autoplay = true; v.preload = "auto";
   v.setAttribute("playsinline", "");
   setSound(v);
@@ -512,7 +516,9 @@ async function show(i, forcedLayout, push, at) {
       layoutId = geo && geo.layout ? geo.layout.id : null;
       if (!(await syncPoint(seq, slide, layoutId, at))) return;
       const shown = transitionTo(slide.transition, ms);
-      if (slide.kind === "media" && slide.video) playVideo(slide, ms); else stopVideo(ms);
+      // joined late (mirror opened in the middle of a video): start the video where the TV is now
+      const late = at !== undefined ? (serverNow() - at) / 1000 : 0;
+      if (slide.kind === "media" && slide.video) playVideo(slide, ms, late > 0.5 ? late : 0); else stopVideo(ms);
       startLayerVideos(geo, slide, ms);
       startEffects(geo, slide, ms);
       if (slide.transition === "kenburns") kenburns(shown, slide.duration);
@@ -533,7 +539,7 @@ async function show(i, forcedLayout, push, at) {
   if (role === "follower") { timer = setTimeout(next, (Math.max(2, slide.duration || 60) + 20) * 1000); return; }
   if (video && vidSlide === slide && slide.until_end && !slide.loop) armVideoEnd(slide);
   // leader: the announcement lead of the next slide is part of this slide's time
-  else timer = setTimeout(next, Math.max(2, slide.duration) * 1000 - (role === "leader" && sockOpen ? SYNC_LEAD : 0));
+  else timer = setTimeout(next, Math.max(2, slide.duration) * 1000 - (announcing() ? SYNC_LEAD : 0));
 }
 
 // ---------------------------------------------------------------- synchronised groups
@@ -544,11 +550,14 @@ function slideKey(s) {
   return `${s.kind}|${s.item_id || s.url || (s.layouts || []).join(",") || (s.entities || []).join(",") || s.layout_id || s.title || ""}`;
 }
 
+// leader of a synchronised group, or a TV mirrored by a preview: announce each slide ahead
+const announcing = () => sockOpen && !MIRROR && (role === "leader" || (observed && role !== "follower"));
+
 async function syncPoint(seq, slide, layoutId, at) {
   if (seq !== showSeq) return false; // a newer slide was requested meanwhile
-  if (role === "leader" && at === undefined && sockOpen) {
+  if (announcing() && at === undefined) {
     at = serverNow() + SYNC_LEAD;
-    sockSend({ t: "show", key: slideKey(slide), i: index, n: playlist.slides.length, layout: layoutId, at, signature });
+    sockSend({ t: "show", key: slideKey(slide), i: index, n: playlist.slides.length, layout: layoutId, at, signature, duration: slide.duration });
   }
   if (at !== undefined) {
     const wait = at - serverNow();
@@ -580,6 +589,7 @@ async function followShow(m) {
 }
 
 function setRole(r) {
+  if (MIRROR) return; // a mirror always follows
   const was = role;
   role = r || null;
   debug(`Synchron: ${role || "aus"}`);
@@ -630,7 +640,7 @@ function sockSend(msg) {
 }
 
 function sendStatus() {
-  if (!sockOpen) return;
+  if (!sockOpen || MIRROR) return;
   const slide = playlist && playlist.slides && playlist.slides[index];
   sockSend({
     t: "status", screen: `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio || 1}`,
@@ -693,14 +703,15 @@ function onSocket(m) {
       if (isWatched()) reportNow(1500);
       break;
     case "sync": setRole(m.role); break;
+    case "observed": observed = m.n > 0; break;
     case "show": followShow(m); break;
     default: break;
   }
 }
 
 function connectSocket() {
-  if (PREVIEW || !("WebSocket" in window)) return;
-  const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/ws";
+  if ((PREVIEW && !MIRROR) || !("WebSocket" in window)) return;
+  const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/ws" + (MIRROR ? "?observe=1" : "");
   let ws;
   try { ws = new WebSocket(url); } catch (e) { setTimeout(connectSocket, 10000); return; }
   sock = ws;
@@ -830,7 +841,7 @@ async function start() {
 }
 
 setup();
-start().then(() => { if (!AT) pollState(); if (!PREVIEW) { connectSocket(); remoteLoop(); } });
+start().then(() => { if (!AT) pollState(); if (!PREVIEW) remoteLoop(); connectSocket(); });
 
 // safety net: full reload once a day at ~04:00 to avoid memory creep on the device
 setInterval(() => {

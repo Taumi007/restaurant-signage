@@ -41,3 +41,4 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Rückkanal zu den Fernsehern (WebSocket): echtes Neuladen (auch hart), Änderungen sofort, Identifizieren,
   Online-Status in Echtzeit, Dienst `player_command` (1.30.0b12).
 - Synchrone Fernseher je Gruppe (gemeinsamer Takt, führender Fernseher, Uhrabgleich) (1.30.0b12).
+- Vorschau eines Fernsehers läuft synchron mit ihm; Player-URL kopieren funktioniert auch über http und auf iOS (1.30.0b13).
