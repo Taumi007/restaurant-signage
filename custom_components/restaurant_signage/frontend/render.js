@@ -399,6 +399,7 @@ export async function preloadSlide(layout, data, media) {
   const urls = [];
   if (layout.background_media_id && media[layout.background_media_id]) urls.push(media[layout.background_media_id]);
   for (const l of layout.layers || []) {
+    if (l.type === "video" && media[l.media_id] && layerVisible(l, data)) urls.push(media[l.media_id]);
     if (l.type === "qr" && l.qr_mode === "image" && media[l.media_id] && layerVisible(l, data)) urls.push(media[l.media_id]);
     if (l.type !== "image" || !layerVisible(l, data)) continue;
     if (l.source === "media" && media[l.media_id]) urls.push(media[l.media_id]);
@@ -553,6 +554,31 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
         case "qr":
           if (!(await drawQRLayer(ctx, l, media, opts))) end.end = l.y;
           break;
+        case "video": {
+          // Player: Loch in die Folie, das <video> liegt darunter (Ebenen darüber bleiben sichtbar).
+          // Sonst (Editor, Vorschau, Druck): Standbild des Videos.
+          ctx.save();
+          roundRectPath(ctx, l.x, l.y, l.w, l.h, l.radius);
+          ctx.clip();
+          if (opts.videoHoles) { ctx.clearRect(l.x - 1, l.y - 1, l.w + 2, l.h + 2); ctx.restore(); break; }
+          if (l.fill) { ctx.fillStyle = cssColor(l.fill); ctx.fillRect(l.x, l.y, l.w, l.h); }
+          const img = await loadImage(media[l.media_id]);
+          if (img) drawImageFit(ctx, img, l.x, l.y, l.w, l.h, l.fit || "cover");
+          else if (opts.placeholders) {
+            ctx.fillStyle = "rgba(128,128,128,0.35)";
+            ctx.fillRect(l.x, l.y, l.w, l.h);
+          }
+          if (opts.placeholders) {
+            // Play-Symbol als Hinweis im Editor
+            const r = Math.min(l.w, l.h) / 8, cx = l.x + l.w / 2, cy = l.y + l.h / 2;
+            ctx.fillStyle = "rgba(0,0,0,0.45)";
+            ctx.beginPath(); ctx.arc(cx, cy, r * 1.4, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "rgba(255,255,255,0.9)";
+            ctx.beginPath(); ctx.moveTo(cx - r * 0.5, cy - r * 0.8); ctx.lineTo(cx + r * 0.9, cy); ctx.lineTo(cx - r * 0.5, cy + r * 0.8); ctx.fill();
+          }
+          ctx.restore();
+          break;
+        }
         case "text":
           end.end = Math.max(l.y, drawText(ctx, l, data));
           break;

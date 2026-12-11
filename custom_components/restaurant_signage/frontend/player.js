@@ -21,7 +21,8 @@ let assets = null; // version of the frontend files – a change reloads the pag
 let index = -1;
 let lastLayout = null;
 let timer = null;
-let stage, front, back, fx, camBox, ticker, blank, debugBox, vidBox;
+let stage, front, back, fx, camBox, ticker, blank, debugBox, vidBox, lvidBox;
+let layerVids = []; // Video-Ebenen der gezeigten Folie: [{key, v}]
 let video = null;     // <video> of the slide shown now (video slides)
 let vidSlide = null;
 let fxRun = null;
@@ -39,6 +40,9 @@ const css = `
 #stage canvas{position:absolute;left:0;top:0;width:100%;height:100%;will-change:opacity,transform;backface-visibility:hidden}
 #stage canvas#fx{z-index:3;pointer-events:none;transition:opacity 1s ease}
 #vid{position:absolute;inset:0;z-index:2;pointer-events:none}
+#lvid{position:absolute;inset:0;z-index:0;pointer-events:none}
+#lvid video{position:absolute;display:block}
+#stage canvas{z-index:1}
 #vid video{position:absolute;inset:0;width:100%;height:100%;opacity:0;background:transparent}
 #cam{position:absolute;inset:0;display:none;background:#000;gap:8px;opacity:0;transition:opacity 1s}
 #cam img{width:100%;height:100%;object-fit:cover;background:#111}
@@ -73,7 +77,9 @@ function setup() {
   blank.id = "blank";
   vidBox = document.createElement("div");
   vidBox.id = "vid";
-  stage.append(back, front, vidBox, fx, camBox, ticker, blank);
+  lvidBox = document.createElement("div");
+  lvidBox.id = "lvid";
+  stage.append(lvidBox, back, front, vidBox, fx, camBox, ticker, blank);
   document.body.appendChild(stage);
   if (DEBUG) {
     debugBox = document.createElement("div");
@@ -103,6 +109,7 @@ function togglePause(force) {
   pauseBox.style.display = paused ? "flex" : "none";
   clearTimeout(timer);
   if (video) { if (paused) video.pause(); else video.play().catch(() => {}); }
+  for (const { v } of layerVids) { if (paused) v.pause(); else v.play().catch(() => {}); }
   if (!paused && playlist && playlist.slides.length) {
     const slide = playlist.slides[index];
     if (video && vidSlide === slide && slide.until_end && !slide.loop) { armVideoEnd(slide); return; }
@@ -132,8 +139,9 @@ function armVideoEnd(slide) {
 function playVideo(slide, ms) {
   stopVideo(ms);
   const v = document.createElement("video");
-  v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = "auto";
-  v.setAttribute("muted", ""); v.setAttribute("playsinline", "");
+  v.playsInline = true; v.autoplay = true; v.preload = "auto";
+  v.setAttribute("playsinline", "");
+  setSound(v);
   v.loop = !!slide.loop;
   v.style.objectFit = slide.fit === "cover" ? "cover" : "contain";
   v.onplaying = () => { v.style.transition = "opacity 400ms ease"; v.style.opacity = "1"; };
@@ -142,7 +150,58 @@ function playVideo(slide, ms) {
   v.src = slide.url;
   vidBox.appendChild(v);
   video = v; vidSlide = slide;
-  v.play().catch(() => {});
+  playSafe(v);
+}
+
+// Ton: global (Einstellungen) und je Präsentation abschaltbar; Vorschauen bleiben stumm
+function setSound(v) {
+  const on = !PREVIEW && !!(playlist && playlist.sound);
+  v.muted = !on;
+  if (!on) v.setAttribute("muted", "");
+}
+// Browser ohne Erlaubnis für Autoplay mit Ton: stumm weiterspielen statt stehen bleiben
+function playSafe(v) {
+  v.play().catch(() => { if (!v.muted) { v.muted = true; v.play().catch(() => {}); } });
+}
+
+// Video-Ebenen: <video> unter der Folie, die Folie hat an der Stelle ein Loch (render.js „videoHoles“)
+function startLayerVideos(geo, slide, ms) {
+  const vids = playlist.videos || {};
+  const layers = geo && geo.layout && slide && slide.kind !== "media"
+    ? combinedLayers(geo.layout, geo.overlays).filter((l) => l.type === "video" && vids[l.media_id] && layerShown(l, slide.data)) : [];
+  const old = layerVids;
+  layerVids = [];
+  for (const l of layers) {
+    const key = JSON.stringify([l.media_id, l.x, l.y, l.w, l.h, l.fit, l.radius, l.rotation, l.fill, l.loop, geo.s, geo.ox, geo.oy]);
+    const i = old.findIndex((o) => o.key === key);
+    if (i >= 0) { layerVids.push(old.splice(i, 1)[0]); continue; } // gleiches Video an gleicher Stelle läuft weiter
+    const v = document.createElement("video");
+    v.playsInline = true; v.autoplay = true; v.preload = "auto";
+    v.setAttribute("playsinline", "");
+    v.loop = l.loop !== false;
+    v.poster = (playlist.media || {})[l.media_id] || "";
+    setSound(v);
+    Object.assign(v.style, {
+      left: geo.ox + l.x * geo.s + "px", top: geo.oy + l.y * geo.s + "px", width: l.w * geo.s + "px", height: l.h * geo.s + "px",
+      objectFit: l.fit === "contain" ? "contain" : l.fit === "stretch" ? "fill" : "cover",
+      borderRadius: (l.radius || 0) * geo.s + "px", background: l.fill || "transparent",
+      transform: l.rotation ? `rotate(${l.rotation}deg)` : "",
+      opacity: l.opacity === undefined || l.opacity === null || l.opacity === "" ? "1" : String(l.opacity),
+    });
+    v.onerror = () => console.warn("video layer failed", vids[l.media_id]);
+    v.src = vids[l.media_id];
+    lvidBox.appendChild(v);
+    layerVids.push({ key, v });
+    if (paused) v.pause(); else playSafe(v);
+  }
+  for (const o of old) stopLayerVideo(o.v, ms);
+}
+function stopLayerVideo(v, ms = 0) {
+  setTimeout(() => { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); }, ms + 50);
+}
+function stopLayerVideos(ms = 0) {
+  for (const o of layerVids) stopLayerVideo(o.v, ms);
+  layerVids = [];
 }
 
 function step(dir) {
@@ -312,7 +371,7 @@ async function drawSlide(canvas, slide, forced) {
   ctx.translate(ox, oy);
   ctx.scale(s, s);
   const overlays = overlaysFor(layout, (playlist.overlays || []).map((id) => playlist.layouts[id]));
-  await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false, overlays });
+  await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false, overlays, videoHoles: true });
   return { layout, overlays, s, ox, oy };
 }
 
@@ -403,7 +462,7 @@ async function next(tries = 0) {
   if (!slideAllowed(playlist.slides[i])) {
     if (tries > playlist.slides.length) {
       // nothing fits right now (e.g. only "while open" slides) -> black, check again in a minute
-      index = -1; stopEffects(); stopVideo(); back.getContext("2d").clearRect(0, 0, back.width, back.height); transitionTo("fade", 800);
+      index = -1; stopEffects(); stopVideo(); stopLayerVideos(); back.getContext("2d").clearRect(0, 0, back.width, back.height); transitionTo("fade", 800);
       timer = setTimeout(() => next(), 60000);
       return;
     }
@@ -423,6 +482,7 @@ async function show(i, forcedLayout, push) {
     if (slide.kind === "camera") {
       stopEffects();
       stopVideo(ms);
+      stopLayerVideos(ms);
       showCamera(slide.entities, ms);
     } else {
       // preload next slide images in the background
@@ -430,6 +490,7 @@ async function show(i, forcedLayout, push) {
       layoutId = geo && geo.layout ? geo.layout.id : null;
       const shown = transitionTo(slide.transition, ms);
       if (slide.kind === "media" && slide.video) playVideo(slide, ms); else stopVideo(ms);
+      startLayerVideos(geo, slide, ms);
       startEffects(geo, slide, ms);
       if (slide.transition === "kenburns") kenburns(shown, slide.duration);
       hideCamera();
@@ -488,6 +549,11 @@ async function sendNow() {
       const c = document.createElement("canvas");
       c.width = Math.round(front.width * sc); c.height = Math.round(front.height * sc);
       const ctx = c.getContext("2d");
+      const k = renderScale * sc;
+      for (const { v } of layerVids) {
+        if (v.readyState < 2) continue;
+        try { ctx.drawImage(v, parseFloat(v.style.left) * k, parseFloat(v.style.top) * k, parseFloat(v.style.width) * k, parseFloat(v.style.height) * k); } catch (e) { /* not drawable */ }
+      }
       ctx.drawImage(front, 0, 0, c.width, c.height);
       if (video && video.readyState >= 2) {
         try { ctx.drawImage(video, 0, 0, c.width, c.height); } catch (e) { /* not drawable */ }
@@ -540,10 +606,11 @@ async function start() {
   blank.style.display = pl.blank ? "block" : "none";
   index = -1;
   history = [];
-  if (pl.blank) { stopEffects(); stopVideo(); hideCamera(); debug("Schwarz / aus"); reportNow(0); return; }
+  if (pl.blank) { stopEffects(); stopVideo(); stopLayerVideos(); hideCamera(); debug("Schwarz / aus"); reportNow(0); return; }
   if (pl.camera) {
     stopEffects();
     stopVideo();
+    stopLayerVideos();
     showCamera(pl.camera.entities, 800);
     debug("Kamera: " + pl.camera.entities.join(", "));
     return;

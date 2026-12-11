@@ -6,7 +6,7 @@ import { PRINT_SIZES, PRINT_DPI, printSizeKey, mm, toMm } from "./print-template
 import { qrPayload, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
-const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste", tags: "Tags", qr: "QR-Code" };
+const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste", tags: "Tags", qr: "QR-Code", video: "Video" };
 const SIZE_PRESETS = [
   ["3840x2160", "4K Querformat 3840×2160"], ["2160x3840", "4K Hochformat 2160×3840"],
   ["1920x1080", "Full HD Querformat"], ["1080x1920", "Full HD Hochformat"], ["custom", "Benutzerdefiniert"],
@@ -28,6 +28,7 @@ const P = {
   redo: "M18.4 10.6C16.55 9 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16a8 8 0 017.6-5.5c1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z",
   ratio: "M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3a2 2 0 00-2 2v14a2 2 0 002 2h18a2 2 0 002-2V5a2 2 0 00-2-2zm0 16H3V5h18v14z",
   text: "M5 4h14v3h-5.5v13h-3V7H5z",
+  video: "M4 5h12a2 2 0 012 2v2.5l4-3v11l-4-3V17a2 2 0 01-2 2H4a2 2 0 01-2-2V7a2 2 0 012-2z",
   qr: "M3 3h8v8H3zm2 2v4h4V5zM13 3h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zM13 13h3v3h-3zM18 13h3v3h-3zM16 16h2v2h-2zM13 18h3v3h-3zM18 18h3v3h-3z",
   rect: "M3 6h18v12H3z",
   ellipse: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z",
@@ -513,6 +514,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       line: { stroke: "#ffffff", stroke_width: 8, h: 0 },
       effect: { ...EFFECT_DEFAULTS, x: 0, y: 0, w: lay.width, h: lay.height, opacity: 0.8, name: "Schneefall" },
       list: listDefaults(),
+      video: { media_id: "", fit: "cover", loop: true, w: Math.round(lay.width * 0.5), h: Math.round(lay.width * 0.5 * 9 / 16) },
       qr: { qr_mode: "url", qr_text: "", color: "#000000", fill: "#ffffff", qr_margin: 2, w: Math.round(Math.min(lay.width, lay.height) * 0.25), h: Math.round(Math.min(lay.width, lay.height) * 0.25) },
       tags: { font_family: "sans-serif", font_size: Math.round(lay.height / 27), font_weight: "600", style: "fill", icons: true, color: "#039be5",
         text_color: "#ffffff", align: "left", valign: "top", h: Math.round(lay.height / 12) },
@@ -525,6 +527,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     else if (type === "list") { propTab = "list"; listCol = 0; }
     else if (type === "tags") propTab = "tags";
     else if (type === "qr") propTab = "qr";
+    else if (type === "video") propTab = "video";
     else propTab = "shape";
     markDirty();
     select(l.id);
@@ -733,6 +736,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         tbb(P.rect, "Rechteck", () => addLayer("rect")),
         tbb(P.ellipse, "Ellipse", () => addLayer("ellipse")),
         tbb(P.line, "Linie", () => addLayer("line")),
+        tbb(P.video, "Video (läuft auf den Fernsehern, unabhängig vom Produkt)", () => addLayer("video")),
         tbb(P.qr, "QR-Code (Link, Text oder WLAN – oder ein eigenes Bild eines Codes)", () => addLayer("qr")),
         tbb(P.effect, "Effekt (z. B. Schneefall, liegt immer ganz vorne)", () => addLayer("effect")),
         lay.purpose === "list" ? null : tbb(P.tag, "Tags des Produkts (z. B. scharf, vegan) mit Farbe und Symbol", () => addLayer("tags")),
@@ -820,6 +824,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (l.type === "list") tabs.push(["list", "Liste"]);
     if (l.type === "tags") tabs.push(["tags", "Tags"]);
     if (l.type === "qr") tabs.push(["qr", "QR-Code"]);
+    if (l.type === "video") tabs.push(["video", "Video"]);
     tabs.push(["pos", "Position"]);
     if (!tabs.some(([k]) => k === propTab)) propTab = tabs[0][0];
     propPane.append(h("div", { class: "tabs" }, tabs.map(([k, label]) =>
@@ -835,6 +840,31 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (propTab === "list") body.append(...listTab(l));
     if (propTab === "tags") body.append(...tagsTab(l));
     if (propTab === "qr") body.append(...qrTab(l));
+    if (propTab === "video") body.append(...videoTab(l));
+  }
+
+  function videoTab(l) {
+    const vids = app.data.media.filter((m) => m.kind === "video");
+    const fitRatio = () => {
+      const m = vids.find((x) => x.id === l.media_id);
+      if (!m || !m.width || !m.height) return;
+      l.h = Math.round(l.w * m.height / m.width);
+      onCh(); updateBoxes(); renderProps();
+    };
+    return [
+      field("Video", sel(l, "media_id", [["", "– Video wählen –"], ...vids.map((m) => [m.id, m.name + (m.duration ? ` (${Math.round(m.duration)} s)` : "")])], { onChange: () => { onCh(); renderLayers(); } })),
+      vids.length ? null : h("p", { class: "muted", style: { fontSize: "12px" } }, "Noch keine Videos – unter Medien hochladen."),
+      h("div", { class: "row", style: { gap: "8px", margin: "2px 0 8px" } },
+        h("button", { class: "btn small", title: "Höhe an das Seitenverhältnis des Videos anpassen", onclick: fitRatio }, "Original-Seitenverhältnis")),
+      field("Einpassen", sel(l, "fit", [["cover", "Füllen (zuschneiden)"], ["contain", "Einpassen (ganz sichtbar)"], ["stretch", "Strecken"]], { onChange: onCh })),
+      h("div", { class: "multicheck", style: { margin: "2px 0 8px" } }, check(l, "loop", "Endlos wiederholen", { invert: false, onChange: onCh })),
+      field("Eckenradius", num(l, "radius", { onChange: onCh })),
+      field("Hintergrund bei „Einpassen“", color(l, "fill", { onChange: onCh })),
+      h("p", { class: "muted", style: { fontSize: "12px" } },
+        "Das Video läuft auf den Fernsehern in dieser Fläche, egal welches Produkt die Folie zeigt. Ebenen darüber (Text, Preis …) bleiben sichtbar. ",
+        "Hier im Editor, in Vorschaubildern und im Druck erscheint das Standbild. ",
+        "Ton: Einstellungen → Präsentationen (global) und je Präsentation. Bleibt das Video länger als die Folie, wird es beim Folienwechsel beendet – außer die nächste Folie zeigt dasselbe Video an derselben Stelle."),
+    ].filter(Boolean);
   }
 
   function qrTab(l) {

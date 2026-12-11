@@ -2563,7 +2563,10 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "row", style: { marginTop: "12px" } },
           field("Standard-Dauer (s)", num(p, "default_duration", { width: "90px", onChange: dirty })),
           field("Standard-Übergang", sel(p, "default_transition", TRANSITIONS, { onChange: dirty })),
-          h("span", { style: { paddingTop: "16px" } }, check(p, "shuffle", "Bei jedem Durchlauf zufällige Reihenfolge", { onChange: dirty })))),
+          h("span", { style: { paddingTop: "16px" } }, check(p, "shuffle", "Bei jedem Durchlauf zufällige Reihenfolge", { onChange: dirty })),
+          h("span", { style: { paddingTop: "16px" } }, this.data.settings.video_mute
+            ? h("span", { class: "muted", title: "Einstellungen → Präsentationen" }, "Videos: Ton global aus")
+            : check(p, "mute", "Videos mit Ton", { invert: true, onChange: dirty })))),
       h("div", { class: "card" },
         h("div", { class: "row", style: { alignItems: "center" } },
           h("h2", { class: "grow", style: { margin: 0 } }, "Ablauf"),
@@ -3576,7 +3579,8 @@ class SignagePanel extends HTMLElement {
       field("Globale Standard-Präsentation", sel(s, "default_presentation_id", this.presentationOptions("– keine –"))),
       field("Standard-Übergang", sel(s, "default_transition", TRANSITIONS.slice(1))),
       field("Standard-Dauer pro Folie (s)", num(s, "default_duration", { min: 2 })),
-      field("Übergangsdauer (s)", num(s, "transition_duration", { step: 0.1 })));
+      field("Übergangsdauer (s)", num(s, "transition_duration", { step: 0.1 })),
+      h("div", { style: { gridColumn: "1 / -1" } }, check(s, "video_mute", "Videos mit Ton abspielen (global; einzelne Präsentationen können stumm geschaltet werden)", { invert: true })));
 
     // ---------------------------------------------------------- Farben
     const palBox = h("div");

@@ -879,6 +879,8 @@ def build_playlist(
         return result
     result["presentation"]["id"] = pres["id"]
     result["presentation"]["name"] = pres.get("name", "")
+    # Ton der Videos (Video-Folien und Video-Ebenen): global und je Präsentation abschaltbar
+    result["sound"] = not settings.get("video_mute") and not pres.get("mute")
 
     default_duration = pres.get("default_duration") or settings.get("default_duration", 10)
     default_transition = pres.get("default_transition") or settings.get("default_transition", "fade")
@@ -1130,6 +1132,7 @@ def build_playlist(
 
     # media referenced as layer image / background
     media_map = {}
+    video_map = {}
     for lay in result["layouts"].values():
         refs = [lay.get("background_media_id")] + [l.get("media_id") for l in lay.get("layers", [])]
         for mid in refs:
@@ -1139,7 +1142,10 @@ def build_playlist(
                 fname = media.get("poster") if media.get("kind") == "video" else (media.get("optimized") or media.get("original"))
                 if fname:
                     media_map[mid] = f"{media_url}/{fname}"
+                if media.get("kind") == "video" and (media.get("optimized") or media.get("original")):
+                    video_map[mid] = f"{media_url}/{media.get('optimized') or media.get('original')}"
     result["media"] = media_map
+    result["videos"] = video_map
     result["slides"] = slides
     return result
 
