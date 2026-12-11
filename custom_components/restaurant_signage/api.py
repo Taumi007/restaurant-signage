@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from . import media as media_util
 from . import live
+from . import printing
 from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, VERSION, VIDEO_EXT
 from .core import Signage
 from .storage import new_id
@@ -44,6 +45,7 @@ def register_views(hass: HomeAssistant) -> None:
         DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
         ActionView, ExportView, ImportView, StatusView,
         PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView, PlayerRemoteView, PlayerNowView,
+        PrintView,
     ):
         hass.http.register_view(view())
 
@@ -356,6 +358,50 @@ async def _act_new_token(view, sig, body: dict):
     await _display_action(sig, body, renew)
 
 
+def _printer_candidates(hass: HomeAssistant) -> list[dict[str, str]]:
+    """Network printers Home Assistant already knows (IPP / HP integration): address from the entry or device."""
+    from urllib.parse import urlsplit
+
+    from homeassistant.helpers import device_registry as dr
+
+    out: list[dict[str, str]] = []
+    devreg = dr.async_get(hass)
+    for domain in ("ipp", "hp_printer", "hp_ipp", "brother"):
+        for entry in hass.config_entries.async_entries(domain):
+            host = entry.data.get("host") or entry.data.get("ip_address") or entry.data.get("address") or ""
+            if not host:
+                for dev in dr.async_entries_for_config_entry(devreg, entry.entry_id):
+                    if dev.configuration_url:
+                        host = urlsplit(dev.configuration_url).hostname or ""
+                        if host:
+                            break
+            if not host:
+                continue
+            base = entry.data.get("base_path") or "/ipp/print"
+            port = entry.data.get("port") or 631
+            scheme = "ipps" if entry.data.get("ssl") else "ipp"
+            uri = f"{scheme}://{host}:{port}{base}"
+            if not any(c["uri"] == uri for c in out):
+                out.append({"uri": uri, "name": entry.title})
+    return out
+
+
+async def _act_printer_info(view, sig, body: dict):
+    """Printer status and what it supports (paper types, trays, duplex, colour) for the print editor."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    hass = sig.hass
+    candidates = _printer_candidates(hass)
+    uri = (body.get("uri") or "").strip() or (candidates[0]["uri"] if candidates else "")
+    if not uri:
+        return view.json({"uri": "", "candidates": candidates, "error": "Kein Drucker gefunden – Adresse eintragen (z. B. ipp://192.168.1.20/ipp/print)."})
+    try:
+        attrs = await printing.get_printer(async_get_clientsession(hass, verify_ssl=False), uri)
+    except printing.IppError as err:
+        return view.json({"uri": uri, "candidates": candidates, "error": str(err)})
+    return view.json({"uri": uri, "candidates": candidates, "printer": attrs})
+
+
 async def _act_remote(view, sig, body: dict):
     if body.get("cmd") not in ("next", "prev") or sig.store.get("displays", body.get("display_id")) is None:
         return view.json_message("unbekannter Fernseher oder Befehl", HTTPStatus.BAD_REQUEST)
@@ -394,6 +440,7 @@ ACTIONS = {
     "new_token": _act_new_token,
     "remote": _act_remote,
     "remote_now": _act_remote_now,
+    "printer_info": _act_printer_info,
 }
 
 
@@ -744,3 +791,46 @@ class PlayerNowView(HomeAssistantView):
             return self.json_message("invalid json", HTTPStatus.BAD_REQUEST)
         sig.remote.set_now(display["id"], body if isinstance(body, dict) else {})
         return self.json({"ok": True})
+
+
+class PrintView(HomeAssistantView):
+    """Direct print: the print editor posts the rendered PDF, Home Assistant sends it to the printer (IPP)."""
+
+    url = f"{URL_API}/print"
+    name = f"api:{DOMAIN}:print"
+
+    async def post(self, request: web.Request) -> web.Response:
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        _require_admin(request)
+        hass = request.app["hass"]
+        reader = await request.multipart()
+        opts: dict[str, Any] = {}
+        pdf = b""
+        while (part := await reader.next()) is not None:
+            if part.name == "pdf":
+                pdf = await part.read(decode=False)
+            elif part.name == "options":
+                try:
+                    opts = json.loads((await part.read(decode=True)).decode())
+                except ValueError:
+                    return self.json_message("Ungültige Druckoptionen", HTTPStatus.BAD_REQUEST)
+        if not pdf.startswith(b"%PDF"):
+            return self.json_message("Keine PDF erhalten", HTTPStatus.BAD_REQUEST)
+        uri = (opts.get("uri") or "").strip()
+        if not uri:
+            cands = _printer_candidates(hass)
+            uri = cands[0]["uri"] if cands else ""
+        if not uri:
+            return self.json_message("Kein Drucker eingestellt", HTTPStatus.BAD_REQUEST)
+        session = async_get_clientsession(hass, verify_ssl=False)
+        try:
+            attrs = await printing.get_printer(session, uri)
+            if attrs.get("printer-is-accepting-jobs") is False:
+                return self.json_message("Der Drucker nimmt gerade keine Aufträge an", HTTPStatus.CONFLICT)
+            res = await printing.print_pdf(session, uri, pdf, str(opts.get("job_name") or "Druckkarte"), opts, attrs)
+        except printing.IppError as err:
+            return self.json_message(str(err), HTTPStatus.BAD_GATEWAY)
+        _LOGGER.info("Direktdruck „%s“ an %s: Auftrag %s, %s Kopie(n), %d kB", opts.get("job_name"), uri,
+                     res.get("job_id"), opts.get("copies") or 1, len(pdf) // 1024)
+        return self.json({"ok": True, **res, "uri": uri})

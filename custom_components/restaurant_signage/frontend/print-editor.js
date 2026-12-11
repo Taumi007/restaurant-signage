@@ -2,6 +2,7 @@
 // Eigenes HA-Panel ohne Seitenleisten-Eintrag, läuft in einem iframe (embed_iframe) -> eigenes Dokument:
 // globale Styles, @page und window.print() betreffen nur die Karte. Daten live über restaurant_signage/subscribe.
 import { loadFonts, renderToCanvas, englishItemFields, categoryFields } from "./render.js";
+import { buildPdf, mediaTypeLabel, sourceLabel, SIDES_DE, COLOR_DE, stateReasons, STATE_DE } from "./print-direct.js";
 import { qrSvg, qrPayload, qrLabel, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { priceEntryAt, formatNumber, formatPrice, PRICE_FROM } from "./prices.js";
 import { tagList, tagKey, tagStyle, tagIconSvg, usedTags, tagItems } from "./tags.js";
@@ -355,6 +356,17 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
   .blk,.el,.free,.col{outline:none!important;box-shadow:none!important}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+.rasterize .pages{zoom:1!important}
+.rasterize .lay .lt{background:none!important}.rasterize .lay .lt.wait::after{display:none}
+.rasterize .page{--pbg:#fff!important;--ink:#231f20!important;--green:#005028!important;--muted:#5a5657!important;--rule:#cfcfcf!important;--gold:#f4b223!important;box-shadow:none!important;outline:none!important}
+.rasterize .head{background:var(--hbg)!important}
+.rasterize .el img.l-light{display:block!important}.rasterize .el img.l-dark{display:none!important}
+.rasterize .blk,.rasterize .el,.rasterize .free,.rasterize .col{outline:none!important;box-shadow:none!important}
+.rasterize .col.over{background:none!important}
+.pinfo{border:1px solid var(--ui-line);border-radius:8px;padding:8px 10px;margin:6px 0 10px;font-size:13px;line-height:1.45}
+.pinfo.warn{border-color:var(--ui-warn);background:color-mix(in oklab,var(--ui-warn) 12%,transparent)}
+.pinfo.err{border-color:var(--ui-err);background:color-mix(in oklab,var(--ui-err) 12%,transparent)}
+.pinfo b{display:block;margin-bottom:2px}
 @media (max-width:1100px){ .main{grid-template-columns:250px minmax(0,1fr) 300px} }
 @media (max-width:820px){ .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto} .side{max-height:40vh} }
 `;
@@ -435,6 +447,7 @@ const MARKUP = `<div class="home" id="home" hidden>
       <div class="seg" id="langSeg"><button data-v="de">Deutsch</button><button data-v="en">English</button></div>
     </div>
     <div class="grp">
+      <button class="btn" id="directBtn" title="Ohne Dialog direkt an den Drucker – nur die Anzahl Kopien wird abgefragt" style="display:none"><svg class="i"><use href="#i-print"/></svg>Direkt-Druck</button>
       <button class="btn primary" id="exportBtn" title="Druckdialog öffnen – dort „Als PDF speichern“ wählen, Ränder: Keine"><svg class="i"><use href="#i-print"/></svg>Drucken / PDF</button>
     </div>
   </header>
@@ -2188,6 +2201,218 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     }
     return h;
   }
+  /* ---------- Direkt-Druck (per IPP über Home Assistant) ---------- */
+  const confirmOverflow = async () => !overflow.size || new Promise((res) => {
+    const bk = dlg("Achtung: Inhalt wird abgeschnitten", `<p style="margin-top:0"><svg class="i" style="color:var(--ui-warn);vertical-align:-4px"><use href="#i-warn"/></svg> ${esc(overText())} – was nicht mehr auf die Seite passt, fehlt im Ausdruck.</p>`, [
+      ["Abbrechen", "", () => res(false)], ["Trotzdem drucken", "primary", () => res(true)]]);
+    bk.querySelector("[data-close]").addEventListener("click", () => res(false));
+    bk.addEventListener("click", (ev) => { if (ev.target === bk) res(false); });
+  });
+  const DIRECT_DEFAULT = { copies: 1, sides: "one-sided", color: "color", media_type: "stationery", media_source: "auto" };
+  const DIRECT_KEYS = Object.keys(DIRECT_DEFAULT);
+  const FALLBACK = {
+    "media-type-supported": ["stationery", "stationery-lightweight", "stationery-heavyweight", "cardstock", "photographic-glossy", "photographic-semi-gloss", "photographic-matte", "labels", "envelope"],
+    "media-source-supported": ["auto", "tray-1", "tray-2", "manual"],
+    "sides-supported": ["one-sided", "two-sided-long-edge", "two-sided-short-edge"],
+    "print-color-mode-supported": ["color", "monochrome"],
+  };
+  const gDirect = () => (SET.direct = SET.direct || {});
+  const globalDirect = () => ({ ...DIRECT_DEFAULT, ...(gDirect().defaults || {}) });
+  /** Wirksame Einstellungen eines Dokuments: global, einzelne Werte im Dokument überschrieben. */
+  const directOpts = (d) => { const r = globalDirect(), o = d.direct || {}; for (const k of DIRECT_KEYS) if (o[k] !== undefined && o[k] !== "") r[k] = o[k]; return r; };
+  const ymd = () => today();
+  const docFileName = (d) => `${ymd()} ${d.name}${S.lang === "en" ? " (EN)" : ""}`.replace(/[\\/:*?"<>|]+/g, "-");
+  async function apiAction(body) {
+    const r = await getHass().fetchWithAuth(API + "/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.message || "HTTP " + r.status);
+    return j;
+  }
+  let PRN = null; // letzte Antwort von printer_info
+  async function printerInfo(force) {
+    if (PRN && !force && Date.now() - PRN.at < 60000) return PRN;
+    try { PRN = { ...(await apiAction({ action: "printer_info", uri: gDirect().uri || "" })), at: Date.now() }; }
+    catch (e) { PRN = { error: e.message, at: Date.now(), candidates: [] }; }
+    return PRN;
+  }
+  const supList = (k) => ((PRN && PRN.printer && PRN.printer[k] && PRN.printer[k].length) ? PRN.printer[k] : FALLBACK[k]).filter((v) => typeof v === "string");
+  const LABEL = { media_type: mediaTypeLabel, media_source: sourceLabel, sides: (v) => SIDES_DE[v] || v, color: (v) => COLOR_DE[v] || v };
+  const SUPKEY = { media_type: "media-type-supported", media_source: "media-source-supported", sides: "sides-supported", color: "print-color-mode-supported" };
+  function optSelect(attr, key, cur, inherit) {
+    const list = supList(SUPKEY[key]);
+    const vals = cur && !list.includes(cur) ? [cur, ...list] : list;
+    return `<select ${attr}>${inherit !== undefined ? `<option value="">Standard (${esc(LABEL[key](inherit))})</option>` : ""}${vals.map((v) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(LABEL[key](v))}</option>`).join("")}</select>`;
+  }
+  /** Druckerzustand als Text + Hinweise. */
+  function printerState(info) {
+    if (!info) return { cls: "", html: "Drucker wird abgefragt …" };
+    if (info.error) return { cls: "err", html: `<b>Drucker nicht erreichbar</b>${esc(info.error)}` };
+    const p = info.printer || {}, rs = stateReasons(p["printer-state-reasons"]);
+    const errs = rs.filter((r) => r.level === "error"), warns = rs.filter((r) => r.level === "warning");
+    const name = p["printer-make-and-model"] || p["printer-name"] || "Drucker";
+    const st = STATE_DE[p["printer-state"]] || "";
+    const lines = [...errs, ...warns].map((r) => esc(r.text)).join(" · ");
+    return { cls: errs.length || p["printer-is-accepting-jobs"] === false ? "err" : warns.length ? "warn" : "", html: `<b>${esc(name)}${st ? ` – ${esc(st)}` : ""}</b>${lines || "Keine Störung gemeldet."}` };
+  }
+  /** Was laut Drucker in einem Fach liegt (media-col-ready), sonst was wir zuletzt eingelegt haben. */
+  function loadedPaper(source) {
+    const ready = (PRN && PRN.printer && PRN.printer["media-col-ready"]) || [];
+    const hit = ready.find((m) => m && typeof m === "object" && m["media-source"] === source && m["media-type"]);
+    const ours = (gDirect().loaded || {})[source];
+    return { printer: hit ? hit["media-type"] : "", ours: ours || globalDirect().media_type };
+  }
+  // A4/Letter/Legal sind die größten Formate des Druckers
+  const fitsPrinter = (d) => Math.min(d.w, d.h) <= 216.5 && Math.max(d.w, d.h) <= 356.5;
+
+  async function renderPdf(d, onProgress, shouldStop) {
+    await flush();
+    const wasDark = desk.classList.contains("dark");
+    desk.classList.remove("dark");
+    host.classList.add("rasterize");
+    let hi = null;
+    try {
+      hi = await hiResTiles();
+      if (hi === false) return null;
+      const pages = [...document.querySelectorAll("#pages .page")];
+      return await buildPdf(pages, { wMm: d.w, hMm: d.h, dpi: +(gDirect().dpi || 300), fonts: fontList(), title: docFileName(d), onProgress, shouldStop });
+    } finally {
+      host.classList.remove("rasterize");
+      if (wasDark) desk.classList.add("dark");
+      if (hi) restoreTiles();
+    }
+  }
+
+  async function directPrint() {
+    const d = doc();
+    if (!d.direct || !d.direct.on) return;
+    if (!fitsPrinter(d)) { flash(`${d.w} × ${d.h} mm ist größer als A4 – bitte über „Drucken / PDF“`); return; }
+    if (!(await confirmOverflow())) return;
+    const o = directOpts(d);
+    const bk = dlg(`Direkt-Druck: ${esc(d.name)}`, `<div class="pinfo" data-pst>Drucker wird abgefragt …</div>
+      <label class="f"><span>Anzahl Kopien</span><input type="number" min="1" max="999" step="1" data-copies value="${+o.copies || 1}" style="width:110px"></label>
+      <p class="hint" style="margin-top:-2px">${esc(mediaTypeLabel(o.media_type))} · ${esc(sourceLabel(o.media_source))} · ${esc(COLOR_DE[o.color] || o.color)} · ${esc(SIDES_DE[o.sides] || o.sides)} · ${d.w} × ${d.h} mm${S.lang === "en" ? " · Englisch" : ""}</p>
+      <div data-paper></div>
+      <p class="hint">Preise gültig am ${esc(fmtDate(S.date))}. Datei: „${esc(docFileName(d))}“</p>`, [
+      ["Abbrechen", ""],
+      ["Drucken", "primary", (b) => { const n = Math.max(1, Math.min(999, Math.round(+b.querySelector("[data-copies]").value || 1))); runDirect(d, { ...o, copies: n }); }],
+    ]);
+    const inp = bk.querySelector("[data-copies]");
+    inp.focus(); inp.select();
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") bk.querySelector('[data-b="1"]').click(); });
+    const info = await printerInfo(true);
+    if (!bk.isConnected) return;
+    const st = printerState(info), box = bk.querySelector("[data-pst]");
+    box.className = "pinfo " + st.cls; box.innerHTML = st.html;
+    const lp = loadedPaper(o.media_source), want = o.media_type;
+    const differs = lp.printer ? lp.printer !== want : lp.ours !== want;
+    if (differs) {
+      bk.querySelector("[data-paper]").innerHTML = `<div class="pinfo warn"><b>Anderes Papier einlegen</b>Bitte <b style="display:inline">${esc(mediaTypeLabel(want))}</b> in ${esc(sourceLabel(o.media_source))} einlegen${lp.printer ? ` (Drucker meldet dort: ${esc(mediaTypeLabel(lp.printer))})` : ` (zuletzt: ${esc(mediaTypeLabel(lp.ours))})`}.</div>`;
+    }
+  }
+
+  async function runDirect(d, o) {
+    let stop = false;
+    const ov = document.createElement("div");
+    ov.className = "rbusy";
+    ov.innerHTML = `<div><b data-t>Seiten werden für den Druck aufbereitet …</b><progress max="1" value="0"></progress><div class="btns" style="margin-top:10px"><button class="btn sm">Abbrechen</button></div></div>`;
+    ov.querySelector("button").onclick = () => { stop = true; };
+    const bar = ov.querySelector("progress"), t = ov.querySelector("[data-t]");
+    let pdf = null;
+    try {
+      pdf = await renderPdf(d, (i, n) => { if (!ov.isConnected) host.appendChild(ov); bar.max = n; bar.value = i; t.textContent = `Seite ${Math.min(i + 1, n)} von ${n} wird aufbereitet …`; }, () => stop);
+    } catch (e) { ov.remove(); dlg("Direkt-Druck fehlgeschlagen", `<p>Die Seiten konnten nicht aufbereitet werden: ${esc(e.message || String(e))}</p><p class="hint">„Drucken / PDF“ funktioniert weiterhin.</p>`, [["OK", "primary"]]); return; }
+    if (!pdf) { ov.remove(); return; }
+    if (!ov.isConnected) host.appendChild(ov);
+    t.textContent = `An den Drucker senden (${Math.round(pdf.size / 1024)} kB) …`;
+    ov.querySelector("button").style.display = "none";
+    const fd = new FormData();
+    fd.append("options", JSON.stringify({ ...o, uri: gDirect().uri || "", width_mm: d.w, height_mm: d.h, job_name: docFileName(d) }));
+    fd.append("pdf", pdf, docFileName(d) + ".pdf");
+    let res;
+    try {
+      const r = await getHass().fetchWithAuth(API + "/print", { method: "POST", body: fd });
+      res = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(res.message || "HTTP " + r.status);
+    } catch (e) {
+      ov.remove();
+      dlg("Direkt-Druck fehlgeschlagen", `<p>${esc(e.message)}</p><p class="hint">Drucker eingeschaltet und im Netz? Adresse prüfen unter Dokument → Direkt-Druck → „Drucker & Standardwerte“.</p>`, [["OK", "primary"]]);
+      return;
+    }
+    ov.remove();
+    // gedruckt: Zeitpunkt merken, eingelegtes Papier merken
+    d.printed = new Date().toISOString();
+    save();
+    const g = gDirect();
+    g.loaded = { ...(g.loaded || {}), [o.media_source]: o.media_type };
+    saveSettings();
+    const normal = globalDirect().media_type;
+    flash(`An den Drucker gesendet: ${o.copies} × „${d.name}“${res.job_id ? ` (Auftrag ${res.job_id})` : ""}`);
+    if (o.media_type !== normal) {
+      dlg("Danach wieder Normalpapier einlegen", `<p style="margin-top:0">Nach dem Druck bitte wieder <b>${esc(mediaTypeLabel(normal))}</b> in ${esc(sourceLabel(o.media_source))} einlegen.</p>`, [
+        ["Später", ""],
+        ["Ist erledigt", "primary", () => { g.loaded = { ...(g.loaded || {}), [o.media_source]: normal }; saveSettings(); }],
+      ]);
+    }
+  }
+
+  /** Globale Druckeinstellungen: Drucker, Standardwerte, Auflösung, eingelegtes Papier. */
+  async function printSetup() {
+    const g = gDirect(), w = { uri: g.uri || "", dpi: g.dpi || 300, ...globalDirect() };
+    const body = () => {
+      const cands = (PRN && PRN.candidates) || [];
+      return `<div class="pinfo ${printerState(PRN).cls}" data-pst>${printerState(PRN).html}</div>
+      <label class="f"><span>Drucker-Adresse (IPP)</span><input type="text" data-w="uri" value="${esc(w.uri)}" placeholder="${esc(cands[0] ? cands[0].uri : "ipp://192.168.1.20/ipp/print")}"></label>
+      <p class="hint" style="margin-top:-4px">${cands.length ? `Leer = automatisch: ${cands.map((c) => `${esc(c.name)} (${esc(c.uri)})`).join(", ")} – gefunden über die Drucker-Integration in Home Assistant.` : "Kein Drucker in Home Assistant gefunden – Adresse eintragen."}</p>
+      <div class="btns" style="margin:0 0 10px"><button class="btn sm" data-test>Verbindung prüfen</button></div>
+      <h4>Standardwerte für den Direkt-Druck</h4>
+      <div class="f2"><label class="f"><span>Papiersorte (Normalpapier)</span>${optSelect('data-w="media_type"', "media_type", w.media_type)}</label>
+      <label class="f"><span>Fach</span>${optSelect('data-w="media_source"', "media_source", w.media_source)}</label></div>
+      <div class="f2"><label class="f"><span>Farbe</span>${optSelect('data-w="color"', "color", w.color)}</label>
+      <label class="f"><span>Seiten</span>${optSelect('data-w="sides"', "sides", w.sides)}</label></div>
+      <div class="f2"><label class="f"><span>Kopien</span><input type="number" min="1" max="999" data-w="copies" value="${+w.copies || 1}"></label>
+      <label class="f"><span>Auflösung</span><select data-w="dpi">${[[300, "300 dpi (Standard)"], [600, "600 dpi (feiner, langsamer)"]].map(([v, n]) => `<option value="${v}"${+w.dpi === v ? " selected" : ""}>${n}</option>`).join("")}</select></label></div>
+      <p class="hint">Die Papiersorte hier gilt als „Normalpapier“: Druckt ein Dokument auf anderem Papier, kommt vorher „Bitte … einlegen“ und danach „Wieder Normalpapier einlegen“. Die Liste der Papiersorten und Fächer meldet der Drucker selbst${PRN && PRN.printer ? "" : " (Drucker nicht erreicht – allgemeine Liste)"}.</p>`;
+    };
+    const bk = dlg("Drucker & Standardwerte", body(), [
+      ["Abbrechen", ""],
+      ["Speichern", "primary", (b) => {
+        b.querySelectorAll("[data-w]").forEach((i) => { w[i.dataset.w] = i.value; });
+        g.uri = w.uri.trim();
+        g.dpi = +w.dpi || 300;
+        g.defaults = { copies: Math.max(1, Math.round(+w.copies || 1)), sides: w.sides, color: w.color, media_type: w.media_type, media_source: w.media_source };
+        saveSettings(); flash("Druckeinstellungen gespeichert"); inspector();
+      }],
+    ]);
+    const mb = bk.querySelector(".mb");
+    const refresh = async () => {
+      mb.querySelectorAll("[data-w]").forEach((i) => { w[i.dataset.w] = i.value; });
+      const keep = g.uri; g.uri = w.uri.trim();
+      await printerInfo(true);
+      g.uri = keep;
+      if (!bk.isConnected) return;
+      mb.innerHTML = body(); bind();
+    };
+    const bind = () => { mb.querySelector("[data-test]").onclick = refresh; };
+    bind();
+    if (!PRN || Date.now() - PRN.at > 60000) refresh();
+  }
+
+  function directPanel(d) {
+    const o = d.direct || {}, g = globalDirect();
+    let h = `<h4>Direkt-Druck</h4><label class="chk"><input type="checkbox" data-direct="on"${o.on ? " checked" : ""}>Direkt-Druck für dieses Dokument erlauben</label>`;
+    if (!o.on) return h + `<p class="hint">Dann erscheint oben „Direkt-Druck“: ohne Druckdialog an den Drucker, nur die Anzahl Kopien wird abgefragt. Für große Formate (Schaukasten) ausgeschaltet lassen.</p><div class="btns" style="margin:0 0 8px"><button class="btn sm" data-act="printSetup"><svg class="i s"><use href="#i-print"/></svg>Drucker & Standardwerte …</button></div>`;
+    if (!fitsPrinter(d)) h += `<div class="pinfo warn">${d.w} × ${d.h} mm ist größer als A4 – der Drucker kann das nicht direkt drucken.</div>`;
+    h += `<div class="f2"><label class="f"><span>Kopien (Vorschlag)</span><input type="number" min="1" max="999" data-direct="copies" value="${esc(o.copies ?? "")}" placeholder="${g.copies}"></label>
+      <label class="f"><span>Papiersorte</span>${optSelect('data-direct="media_type"', "media_type", o.media_type || "", g.media_type)}</label></div>
+      <div class="f2"><label class="f"><span>Fach</span>${optSelect('data-direct="media_source"', "media_source", o.media_source || "", g.media_source)}</label>
+      <label class="f"><span>Farbe</span>${optSelect('data-direct="color"', "color", o.color || "", g.color)}</label></div>
+      <label class="f"><span>Seiten</span>${optSelect('data-direct="sides"', "sides", o.sides || "", g.sides)}</label>
+      <p class="hint">Leer bzw. „Standard“ = globale Einstellung. Das Format (${d.w} × ${d.h} mm) kommt aus dem Dokument.${d.printed ? ` Zuletzt direkt gedruckt: ${esc(new Date(d.printed).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" }))}.` : ""}</p>
+      <div class="btns" style="margin:0 0 8px"><button class="btn sm" data-act="printSetup"><svg class="i s"><use href="#i-print"/></svg>Drucker & Standardwerte …</button></div>`;
+    if (!PRN) printerInfo().then(() => { if (S.tab === "doc" || document.querySelector("[data-direct]")) inspector(); });
+    return h;
+  }
+
   function docPanel() {
     const d = doc();
     return `<h3>Dokument</h3><label class="f"><span>Name</span><input type="text" data-k="d.name" value="${esc(d.name)}"></label>
@@ -2214,7 +2439,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       <h4>Drucken</h4>
       <label class="f"><span>Auflösung der Signage-Layouts</span><select data-k="d.dpi">${[[300, "300 dpi (Standard)"], [600, "600 dpi"], [1200, "1200 dpi (sehr große Dateien, langsam)"]].map(([v, n]) => `<option value="${v}"${+(d.dpi || 300) === v ? " selected" : ""}>${n}</option>`).join("")}</select></label>
       <p class="hint" style="margin-top:-4px">Blöcke „Signage-Layout“ werden vor dem Drucken in dieser Auflösung gerendert (Fotos in Originalgröße). Die Vorschau nutzt 150 dpi.</p>
-      <p class="hint top">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten.</p>
+      <p class="hint top">„Drucken / PDF“ öffnet den Druckdialog des Browsers. Für eine PDF-Datei als Ziel „Als PDF speichern“ wählen, Ränder „Keine“, Skalierung 100 % und „Hintergrundgrafiken“ einschalten. Der Dateiname ist schon vorgeschlagen (Datum + Dokumentname).</p>
+      ${directPanel(d)}
       <p class="hint top">Duplizieren, Löschen, Export und Import: in der Dokumentliste (Pfeil links oben).</p>`;
   }
   function styPanel() {
@@ -2271,6 +2497,13 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       if (inp.checked) on.add(inp.dataset.dtag); else on.delete(inp.dataset.dtag);
       d.tags = [...on]; // leere Liste bleibt stehen (= keine Tags), fehlt sie, wird das Dokument übernommen (migrateTags)
       save(); renderPages(); renderOutline();
+    }));
+    root.querySelectorAll("[data-direct]").forEach((inp) => inp.addEventListener("change", () => {
+      const k = inp.dataset.direct, dd = (d.direct = d.direct || {});
+      if (k === "on") dd.on = inp.checked;
+      else if (k === "copies") { if (inp.value === "") delete dd.copies; else dd.copies = Math.max(1, Math.round(+inp.value || 1)); }
+      else if (inp.value === "") delete dd[k]; else dd[k] = inp.value;
+      save(); syncTop(); if (k === "on") inspector();
     }));
     root.querySelectorAll("[data-qrsug]").forEach((sl) => sl.addEventListener("change", () => {
       const x = qrSuggestions({ layouts: DATA.layouts, print_docs: Object.values(DOCS) }).filter((o) => qrPayload(o.fields) !== qrPayload(e))[+sl.value];
@@ -2366,6 +2599,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       else if (a === "prodDlg") { prodDlg(b); return; }
       else if (a === "addText") { const ne = { id: newId("e"), k: "text", x: 10, y: 20, w: 80, text: { de: "Neuer Text", en: "" }, sty: "tx_body", align: "left", ...(b.t === "header" ? { color: "white" } : {}) }; b.els.push(ne); S.el = ne.id; }
       else if (a === "addImg") { const ne = { id: newId("e"), k: "img", src: "", x: 10, y: 4, w: 30 }; b.els.push(ne); S.el = ne.id; render(); pickMedia((id) => { ne.src = id; render(); }); return; }
+      else if (a === "printSetup") { printSetup(); return; }
       else if (a === "addQr") { const ne = { id: newId("e"), k: "qr", qr_mode: "url", qr_text: "", x: 10, y: 10, w: 25 }; b.els.push(ne); S.el = ne.id; }
       else if (a === "pickImg") { pickMedia((id) => { e.src = id; render(); }); return; }
       else if (a === "pickDark") { pickMedia((id) => { e.srcDark = id; render(); }); return; }
@@ -2820,6 +3054,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     deskNote();
     const d = doc();
     document.getElementById("docTitle").innerHTML = `<span>${esc(d.name)}</span><small>${esc(docInfo(d))}</small>`;
+    document.getElementById("directBtn").style.display = d.direct && d.direct.on ? "" : "none";
   }
   const docInfo = (d) => `${PRESETS[d.preset]?.n || "Eigenes Format"} · ${d.w} × ${d.h} mm${d.cols > 1 ? ` · ${d.cols} Spalten` : ""}`;
   // Preise gültig am: Heute, die nächsten geplanten Preisänderungen und ein Kalender
@@ -3030,18 +3265,18 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     document.getElementById("hImport").onclick = () => importFile();
     initSides();
     initTips();
+    document.getElementById("directBtn").onclick = () => directPrint();
     document.getElementById("exportBtn").onclick = async () => {
-      if (overflow.size && !(await new Promise((res) => {
-        const bk = dlg("Achtung: Inhalt wird abgeschnitten", `<p style="margin-top:0"><svg class="i" style="color:var(--ui-warn);vertical-align:-4px"><use href="#i-warn"/></svg> ${esc(overText())} – was nicht mehr auf die Seite passt, fehlt im Ausdruck.</p>`, [
-          ["Abbrechen", "", () => res(false)], ["Trotzdem drucken", "primary", () => res(true)]]);
-        bk.querySelector("[data-close]").addEventListener("click", () => res(false));
-        bk.addEventListener("click", (ev) => { if (ev.target === bk) res(false); });
-      }))) return;
+      if (!(await confirmOverflow())) return;
       await flush();
       if (document.fonts) await document.fonts.ready;
       const hi = await hiResTiles();
       if (hi === false) return;
+      // Dateiname beim „Als PDF speichern“: Druckdatum + Dokumentname
+      const title = document.title;
+      document.title = docFileName(doc());
       window.print();
+      document.title = title;
       if (hi) restoreTiles();
     };
     document.getElementById("addBlock").onclick = (ev) => addMenu(ev.currentTarget);

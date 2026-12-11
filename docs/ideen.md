@@ -14,25 +14,8 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 
 ## Druckkarten
 
-- **Zwei Druck-Buttons** im Druckkarten-Editor:
-  - **„Drucken / PDF“** wie bisher: öffnet den Druckdialog des Browsers.
-  - **„Direkt-Druck“**: schickt die Karte ohne Dialog an den Netzwerkdrucker (per IPP von Home Assistant aus).
-    - Druckeinstellungen (Drucker, Papierformat, Duplex, Farbe, Fach …) global festgelegt, pro Dokument überschreibbar.
-    - Muss in den Dokumenteneinstellungen **freigeschaltet** werden – z. B. der A0-Schaukasten bleibt ohne Direkt-Druck.
-    - Beim Drücken nur eine Abfrage: **Anzahl Kopien**, mit pro Dokument voreinstellbarem Vorschlag
-      (Tischaufsteller immer mit derselben Anzahl).
-    - **Papier-Hinweis:** pro Dokument das Papier festlegen (z. B. „Karton 250 g, A4“, Fach). Vor dem Senden
-      erscheint „Bitte … einlegen“, wenn es vom zuletzt verwendeten bzw. vom Drucker gemeldeten Papier abweicht
-      (IPP meldet Format/Sorte je Fach); danach optional „Wieder Normalpapier einlegen“.
-    - Drucker: HP Color LaserJet MFP M283fdn („Drucker“, Raum Theke, 10.80.10.26) – AirPrint/IPP, bis A4,
-      automatischer Duplex. In HA über die HP-Integration eingebunden (Status, Toner) – Status vor dem Senden
-      prüfen (aus, Papierstau, Papier leer) und als Meldung anzeigen.
-    - **Papiersorten** zur Auswahl: Normalpapier, Foto glänzend, Foto seidenmatt, 100 g, 120 g, 160 g, 200 g, Karton 250 g …
-      Standard: Farbe, einseitig, Fach voreinstellbar, Kopien einstellbar.
-    - Braucht eine PDF ohne Browser-Dialog: die App rendert die Seiten selbst (als Bild in Druckauflösung je Seite).
-  - Das Datum „zuletzt gedruckt“ wird erst beim Direkt-Druck gesetzt (Grundlage für „Druckkarte veraltet“).
-- **Sprechender Dateiname** für PDF/Druckauftrag: mindestens Druckdatum + Dokumentname,
-  z. B. „2026-12-10 Speisekarte A4.pdf“.
+- Datum „zuletzt gedruckt“ als Grundlage für eine Anzeige **„Druckkarte veraltet“** (Preise/Produkte seit dem
+  letzten Direkt-Druck geändert).
 
 ## Fernseher
 
@@ -52,3 +35,5 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - QR-Codes als Layout-Ebene und Druckkarten-Element: Link, Freitext, WLAN, eigenes Bild (1.30.0b10).
 - Produkte: Saison-Zeiträume mit Jahr (duplizierbar) und „Erscheint auf“ Fernseher/Druck (1.30.0b10).
 - Videos als Ebene in Layouts, Ton global und je Präsentation abschaltbar (1.30.0b10).
+- Direkt-Druck per IPP (Kopienabfrage, Papiersorte/Fach/Farbe/Duplex global und je Dokument, Papier-Hinweis,
+  Druckerstatus) und sprechender Dateiname „Datum Dokumentname“ (1.30.0b11).

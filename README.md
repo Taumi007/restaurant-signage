@@ -265,6 +265,15 @@ wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
   einer geplanten Preisänderung drucken, bevor sie gilt.
 * Dunkle Vorschau zum Arbeiten; gedruckt wird immer schwarz auf weiß. „Drucken / PDF“ öffnet den Druckdialog
   (für eine PDF „Als PDF speichern“, Ränder „Keine“).
+  Der vorgeschlagene Dateiname besteht aus Druckdatum und Dokumentname, z. B. „2026-12-11 Speisekarte A4“.
+* **Direkt-Druck** (per IPP über Home Assistant, ohne Druckdialog): pro Dokument unter *Dokument → Direkt-Druck*
+  freischalten – dann erscheint oben der Knopf „Direkt-Druck“. Beim Drücken wird nur die **Anzahl Kopien** abgefragt
+  (Vorschlag pro Dokument einstellbar); daneben Druckerstatus (z. B. „Toner fast leer“, „Papierstau“) und die
+  Einstellungen. Papiersorte, Fach, Farbe, ein-/beidseitig und Kopien gelten global (*Drucker & Standardwerte …*:
+  Drucker-Adresse, aus der HP-/IPP-Integration vorgeschlagen, „Verbindung prüfen“, Auflösung 300/600 dpi) und lassen
+  sich pro Dokument überschreiben; Sorten und Fächer meldet der Drucker selbst. Weicht das Papier vom eingelegten ab,
+  erscheint „Bitte … einlegen“, danach „Wieder Normalpapier einlegen“. Die Seiten werden im Browser in
+  Druckauflösung gerendert und als PDF an den Drucker geschickt (Auftragsname = Dateiname); bis A4/Legal.
 * Die Dokumente werden automatisch in Home Assistant gespeichert (knapp eine Sekunde nach jeder Änderung,
   Anzeige links in der Statusleiste; Sammlung `print_docs`, auch im Export enthalten) – einen Speichern-Knopf braucht es nicht.
 * Rückgängig/Wiederholen (Strg/Cmd + Z, Strg/Cmd + Umschalt + Z) – auch im Layout-Editor.
