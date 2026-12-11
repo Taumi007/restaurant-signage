@@ -2,37 +2,15 @@
 
 Offene Wünsche, die noch nicht umgesetzt sind.
 
-## Smartphone
-
-- „Folie weiter“ / aktuelle Folie am Handy anzeigen (braucht eine Player-Erweiterung).
-
 ## Gäste
 
 - **Interaktive Speisekarte** für Gäste (z. B. per QR-Code am Tisch): Kategorien mit Untermenüs, Fotos, Tags,
   Allergene, Deutsch/Englisch – live aus den Produktdaten. Für später.
 
-## Videos
-
-- Videos **innerhalb von Layouts** (z. B. Produktvideo als Ebene) – bisher nur als ganze Folie
-  (Präsentation, Kalender-Plakat); in Layouts erscheint ein Video als Standbild.
-
 ## Kalender / Events
 
 - **Event duplizieren** direkt im Bearbeiten-Dialog: ein neues Event auf Basis des gerade geöffneten anlegen.
   (In der Kalenderansicht per Rechtsklick und in der Event-Liste gibt es „Duplizieren“ schon.)
-
-## QR-Codes
-
-- **QR-Code als Ebene** in Layouts (Fernseher) und als Element in Druckkarten: Link zu einer Webseite
-  (Homepage, Speisekarte, Bewertungen, Reservierung, WLAN …). Ziel fest eingetragen oder als Datenfeld
-  (z. B. Produkt-Link), Farbe/Hintergrund einstellbar, ohne externen Dienst erzeugt.
-
-## Produkte
-
-- **Saison-Produkte** mit **mehreren Datumsbereichen** (z. B. Spargelwochen jedes Jahr zu anderer Zeit, Martinigansl,
-  Glühwein): außerhalb der Bereiche automatisch inaktiv – auf Fernsehern und in Druckkarten.
-- **Produkte nicht drucken** (temporäre Produkte): Einstellung am Produkt „Erscheint auf: Fernseher und Druck /
-  nur Fernseher / nur Druck“ – Druckkarten lassen „nur Fernseher“ automatisch weg, ohne Abwählen in jedem Block.
 
 ## Druckkarten
 
@@ -49,6 +27,8 @@ Offene Wünsche, die noch nicht umgesetzt sind.
     - Drucker: HP Color LaserJet MFP M283fdn („Drucker“, Raum Theke, 10.80.10.26) – AirPrint/IPP, bis A4,
       automatischer Duplex. In HA über die HP-Integration eingebunden (Status, Toner) – Status vor dem Senden
       prüfen (aus, Papierstau, Papier leer) und als Meldung anzeigen.
+    - **Papiersorten** zur Auswahl: Normalpapier, Foto glänzend, Foto seidenmatt, 100 g, 120 g, 160 g, 200 g, Karton 250 g …
+      Standard: Farbe, einseitig, Fach voreinstellbar, Kopien einstellbar.
     - Braucht eine PDF ohne Browser-Dialog: die App rendert die Seiten selbst (als Bild in Druckauflösung je Seite).
   - Das Datum „zuletzt gedruckt“ wird erst beim Direkt-Druck gesetzt (Grundlage für „Druckkarte veraltet“).
 - **Sprechender Dateiname** für PDF/Druckauftrag: mindestens Druckdatum + Dokumentname,
@@ -68,3 +48,7 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Datenfeld „Stand des Drucks“: `{stand}` / `{heute}` in Druckkarten-Texten (1.30.0b1).
 - Smartphone-Seite „Signage Handy“ (1.30.0b2).
 - Upload mit Fortschrittsanzeige (1.30.0b2).
+- Handy: Live-Bild des Fernsehers, Folie zurück/weiter per Tippen, Infos ein/aus (1.30.0b10).
+- QR-Codes als Layout-Ebene und Druckkarten-Element: Link, Freitext, WLAN, eigenes Bild (1.30.0b10).
+- Produkte: Saison-Zeiträume mit Jahr (duplizierbar) und „Erscheint auf“ Fernseher/Druck (1.30.0b10).
+- Videos als Ebene in Layouts, Ton global und je Präsentation abschaltbar (1.30.0b10).
