@@ -3433,22 +3433,55 @@ class SignagePanel extends HTMLElement {
         })));
   }
 
-  // "Während dieses Events ausblenden": other events are paused on the TVs where this one runs
+  // single slides (static layouts / images) used in presentations and in other events' posters
+  hideableSlides(e) {
+    const found = new Map();
+    const add = (kind, id, where) => {
+      if (!id) return;
+      const key = `${kind}:${id}`;
+      const obj = kind === "layout" ? (this.data.layouts || []).find((l) => l.id === id) : (this.data.media || []).find((m) => m.id === id);
+      if (!obj) return;
+      if (!found.has(key)) found.set(key, { key, name: kind === "layout" ? (obj.folder ? this.folderLabel(obj.folder) + " › " : "") + (obj.name || "Layout") : (obj.name || "Bild"), where: new Set() });
+      found.get(key).where.add(where);
+    };
+    for (const p of this.data.presentations || []) for (const sl of p.slides || []) {
+      if (sl.kind === "layout") add("layout", sl.layout_id, p.name || "Präsentation");
+      if (sl.kind === "media") add("media", sl.media_id, p.name || "Präsentation");
+    }
+    for (const ev of this.data.events || []) {
+      if (ev.id === e.id) continue;
+      const entries = ev.entries || (ev.media_ids || []).map((id) => ({ kind: "media", id }));
+      for (const en of entries) add(en.kind === "layout" ? "layout" : "media", en.id, ev.title || "Event");
+      for (const t of ev.targets || []) for (const en of t.entries || []) add(en.kind === "layout" ? "layout" : "media", en.id, ev.title || "Event");
+    }
+    // keep already chosen slides selectable even if no longer used anywhere
+    for (const k of e.hide_slides || []) { const [kind, id] = k.split(":"); if (!found.has(k)) add(kind, id, "nicht mehr verwendet"); }
+    return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, "de"))
+      .map((x) => [x.key, `${x.name} – in ${[...x.where].join(", ")}`]);
+  }
+
+  // "Während dieses Events ausblenden": other events / single slides are paused on the TVs where this one runs
   hideOthersBox(e) {
     e.hide_ids = e.hide_ids || [];
+    e.hide_slides = e.hide_slides || [];
     const box = h("div");
     const others = this.data.events.filter((x) => x.id !== e.id).sort((a, b) => String(a.title).localeCompare(String(b.title)));
     const draw = () => {
       box.innerHTML = "";
       box.append(field("Während dieses Events ausblenden", sel(e, "hide", [["", "Nichts – andere Events laufen weiter"],
-        ["inserts", "Alle anderen eingeblendeten Folien und Aktionen"], ["selected", "Ausgewählte Events"]], { onChange: draw })));
+        ["inserts", "Alle anderen eingeblendeten Folien und Aktionen"], ["selected", "Ausgewählte Folien oder Events"]], { onChange: draw })));
       if (e.hide === "selected") {
-        box.append(others.length ? multiCheck(e.hide_ids, others.map((x) => [x.id, `${x.title || "Event"}${x.enabled === false ? " (inaktiv)" : ""}`]), (v) => { e.hide_ids = v; })
-          : h("p", { class: "muted" }, "Keine anderen Events vorhanden."));
+        const slides = this.hideableSlides(e);
+        box.append(h("div", { class: "subhead", style: { margin: "8px 0 4px", fontWeight: "600" } }, "Folien"),
+          slides.length ? multiCheck(e.hide_slides, slides, (v) => { e.hide_slides = v; })
+            : h("p", { class: "muted" }, "Keine statischen Folien oder Bilder in Präsentationen/Events vorhanden."),
+          h("div", { class: "subhead", style: { margin: "10px 0 4px", fontWeight: "600" } }, "Ganze Events"),
+          others.length ? multiCheck(e.hide_ids, others.map((x) => [x.id, `${x.title || "Event"}${x.enabled === false ? " (inaktiv)" : ""}`]), (v) => { e.hide_ids = v; })
+            : h("p", { class: "muted" }, "Keine anderen Events vorhanden."));
       }
       if (e.hide) box.append(h("small", { class: "muted" }, e.hide === "inserts"
         ? "Plakate/Folien und Aktionen anderer Events pausieren, solange dieses Event auf einem Fernseher läuft. Tags (z. B. Advent-Overlays) und Präsentations-Wechsel bleiben."
-        : "Die gewählten Events (jeder Art, auch Tags/Overlays) pausieren, solange dieses Event auf einem Fernseher läuft."));
+        : "Die gewählten Folien verschwinden überall (Präsentationen und Plakate anderer Events), die gewählten Events (jeder Art, auch Tags/Overlays) pausieren – solange dieses Event auf einem Fernseher läuft. So ersetzt z. B. die Weihnachts-Willkommensfolie die normale."));
     };
     draw();
     return h("div", { style: { marginTop: "12px" } }, box);

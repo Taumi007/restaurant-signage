@@ -954,7 +954,7 @@ def build_playlist(
             "kind": "item", "item_id": "", "layouts": [layout_id],
             "data": {"restaurant": settings.get("restaurant_name", ""), "name": "", "description": "",
                      "price": "", "image": "", "highlighted": False, "highlight_label": ""},
-            "duration": duration, "transition": transition or "",
+            "duration": duration, "transition": transition or "", "src_key": f"layout:{layout_id}",
         }
 
     def list_slides(slide: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1029,7 +1029,7 @@ def build_playlist(
         elif kind == "media":
             media = _by_id(data.get("media", []), slide.get("media_id"))
             if media:
-                base_slides.append(_media_slide(media, media_url, slide))
+                base_slides.append({**_media_slide(media, media_url, slide), "src_key": f"media:{media['id']}"})
         elif kind == "camera":
             entities = [e for e in slide.get("camera_entities") or [] if e]
             if entities:
@@ -1053,6 +1053,12 @@ def build_playlist(
         for added in base_slides[count:]:
             added["why"] = why
 
+    # single slides (static layouts / images) hidden by an active event, e.g. the Christmas welcome
+    # replaces the normal welcome slide – wherever it appears (presentations, other events' posters)
+    hidden_slides = {k for ev in events if ev.get("hide") == "selected" for k in ev.get("hide_slides") or []}
+    if hidden_slides:
+        base_slides = [sl for sl in base_slides if sl.get("src_key") not in hidden_slides]
+
     if pres.get("shuffle"):
         rng.shuffle(base_slides)
 
@@ -1074,9 +1080,10 @@ def build_playlist(
                     continue
                 media = _by_id(data.get("media", []), entry.get("id"))
                 if media:
-                    posters.append(_media_slide(media, media_url, {
+                    posters.append({**_media_slide(media, media_url, {
                         "duration": ev.get("duration"), "fit": ev.get("fit"), "transition": ev.get("transition"),
-                    }))
+                    }), "src_key": f"media:{media['id']}"})
+            posters = [p for p in posters if p.get("src_key") not in hidden_slides]
             for poster in posters:
                 poster["why"] = {"src": "poster", "text": f"Kalender „{ev.get('title', '')}“ · "
                                  + _every_text(every)}
