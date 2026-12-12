@@ -457,6 +457,7 @@ class SignagePanel extends HTMLElement {
   setTab(t) {
     if (!this.confirmLeave()) return;
     this.closeEditor();
+    if (t === "presentations" && this.tab === "presentations") { this.presId = null; this.dirtyCheck = null; }
     this.tab = t;
     localStorage.setItem("signage_tab", t);
     this.render();
@@ -538,12 +539,12 @@ class SignagePanel extends HTMLElement {
   }
 
   presentationOptions(withEmpty = "– Standard –") {
-    const opts = this.data.presentations.map((p) => [p.id, p.name]);
+    const opts = this.presSorted().map((p) => [p.id, this.presLabel(p)]);
     return withEmpty ? [["", withEmpty], ...opts] : opts;
   }
 
   selectOptions() {
-    return [["auto", "Automatisch (Zeitplan)"], ...this.data.presentations.map((p) => [p.id, p.name]),
+    return [["auto", "Automatisch (Zeitplan)"], ...this.presSorted().map((p) => [p.id, this.presLabel(p)]),
       ...(this.data.settings.cameras || []).map((c) => ["camera:" + c.entity_id, "Kamera: " + (c.name || c.entity_id)]),
       ["blank", "Schwarz"]];
   }
@@ -2089,18 +2090,23 @@ class SignagePanel extends HTMLElement {
     return names[`${w}x${hgt}`] || `${w}×${hgt} ${w >= hgt ? "Querformat" : "Hochformat"}`;
   }
 
-  // ------------------------------------------------------------------ layout folders
-  // Own folders per purpose, any depth: layout.folder = "Events/Weihnachten/Weihnachtsfeiern".
-  // Folders are kept in settings.layout_folders[purpose] as well, so empty ones survive.
+  // ------------------------------------------------------------------ own folders (layouts per purpose, presentations)
+  // obj.folder = "Events/Weihnachten/Weihnachtsfeiern". Folders are also kept in the settings
+  // (layout_folders[purpose], presentation_folders[""]) so that empty ones survive.
+  // coll: "layouts" | "presentations"; scope: purpose of the layouts, "" for presentations
   normFolder(p) { return String(p || "").split("/").map((x) => x.trim()).filter(Boolean).join("/"); }
   folderParent(p) { const i = p.lastIndexOf("/"); return i < 0 ? "" : p.slice(0, i); }
   folderName(p) { return p.slice(p.lastIndexOf("/") + 1); }
   folderLabel(p) { return this.normFolder(p).split("/").join(" › "); }
-  layoutFolders(purpose) {
+  folderObjs(coll, scope) {
+    return coll === "layouts" ? this.data.layouts.filter((l) => (l.purpose || "item") === scope) : this.data[coll];
+  }
+  folderStore(coll) { return coll === "layouts" ? "layout_folders" : "presentation_folders"; }
+  folders(coll, scope) {
     const set = new Set();
     const add = (p) => { const parts = this.normFolder(p).split("/").filter(Boolean); for (let i = 1; i <= parts.length; i++) set.add(parts.slice(0, i).join("/")); };
-    for (const l of this.data.layouts) if ((l.purpose || "item") === purpose) add(l.folder);
-    for (const p of ((this.data.settings.layout_folders || {})[purpose] || [])) add(p);
+    for (const o of this.folderObjs(coll, scope)) add(o.folder);
+    for (const p of ((this.data.settings[this.folderStore(coll)] || {})[scope] || [])) add(p);
     const ci = (a, b) => a.localeCompare(b, "de", { sensitivity: "base", numeric: true });
     return [...set].sort((a, b) => {
       const x = a.split("/"), y = b.split("/");
@@ -2108,19 +2114,19 @@ class SignagePanel extends HTMLElement {
       return x.length - y.length;
     });
   }
-  layoutSubfolders(purpose, parent) { return this.layoutFolders(purpose).filter((p) => this.folderParent(p) === parent); }
-  layoutsIn(purpose, path, deep = false) {
-    return this.data.layouts.filter((l) => (l.purpose || "item") === purpose
-      && (this.normFolder(l.folder) === path || (deep && path && this.normFolder(l.folder).startsWith(path + "/"))));
+  subfolders(coll, scope, parent) { return this.folders(coll, scope).filter((p) => this.folderParent(p) === parent); }
+  objsIn(coll, scope, path, deep = false) {
+    return this.folderObjs(coll, scope).filter((o) => this.normFolder(o.folder) === path || (deep && path && this.normFolder(o.folder).startsWith(path + "/")));
   }
-  async saveLayoutFolders(purpose, list) {
-    const all = { ...(this.data.settings.layout_folders || {}) };
-    all[purpose] = [...new Set(list.map((p) => this.normFolder(p)).filter(Boolean))].sort();
-    await this.api("PUT", "/settings", { layout_folders: all });
-    this.data.settings.layout_folders = all;
+  async saveFolders(coll, scope, list) {
+    const key = this.folderStore(coll);
+    const all = { ...(this.data.settings[key] || {}) };
+    all[scope] = [...new Set(list.map((p) => this.normFolder(p)).filter(Boolean))].sort();
+    await this.api("PUT", "/settings", { [key]: all });
+    this.data.settings[key] = all;
   }
-  async patchLayouts(items) {
-    if (items.length) await this._hass.callWS({ type: "restaurant_signage/upsert", collection: "layouts", items });
+  async patchColl(coll, items) {
+    if (items.length) await this._hass.callWS({ type: "restaurant_signage/upsert", collection: coll, items });
     await this.refresh(false);
   }
   askText(title, label, value = "", hint = "") {
@@ -2136,76 +2142,92 @@ class SignagePanel extends HTMLElement {
       setTimeout(() => { inp.focus(); inp.select(); }, 30);
     });
   }
-  async newLayoutFolder(purpose, parent) {
+  async newFolder(coll, scope, parent) {
     const name = this.normFolder(await this.askText(parent ? `Neuer Ordner in „${this.folderLabel(parent)}“` : "Neuer Ordner", "Name",
       "", "Mit / lassen sich mehrere Ebenen auf einmal anlegen, z. B. „Weihnachten/Weihnachtsfeiern“."));
     if (!name) return null;
     const path = parent ? `${parent}/${name}` : name;
-    await this.saveLayoutFolders(purpose, [...this.layoutFolders(purpose), path]);
+    await this.saveFolders(coll, scope, [...this.folders(coll, scope), path]);
     return path;
   }
-  async renameLayoutFolder(purpose, path) {
+  async renameFolder(coll, scope, path) {
     const name = this.normFolder(await this.askText("Ordner umbenennen", "Name", this.folderName(path)));
     if (!name || name === this.folderName(path)) return null;
     const parent = this.folderParent(path);
     const to = parent ? `${parent}/${name}` : name;
     const map = (p) => (p === path ? to : p.startsWith(path + "/") ? to + p.slice(path.length) : p);
-    const folders = this.layoutFolders(purpose).map(map);
-    await this.patchLayouts(this.layoutsIn(purpose, path, true).map((l) => ({ id: l.id, folder: map(this.normFolder(l.folder)) })));
-    await this.saveLayoutFolders(purpose, folders);
+    const folders = this.folders(coll, scope).map(map);
+    await this.patchColl(coll, this.objsIn(coll, scope, path, true).map((o) => ({ id: o.id, folder: map(this.normFolder(o.folder)) })));
+    await this.saveFolders(coll, scope, folders);
     this.toast(`Ordner heißt jetzt „${name}“`);
     return to;
   }
-  async deleteLayoutFolder(purpose, path) {
-    const n = this.layoutsIn(purpose, path, true).length;
+  async deleteFolder(coll, scope, path) {
+    const n = this.objsIn(coll, scope, path, true).length;
     const parent = this.folderParent(path);
+    const what = coll === "layouts" ? ["Layout", "Layouts"] : ["Präsentation", "Präsentationen"];
     if (!(await confirmBox(this.root, `Ordner „${this.folderName(path)}“ löschen?` + (n
-      ? ` Die ${n} Layout${n > 1 ? "s" : ""} darin (samt Unterordnern) kommen nach „${parent ? this.folderLabel(parent) : "oberste Ebene"}“ – es wird kein Layout gelöscht.` : "")))) return false;
+      ? ` ${n === 1 ? `Die ${what[0]}` : `Die ${n} ${what[1]}`} darin (samt Unterordnern) ${n === 1 ? "kommt" : "kommen"} nach „${parent ? this.folderLabel(parent) : "oberste Ebene"}“ – es wird nichts anderes gelöscht.` : "")))) return false;
     const map = (p) => (p === path ? parent : p.startsWith(path + "/") ? (parent ? parent + "/" : "") + p.slice(path.length + 1) : p);
-    const folders = this.layoutFolders(purpose).filter((p) => p !== path).map(map);
-    await this.patchLayouts(this.layoutsIn(purpose, path, true).map((l) => ({ id: l.id, folder: map(this.normFolder(l.folder)) })));
-    await this.saveLayoutFolders(purpose, folders);
+    const folders = this.folders(coll, scope).filter((p) => p !== path).map(map);
+    await this.patchColl(coll, this.objsIn(coll, scope, path, true).map((o) => ({ id: o.id, folder: map(this.normFolder(o.folder)) })));
+    await this.saveFolders(coll, scope, folders);
     return true;
   }
-  // move a layout (also into another purpose); keeps the folder it leaves
-  async moveLayout(lay, purpose, folder) {
-    const from = lay.purpose || "item", old = this.normFolder(lay.folder);
+  // move an object into a folder (layouts also into another purpose); keeps the folder it leaves
+  async moveToFolder(coll, obj, scope, folder) {
+    const from = coll === "layouts" ? obj.purpose || "item" : "", old = this.normFolder(obj.folder);
     folder = this.normFolder(folder);
-    if (from === purpose && old === folder) return;
-    const known = (this.data.settings.layout_folders || {})[from] || [];
-    if (old && !known.includes(old)) await this.saveLayoutFolders(from, this.layoutFolders(from));
-    await this.save("layouts", { id: lay.id, purpose, folder });
-    if (folder && !this.layoutFolders(purpose).includes(folder)) await this.saveLayoutFolders(purpose, [...this.layoutFolders(purpose), folder]);
-    this.toast(`„${lay.name}“ → ${folder ? this.folderLabel(folder) : "oberste Ebene"}`);
+    if (from === scope && old === folder) return;
+    const known = (this.data.settings[this.folderStore(coll)] || {})[from] || [];
+    if (old && !known.includes(old)) await this.saveFolders(coll, from, this.folders(coll, from));
+    await this.save(coll, coll === "layouts" ? { id: obj.id, purpose: scope, folder } : { id: obj.id, folder });
+    if (folder && !this.folders(coll, scope).includes(folder)) await this.saveFolders(coll, scope, [...this.folders(coll, scope), folder]);
+    this.toast(`„${obj.name}“ → ${folder ? this.folderLabel(folder) : "oberste Ebene"}`);
   }
-  moveLayoutDialog(lay, after) {
-    const purpose = lay.purpose || "item";
-    const st = { v: this.normFolder(lay.folder) };
-    const opts = [["", "– oberste Ebene –"], ...this.layoutFolders(purpose).map((p) => [p, "  ".repeat(p.split("/").length - 1) + this.folderName(p)])];
+  moveDialog(coll, obj, after) {
+    const scope = coll === "layouts" ? obj.purpose || "item" : "";
+    const st = { v: this.normFolder(obj.folder) };
+    const opts = [["", "– oberste Ebene –"], ...this.folders(coll, scope).map((p) => [p, "  ".repeat(p.split("/").length - 1) + this.folderName(p)])];
     const nameInp = h("input", { type: "text", placeholder: "optional: neuer Unterordner darin" });
-    modal(this.root, `„${lay.name}“ verschieben`, h("div", null,
+    modal(this.root, `„${obj.name}“ verschieben`, h("div", null,
       field("Ordner", sel(st, "v", opts)),
       field("Neuer Ordner", nameInp),
-      h("p", { class: "muted", style: { fontSize: "12px" } }, "Tipp: Layouts lassen sich auch direkt auf einen Ordner ziehen.")), [
+      h("p", { class: "muted", style: { fontSize: "12px" } }, "Tipp: Lässt sich auch direkt auf einen Ordner ziehen.")), [
       ["Abbrechen", (c) => c()],
       ["Verschieben", async (c) => {
         const extra = this.normFolder(nameInp.value);
         c();
-        await this.moveLayout(lay, purpose, [st.v, extra].filter(Boolean).join("/"));
+        await this.moveToFolder(coll, obj, scope, [st.v, extra].filter(Boolean).join("/"));
         if (after) after();
       }, "primary"],
     ]);
   }
-  // drag target: dropping a layout card/row moves it into this folder (and purpose)
-  layoutDrop(el, purpose, folder, after) {
-    el.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("text/x-signage-layout")) { e.preventDefault(); el.classList.add("over"); } });
+  // drag target: dropping a card / row moves it into this folder (layouts: and purpose)
+  folderDrop(el, coll, scope, folder, after) {
+    const type = coll === "layouts" ? "text/x-signage-layout" : "text/x-signage-presentation";
+    el.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes(type)) { e.preventDefault(); el.classList.add("over"); } });
     el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("over"); });
     el.addEventListener("drop", async (e) => {
       e.preventDefault(); el.classList.remove("over");
-      const lay = this.data.layouts.find((l) => l.id === e.dataTransfer.getData("text/x-signage-layout"));
-      if (lay) { await this.moveLayout(lay, purpose, folder); after(); }
+      const obj = this.data[coll].find((o) => o.id === e.dataTransfer.getData(type));
+      if (obj) { await this.moveToFolder(coll, obj, scope, folder); after(); }
     });
     return el;
+  }
+  // layout wrappers (also used by the layout editor)
+  layoutFolders(purpose) { return this.folders("layouts", purpose); }
+  layoutSubfolders(purpose, parent) { return this.subfolders("layouts", purpose, parent); }
+  layoutsIn(purpose, path, deep = false) { return this.objsIn("layouts", purpose, path, deep); }
+  newLayoutFolder(purpose, parent) { return this.newFolder("layouts", purpose, parent); }
+  renameLayoutFolder(purpose, path) { return this.renameFolder("layouts", purpose, path); }
+  deleteLayoutFolder(purpose, path) { return this.deleteFolder("layouts", purpose, path); }
+  moveLayoutDialog(lay, after) { this.moveDialog("layouts", lay, after); }
+  layoutDrop(el, purpose, folder, after) { return this.folderDrop(el, "layouts", purpose, folder, after); }
+  // presentations: name with folder path (for selects), sorted
+  presLabel(p) { return (p.folder ? this.folderLabel(p.folder) + " › " : "") + (p.name || ""); }
+  presSorted() {
+    return [...this.data.presentations].sort((a, b) => this.presLabel(a).localeCompare(this.presLabel(b), "de", { sensitivity: "base", numeric: true }));
   }
 
   tab_layouts() {
@@ -2602,34 +2624,198 @@ class SignagePanel extends HTMLElement {
   }
 
   // ================================================================== PRESENTATIONS
+  // Overview with own folders (like layouts); the editor is a page of its own (this.presId set).
   tab_presentations() {
-    const open = async (id) => {
-      if (id === this.presId) return;
-      if (this.isDirty() && !(await confirmBox(this.root, "Die aktuelle Präsentation hat ungespeicherte Änderungen. Verwerfen?"))) return;
-      this.presId = id; this.render();
+    const pres = this.presId && this.data.presentations.find((p) => p.id === this.presId);
+    if (pres) return this.presentationPage(pres);
+    this.presId = null;
+    this.dirtyCheck = null;
+    const f = this.presFilter = this.presFilter || { folder: "", q: "" };
+    if (f.folder && !this.folders("presentations", "").includes(f.folder)) f.folder = "";
+    if (!["grid", "list"].includes(this.presView)) this.presView = "grid";
+    const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+    const rerender = () => this.render();
+    const openFolder = (path) => { f.folder = path; this.render(); };
+    const C = "presentations", S = "";
+    const openPres = (p) => { this.presId = p.id; this.render(); this.main.scrollTop = 0; };
+    const newPres = async () => {
+      const p = await this.save(C, { name: "Neue Präsentation", folder: f.folder, shuffle: false, default_duration: this.data.settings.default_duration, default_transition: "", slides: [] });
+      openPres(p);
     };
-    const list = h("div", { class: "card", style: { minWidth: "240px" } },
-      h("div", { class: "row", style: { marginBottom: "8px" } }, h("h2", { class: "grow", style: { margin: 0 } }, "Präsentationen"),
-        btn("+ Neu", async () => {
-          if (this.isDirty() && !(await confirmBox(this.root, "Die aktuelle Präsentation hat ungespeicherte Änderungen. Verwerfen?"))) return;
-          const p = await this.save("presentations", { name: "Neue Präsentation", shuffle: false, default_duration: this.data.settings.default_duration, default_transition: "", slides: [] });
-          this.presId = p.id; this.render();
-        }, "primary small")),
-      this.data.presentations.map((p) => withMenu(h("div", { class: "preslist" + (p.id === this.presId ? " on" : ""), onclick: () => open(p.id) },
-        h("div", { class: "nm" }, p.name),
-        h("div", { class: "muted", style: { fontSize: "12px" } }, `${(p.slides || []).length} Einträge`,
-          p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null)), () => [
-        ["Öffnen", () => open(p.id)],
-        ["Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; const r = await this.save("presentations", c); this.presId = r.id; this.render(); }],
-        ["Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }, "", p.id === this.data.settings.default_presentation_id],
-        ["Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)],
-        "-",
-        ["Löschen", async () => { if (await this.remove("presentations", p.id, p.name)) { if (this.presId === p.id) this.presId = null; this.render(); } }, "danger"],
-      ])));
-    const pres = this.data.presentations.find((p) => p.id === this.presId) || this.data.presentations[0];
-    if (pres) this.presId = pres.id;
-    return h("div", { style: { display: "grid", gridTemplateColumns: "minmax(220px,280px) 1fr", gap: "16px", alignItems: "start" } },
-      list, pres ? this.presentationEditor(clone(pres)) : h("div", { class: "card" }, "Lege eine Präsentation an."));
+    const folderMenu = (path) => [
+      ["Öffnen", () => openFolder(path)],
+      ["Neuer Unterordner …", async () => { const p = await this.newFolder(C, S, path); if (p) openFolder(p); }],
+      ["Umbenennen …", async () => { const to = await this.renameFolder(C, S, path); if (to && (f.folder === path || f.folder.startsWith(path + "/"))) f.folder = to + f.folder.slice(path.length); this.render(); }],
+      "-",
+      ["Ordner löschen (Präsentationen bleiben)", async () => { if (await this.deleteFolder(C, S, path)) { if (f.folder === path || f.folder.startsWith(path + "/")) f.folder = this.folderParent(path); this.render(); } }, "danger"],
+    ];
+    // where a presentation is used (default, groups, TVs, time plans, events)
+    const usage = (p) => {
+      const u = [];
+      for (const g of this.data.groups) {
+        if (g.presentation_id === p.id) u.push("Gruppe " + g.name);
+        else if ((g.pres_schedule || []).some((x) => x.presentation_id === p.id)) u.push("Gruppe " + g.name + " (Zeitplan)");
+      }
+      for (const d of this.data.displays) {
+        if (d.presentation_id === p.id) u.push(d.name);
+        else if ((d.pres_schedule || []).some((x) => x.presentation_id === p.id)) u.push(d.name + " (Zeitplan)");
+      }
+      const ev = this.data.events.filter((e) => e.presentation_id === p.id || (e.targets || []).some((r) => r.presentation_id === p.id)
+        || (e.target_default || {}).presentation_id === p.id);
+      if (ev.length) u.push(ev.length === 1 ? "Event " + ev[0].title : `${ev.length} Events`);
+      return u;
+    };
+    const presMenu = (p) => [
+      ["Bearbeiten", () => openPres(p)],
+      ["Duplizieren", async () => { const c = clone(p); delete c.id; c.name += " (Kopie)"; await this.save(C, c); this.render(); }],
+      ["In Ordner verschieben …", () => this.moveDialog(C, p, rerender)],
+      ["Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }, "", p.id === this.data.settings.default_presentation_id],
+      ["Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)],
+      "-",
+      ["Löschen", async () => { if (await this.remove(C, p.id, p.name)) this.render(); }, "danger"],
+    ];
+    const firstItemLayout = this.data.layouts.find((l) => l.enabled !== false && (l.purpose || "item") === "item" && l.width >= l.height) || this.data.layouts[0];
+    const q = () => f.q.trim().toLowerCase();
+    const folderView = () => !q();
+    const sorted = this.presSorted();
+    const content = h("div");
+    const dragEl = (el, p) => {
+      el.draggable = true;
+      el.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-signage-presentation", p.id); e.dataTransfer.effectAllowed = "move"; });
+      return el;
+    };
+    const fill = () => {
+      content.innerHTML = "";
+      const fv = folderView();
+      if (fv) {
+        const crumbs = h("div", { class: "fcrumbs" });
+        const crumb = (text, path) => {
+          const cur = path === f.folder;
+          const el = h("span", { class: "crumb" + (cur ? " cur" : ""), onclick: cur ? null : () => openFolder(path) }, text);
+          if (!cur) this.folderDrop(el, C, S, path, rerender);
+          if (path) withMenu(el, () => folderMenu(path));
+          return el;
+        };
+        crumbs.appendChild(crumb("Präsentationen", ""));
+        const parts = f.folder ? f.folder.split("/") : [];
+        parts.forEach((name, i) => crumbs.append(h("span", { class: "sep" }, "›"), crumb(name, parts.slice(0, i + 1).join("/"))));
+        content.appendChild(crumbs);
+        const subs = this.subfolders(C, S, f.folder);
+        if (subs.length) content.appendChild(h("div", { class: "ftiles" }, subs.map((p) => {
+          const n = this.objsIn(C, S, p, true).length, nf = this.subfolders(C, S, p).length;
+          return withMenu(this.folderDrop(h("div", { class: "ftile", title: "Öffnen – Präsentationen hierher ziehen = verschieben. Rechtsklick = Menü.", onclick: () => openFolder(p) },
+            iconSvg(I.folder), h("div", { style: { minWidth: 0 } }, h("b", null, this.folderName(p)),
+              h("small", null, [n ? `${n} Präsentation${n > 1 ? "en" : ""}` : "leer", nf ? `${nf} Ordner` : ""].filter(Boolean).join(" · ")))),
+          C, S, p, rerender), () => folderMenu(p));
+        })));
+      }
+      const list = sorted.filter((p) => (fv ? this.normFolder(p.folder) === f.folder : `${p.name || ""} ${p.folder || ""}`.toLowerCase().includes(q())));
+      if (!list.length) {
+        if (fv && this.subfolders(C, S, f.folder).length) return;
+        content.appendChild(h("p", { class: "muted" }, !fv ? "Nichts gefunden."
+          : f.folder ? "Dieser Ordner ist leer. Präsentationen hierher ziehen oder über Rechtsklick → „In Ordner verschieben …“ – oder mit „+ Neu“ direkt hier anlegen."
+            : "Noch keine Präsentation – mit „+ Neu“ anlegen."));
+        return;
+      }
+      const thumb = (p, style) => {
+        const cv = h("canvas", { width: 384, height: 216, style: { width: "100%", aspectRatio: "16/9", background: "#000", borderRadius: "6px", display: "block", ...style } });
+        const s = (p.slides || []).find((x) => x.enabled !== false);
+        if (s) this.lazyDraw(cv, () => this.slideThumb(cv, s, firstItemLayout));
+        return cv;
+      };
+      const meta = (p) => {
+        const n = (p.slides || []).length, u = usage(p);
+        return [`${n} Eintr${n === 1 ? "ag" : "äge"}${p.shuffle ? " · gemischt" : ""}`, u.length ? " · " + u.join(", ") : ""].join("");
+      };
+      if (this.presView === "grid") {
+        const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(260px,1fr))" } });
+        for (const p of list) {
+          grid.appendChild(dragEl(withMenu(h("div", { class: "card", style: { margin: 0, cursor: "pointer" }, onclick: () => openPres(p), title: "Klick = bearbeiten · Ziehen auf einen Ordner = verschieben · Rechtsklick = Menü" },
+            thumb(p),
+            h("div", { class: "row", style: { marginTop: "8px", alignItems: "flex-start" } },
+              h("div", { class: "grow", style: { minWidth: 0 } },
+                h("b", null, p.name),
+                p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null,
+                h("div", { class: "muted", style: { fontSize: "12px" } }, meta(p)),
+                p.folder && !fv ? h("div", { class: "fpath" }, ii(I.folder, { width: "13px", height: "13px", verticalAlign: "-2px", marginRight: "3px" }), this.folderLabel(p.folder)) : null),
+              h("span", { onclick: (e) => e.stopPropagation() }, this.dotsMenu(() => presMenu(p), p.name, true)))), () => presMenu(p)), p));
+        }
+        content.appendChild(grid);
+      } else {
+        content.appendChild(this.smartTable("presentations", [
+          { k: "preview", l: "Vorschau", hl: "", cell: (p) => thumb(p, { width: "96px", height: "54px" }) },
+          { k: "name", l: "Name", fixed: true, sort: (p) => p.name || "", cell: (p) => [h("b", null, p.name),
+            p.id === this.data.settings.default_presentation_id ? h("span", { class: "pill acc", style: { marginLeft: "6px" } }, "Standard") : null] },
+          { k: "folder", l: "Ordner", sort: (p) => this.folderLabel(p.folder) || null, tdStyle: { fontSize: "12px", color: "var(--muted)" }, cell: (p) => this.folderLabel(p.folder) || "–" },
+          { k: "slides", l: "Einträge", sort: (p) => (p.slides || []).length, cell: (p) => (p.slides || []).length },
+          { k: "shuffle", l: "Gemischt", sort: (p) => (p.shuffle ? 0 : 1), cell: (p) => (p.shuffle ? "ja" : "–") },
+          { k: "usage", l: "Verwendet von", sort: (p) => usage(p).join(", ") || null, tdStyle: { fontSize: "12px" }, cell: (p) => usage(p).join(", ") || h("span", { class: "muted" }, "–") },
+        ], list, {
+          tr: (p) => ({ style: { cursor: "pointer" }, onclick: (e) => { if (!e.target.closest("button,input,select")) openPres(p); } }),
+          actions: (p) => [iconBtn(I.edit, "Bearbeiten", () => openPres(p)), this.dotsMenu(() => presMenu(p), p.name, true)],
+          menu: (p) => presMenu(p),
+          wrap: dragEl,
+        }));
+      }
+    };
+    fill();
+    // ---------------------------------------------------------- navigator: folder tree
+    const nav = h("div", { class: "card mnav" });
+    const fopen = this.presFolderOpen = this.presFolderOpen || lsGet("signage_pres_folders_open", {});
+    const root = this.folderDrop(h("div", { class: "mfolder" + (!f.folder && folderView() ? " on" : ""), title: "Präsentationen hierher ziehen = oberste Ebene", onclick: () => { f.q = ""; openFolder(""); } },
+      iconSvg("M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"), h("span", { class: "grow" }, "Alle Präsentationen"), h("span", { class: "cnt" }, this.data.presentations.length)), C, S, "", rerender);
+    withMenu(root, () => [["Neuer Ordner …", async () => { const p = await this.newFolder(C, S, ""); if (p) openFolder(p); }]]);
+    nav.append(h("div", { class: "mnav-h" }, "Ordner"), root);
+    const tree = (parent, depth) => {
+      for (const p of this.subfolders(C, S, parent)) {
+        const hasKids = this.subfolders(C, S, p).length > 0;
+        const isOpen = !!fopen[p] || f.folder.startsWith(p + "/");
+        const chev = h("span", { class: "chev" + (isOpen ? " open" : "") + (hasKids ? "" : " none"), title: isOpen ? "Einklappen" : "Ausklappen",
+          onclick: (e) => { e.stopPropagation(); if (isOpen) { delete fopen[p]; if (f.folder.startsWith(p + "/")) f.folder = p; } else fopen[p] = 1; lsSet("signage_pres_folders_open", fopen); this.render(); } }, iconSvg(I.chev));
+        const el = h("div", { class: "mfolder fsub" + (folderView() && f.folder === p ? " on" : ""), style: { paddingLeft: `${10 + depth * 12}px` },
+          title: "Präsentationen hierher ziehen = verschieben. Rechtsklick = Menü.", onclick: () => { f.q = ""; openFolder(p); } },
+          chev, iconSvg(I.folder), h("span", { class: "grow fname", lang: "de" }, this.folderName(p)),
+          h("span", { class: "cnt" }, this.objsIn(C, S, p, true).length));
+        nav.appendChild(withMenu(this.folderDrop(el, C, S, p, rerender), () => folderMenu(p)));
+        if (isOpen && hasKids) tree(p, depth + 1);
+      }
+    };
+    tree("", 1);
+    const viewBtns = h("span", { class: "seg" }, [["grid", "Raster", "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"], ["list", "Liste", "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"]].map(([k, l, path]) =>
+      h("button", { class: "vbtn" + (this.presView === k ? " on" : ""), title: l, onclick: () => { this.presView = k; this.render(); } }, iconSvg(path))));
+    return h("div", { class: "mlayout wide" }, nav, h("div", { class: "card", style: { margin: 0 } },
+      h("div", { class: "row", style: { marginBottom: "12px" } },
+        h("h2", { class: "grow", style: { margin: 0 } }, f.folder ? this.folderName(f.folder) : "Präsentationen"),
+        icoBtn(I.folderPlus, "Ordner", async () => { const p = await this.newFolder(C, S, f.folder); if (p) openFolder(p); }, "", "Neuer Ordner hier"),
+        btn("+ Neu", newPres, "primary")),
+      h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
+        h("input", { type: "search", placeholder: "Suchen (Name, Ordner) …", value: f.q, style: { width: "240px" }, oninput: (e) => { f.q = e.target.value; fill(); } }),
+        h("span", { class: "grow" }),
+        h("span", { class: "muted", style: { fontSize: "12px" } }, "Klick = bearbeiten · Rechtsklick = Menü"),
+        viewBtns),
+      content));
+  }
+
+  // editor page of one presentation, with a way back to the overview
+  presentationPage(pres) {
+    const back = () => {
+      if (this.isDirty() && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
+      this.dirtyCheck = null;
+      this.presId = null;
+      if (this.presFilter) this.presFilter.folder = this.normFolder(pres.folder);
+      this.render();
+    };
+    const crumbs = h("div", { class: "fcrumbs", style: { margin: 0 } });
+    const go = (path) => { if (this.isDirty() && !confirm("Ungespeicherte Änderungen verwerfen?")) return; this.dirtyCheck = null; this.presId = null; this.presFilter = { ...(this.presFilter || { q: "" }), folder: path, q: "" }; this.render(); };
+    crumbs.appendChild(h("span", { class: "crumb", onclick: () => go("") }, "Präsentationen"));
+    const parts = this.normFolder(pres.folder) ? this.normFolder(pres.folder).split("/") : [];
+    parts.forEach((n, i) => crumbs.append(h("span", { class: "sep" }, "›"), h("span", { class: "crumb", onclick: () => go(parts.slice(0, i + 1).join("/")) }, n)));
+    crumbs.append(h("span", { class: "sep" }, "›"), h("span", { class: "crumb cur" }, pres.name));
+    return h("div", null,
+      h("div", { class: "row", style: { marginBottom: "10px", gap: "8px" } },
+        icoBtn(I.left, "Zurück", back, "", "Zurück zur Übersicht der Präsentationen"), crumbs),
+      this.presentationEditor(clone(pres)));
   }
 
   presentationEditor(p) {
@@ -2894,6 +3080,10 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "row" },
           h("span", { class: "grow", style: { display: "flex" } }, nameInp),
           this.dotsMenu(() => [
+            ["In Ordner verschieben …", () => {
+              if (isDirty()) { this.toast("Bitte zuerst speichern", true); return; }
+              this.moveDialog("presentations", this.data.presentations.find((x) => x.id === p.id) || p, () => this.render());
+            }],
             ["Als globalen Standard setzen", async () => { await this.api("PUT", "/settings", { default_presentation_id: p.id }); await this.refresh(); }, "", p.id === this.data.settings.default_presentation_id],
             ["Alle Folien als PNG (ZIP)", () => this.exportPresentation(p)],
           ]),
@@ -3303,7 +3493,7 @@ class SignagePanel extends HTMLElement {
       targetsBox.innerHTML = "";
       const rowExtra = (row) => {
         if (row.content === "poster") { row.entries = row.entries || []; return h("div", { class: "tgt-extra" }, this.entriesEditor(row.entries)); }
-        if (row.content === "presentation") return h("div", { class: "tgt-extra" }, sel(row, "presentation_id", [["", "Präsentation wählen …"], ...this.data.presentations.map((p) => [p.id, p.name])]));
+        if (row.content === "presentation") return h("div", { class: "tgt-extra" }, sel(row, "presentation_id", [["", "Präsentation wählen …"], ...this.presSorted().map((p) => [p.id, this.presLabel(p)])]));
         return null;
       };
       const line = (label, row, del) => h("div", { class: "tgt" },
@@ -3790,7 +3980,7 @@ class SignagePanel extends HTMLElement {
         drawWd();
         box.appendChild(h("div", { class: "psched-row" }, wd,
           text(en, "from", { type: "time" }), text(en, "to", { type: "time" }),
-          sel(en, "presentation_id", [["", "Präsentation wählen …"], ...this.data.presentations.map((p) => [p.id, p.name])]),
+          sel(en, "presentation_id", [["", "Präsentation wählen …"], ...this.presSorted().map((p) => [p.id, this.presLabel(p)])]),
           iconBtn(I.del, "Zeitfenster entfernen", () => { obj.pres_schedule.splice(idx, 1); draw(); }, "danger")));
       });
       box.appendChild(btn("+ Zeitfenster", () => { obj.pres_schedule.push({ days: [], from: "17:00", to: "", presentation_id: "" }); draw(); }, "small"));

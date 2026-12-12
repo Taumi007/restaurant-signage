@@ -251,8 +251,14 @@ class SignageMobile extends HTMLElement {
   }
 
   // ================================================================== JETZT (Fernseher bedienen)
+  // presentations with folder path, sorted (folders are made on the PC)
+  presOpts() {
+    const label = (p) => (p.folder ? String(p.folder).split("/").filter(Boolean).join(" › ") + " › " : "") + (p.name || "");
+    return this.data.presentations.map((p) => [p.id, label(p)]).sort((a, b) => a[1].localeCompare(b[1], "de", { sensitivity: "base", numeric: true }));
+  }
+
   selectOptions() {
-    return [["auto", "Automatisch (Zeitplan)"], ...this.data.presentations.map((p) => [p.id, p.name]),
+    return [["auto", "Automatisch (Zeitplan)"], ...this.presOpts(),
       ...(this.data.settings.cameras || []).map((c) => ["camera:" + c.entity_id, "Kamera: " + (c.name || c.entity_id)]), ["blank", "Schwarz"]];
   }
   nextChangeText(st) {
@@ -660,7 +666,7 @@ class SignageMobile extends HTMLElement {
             fld("Alle n Folien", inp(o, "every_n", { inputmode: "numeric" }), "0 = einmal pro Durchlauf"),
             fld("Dauer (Sek.)", inp(o, "duration", { inputmode: "decimal", placeholder: "Standard" }))));
       } else if (e.mode === "override") {
-        modeBox.append(fld("Präsentation", choose(e, "presentation_id", [["", "Bitte wählen …"], ...this.data.presentations.map((p) => [p.id, p.name])])),
+        modeBox.append(fld("Präsentation", choose(e, "presentation_id", [["", "Bitte wählen …"], ...this.presOpts()])),
           fld("Priorität (höher gewinnt)", inp(o, "priority", { inputmode: "numeric" })));
       } else {
         modeBox.append(h("p", { class: "note" }, `Art: ${MODES[e.mode] || e.mode}. Produkte, Preise und Tags dieses Events bitte am PC bearbeiten – Titel, Zeitraum und Aktiv lassen sich hier ändern.`));

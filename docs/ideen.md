@@ -46,3 +46,4 @@ Offene Wünsche, die noch nicht umgesetzt sind.
   Sync-Anzeige je Gruppe/Fernseher, vergrößertes Produktfoto beim Darüberfahren (1.30.0b14).
 - Eigene Layout-Ordner je Zweck, verschachtelt, mit Ziehen & Ablegen und Suche (1.30.0b14).
 - Vorschau startet mit der angeklickten Folie; Layouts „Nicht für Kategorien“; Overlays direkt am Event wählbar (1.30.0b15).
+- Präsentationen: Übersicht mit eigenen, verschachtelten Ordnern, Editor als eigene Seite (1.30.0b15).
