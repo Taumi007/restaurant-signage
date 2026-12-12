@@ -19,7 +19,7 @@ def _power_text(data, ev) -> str:
     return (" · TVs: " + ", ".join(parts)) if parts else ""
 
 
-MODE_LABEL = {"poster": "Plakat", "highlight": "Hervorhebung", "promo_items": "Aktion", "promo_cat": "Aktion", "override": "Präsentation", "theme": "Tags"}
+MODE_LABEL = {"poster": "Plakat", "highlight": "Hervorhebung", "promo_items": "Aktion", "promo_cat": "Aktion", "override": "Präsentation", "theme": "Tags", "overlay": "Overlay"}
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:

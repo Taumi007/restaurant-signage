@@ -89,8 +89,9 @@ zusätzlich *Drehung 90°/270°* setzen; der Player dreht dann den Inhalt.
   Ein Overlay passt sich automatisch an jedes Format an (Quer/Hoch, 4K/Full HD).
 * Kalender-Event **„Tags aktivieren“**: Solange es aktiv ist, werden Produkt-/Aktions-Layouts mit diesen Tags verwendet
   (gibt es keine, laufen die normalen weiter) und **alle Overlays mit diesen Tags über jedes Layout gelegt**.
-* **Overlays direkt am Event:** Jedes Event (jede Art) hat „Overlays während des Events“ – dort angehakte Overlays
-  liegen über jeder Produktfolie, solange das Event läuft, ganz ohne Tags.
+* Kalender-Event **„Overlay aktivieren“** (eigene Art, getrennt von den Tags): die angehakten Overlays liegen über
+  jeder Produktfolie, solange das Event läuft – auf den Fernsehern, für die es gilt. Overlays brauchen dafür keinen Tag.
+  (Events anderer Arten, bei denen in 1.30.0b15 Overlays direkt gewählt wurden, behalten diese.)
 * Ohne aktive Tags (und ohne direkt gewählte Overlays) laufen nur Layouts **ohne** Tag; Overlays sind dann unsichtbar. Events können auf Gruppen beschränkt sein – die Übersicht zeigt die aktiven Tags je Gruppe.
 * Mehrere Tags können gleichzeitig aktiv sein (z. B. „Winter“ + „Advent“).
 

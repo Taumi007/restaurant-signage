@@ -16,7 +16,7 @@ const MEDIA_URL = "/restaurant_signage_media";
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WEEKDAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schieben ←"], ["slideup", "Schieben ↑"], ["zoom", "Zoom"], ["kenburns", "Ken Burns (langsamer Zoom)"], ["cut", "Harter Schnitt"]];
-const MODES = [["theme", "Tags aktivieren (Layouts & Overlays)"], ["poster", "Plakat / Folie einblenden"],
+const MODES = [["theme", "Tags aktivieren (Layouts & Overlays)"], ["overlay", "Overlay aktivieren"], ["poster", "Plakat / Folie einblenden"],
   ["promo_items", "Aktion (Produkte)"], ["promo_cat", "Aktion (Kategorie)"], ["highlight", "Produkt hervorheben"], ["override", "Präsentation ersetzen"]];
 const MEDIA_KINDS = [["image", "Produktfoto"], ["poster", "Plakat"], ["logo", "Logo / Grafik"], ["background", "Hintergrund"]];
 const POWER_MODES = [["opening_hours", "Nach Öffnungszeiten (+ Vor-/Nachlauf)"], ["schedule", "Eigener Zeitplan"], ["always", "Immer an"], ["manual", "Nur manuell"]];
@@ -3395,7 +3395,7 @@ class SignagePanel extends HTMLElement {
         h("div", { class: "row", style: { marginTop: "8px" } },
           h("small", { class: "muted grow" }, "Doppelklick auf einen Tag legt ein Event an."),
           h("span", { class: "muted", style: { fontSize: "13px" } }, "Legende:"),
-          [["poster", "Plakat / Folie"], ["promo_items", "Aktion"], ["highlight", "Hervorhebung"], ["override", "Präsentation"], ["theme", "Tags"], ["off", "läuft nicht (geschlossen)"]].map(([k, l]) => h("span", { class: "ev legend " + k }, l)),
+          [["poster", "Plakat / Folie"], ["promo_items", "Aktion"], ["highlight", "Hervorhebung"], ["override", "Präsentation"], ["theme", "Tags"], ["overlay", "Overlay"], ["off", "läuft nicht (geschlossen)"]].map(([k, l]) => h("span", { class: "ev legend " + k }, l)),
           h("span", { class: "closedb lg" }, "geschlossen"))),
       h("div", { class: "card" },
         h("div", { class: "row", style: { marginBottom: "8px" } },
@@ -3408,7 +3408,8 @@ class SignagePanel extends HTMLElement {
           { k: "title", l: "Titel", fixed: true, sort: (e) => e.title || "",
             cell: (e) => [h("b", null, e.title), evPower(e).on ? h("span", { class: "pill" }, "TVs ein") : null, evPower(e).off ? h("span", { class: "pill" }, "TVs aus") : null] },
           { k: "mode", l: "Art", sort: (e) => (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1],
-            cell: (e) => (e.mode === "theme" ? ["Tags ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]) },
+            cell: (e) => (e.mode === "theme" ? ["Tags ", (e.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginRight: "2px" } }, t))]
+              : e.mode === "overlay" ? ["Overlay: ", (e.overlay_ids || []).map((id) => (this.data.layouts.find((l) => l.id === id) || {}).name).filter(Boolean).join(", ") || "–"] : (MODES.find(([k]) => k === e.mode) || [0, e.mode])[1]) },
           { k: "range", l: "Zeitraum", sort: (e) => [e.date_from || "0000", e.date_to || "9999"],
             cell: (e) => [`${fmtDate(e.date_from) || "∞"} – ${fmtDate(e.date_to) || "∞"}`, (e.weekdays || []).length ? h("div", { class: "muted" }, e.weekdays.map((w) => WEEKDAYS[w]).join(", ")) : null] },
           { k: "time", l: "Zeit", sort: (e) => e.time_from || e.time_to ? `${e.time_from || "00:00"}${e.time_to || "24:00"}` : "",
@@ -3534,6 +3535,23 @@ class SignagePanel extends HTMLElement {
     };
     renderWd();
 
+    // overlays chosen directly (event type "Overlay aktivieren"); older events of other types may still have some
+    const overlayOpts = () => this.data.layouts.filter((l) => l.purpose === "overlay")
+      .map((l) => [l.id, (l.folder ? this.folderLabel(l.folder) + " › " : "") + l.name + (l.enabled === false ? " (inaktiv)" : "")])
+      .sort((a, b) => a[1].localeCompare(b[1], "de", { sensitivity: "base", numeric: true }));
+    const overlayPicker = () => (overlayOpts().length
+      ? field("Overlays", multiCheck(e.overlay_ids, overlayOpts(), (v) => { e.overlay_ids = v; drawLegacy(); }))
+      : h("p", { class: "muted" }, "Noch keine Overlays – unter Layouts → „+ Overlay“ anlegen."));
+    const legacyBox = h("div");
+    const drawLegacy = () => {
+      legacyBox.innerHTML = "";
+      if (e.mode === "overlay" || !e.overlay_ids.length) return;
+      legacyBox.append(h("div", { style: { marginTop: "12px" } },
+        field("Overlays während des Events", multiCheck(e.overlay_ids, overlayOpts(), (v) => { e.overlay_ids = v; drawLegacy(); })),
+        h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } },
+          "Für Overlays gibt es jetzt die eigene Art „Overlay aktivieren“. Hier gewählte bleiben wirksam; zum Entfernen abhaken.")));
+    };
+    e.overlay_ids = (e.overlay_ids || []).filter((id) => this.data.layouts.some((l) => l.id === id));
     const modeBox = h("div");
     const renderMode = () => {
       modeBox.innerHTML = "";
@@ -3617,8 +3635,13 @@ class SignagePanel extends HTMLElement {
           field("Tags", tagInput(e.tags, showInfo, this.allTags(), "z. B. Advent")),
           info,
           h("p", { class: "muted", style: { fontSize: "12px" } },
-            "Solange das Event aktiv ist, werden Produkt-Layouts mit diesen Tags verwendet (gibt es keine, die normalen) und alle Overlays mit diesen Tags darübergelegt (Overlays lassen sich auch direkt unten wählen). ",
+            "Solange das Event aktiv ist, werden Produkt-Layouts mit diesen Tags verwendet (gibt es keine, die normalen) und alle Overlays mit diesen Tags darübergelegt (Overlays ohne Tags: Art „Overlay aktivieren“). ",
             "Ohne aktive Tags laufen nur Layouts ohne Tag."));
+      } else if (e.mode === "overlay") {
+        modeBox.append(overlayPicker(),
+          h("p", { class: "muted", style: { fontSize: "12px" } },
+            "Solange das Event aktiv ist, liegen die angehakten Overlays über jeder Produktfolie – auf den Fernsehern, für die das Event gilt. ",
+            "Unabhängig von Tags; neue Overlays brauchen dafür keinen Tag."));
       } else if (e.mode === "override") {
         modeBox.append(
           h("div", { class: "grid2", style: { gridTemplateColumns: "1fr 1fr" } },
@@ -3628,6 +3651,7 @@ class SignagePanel extends HTMLElement {
       }
     };
     renderMode();
+    drawLegacy();
 
     const left = h("div", null,
       sec("Wann"),
@@ -3644,20 +3668,11 @@ class SignagePanel extends HTMLElement {
       targetsBox,
       h("p", { class: "muted", style: { fontSize: "12px", margin: "6px 0 0" } },
         "Die genaueste Zeile gilt: Fernseher vor Gruppe vor „Alle Fernseher“. „Einschalten“ gilt auch außerhalb der Öffnungszeiten, „Ausschalten“ auch während der Öffnungszeiten."));
-    // decoration directly, without the detour via tags
-    e.overlay_ids = (e.overlay_ids || []).filter((id) => this.data.layouts.some((l) => l.id === id));
-    const overlayOpts = this.data.layouts.filter((l) => l.purpose === "overlay")
-      .map((l) => [l.id, (l.folder ? this.folderLabel(l.folder) + " › " : "") + l.name + (l.enabled === false ? " (inaktiv)" : "")])
-      .sort((a, b) => a[1].localeCompare(b[1], "de", { sensitivity: "base", numeric: true }));
-    const overlayBox = overlayOpts.length ? h("div", { style: { marginTop: "12px" } },
-      field("Overlays während des Events", multiCheck(e.overlay_ids, overlayOpts, (v) => { e.overlay_ids = v; if (e.mode === "theme") renderMode(); })),
-      h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } },
-        "Werden über jede Produktfolie gelegt, solange das Event läuft – auf den Fernsehern, für die das Event gilt. Unabhängig von Tags.")) : null;
     const right = h("div", null,
       sec("Einstellungen"),
-      field("Art", sel(e, "mode", MODES, { onChange: renderMode })),
+      field("Art", sel(e, "mode", MODES, { onChange: () => { renderMode(); drawLegacy(); } })),
       h("div", { style: { marginTop: "8px" } }, modeBox),
-      overlayBox,
+      legacyBox,
       this.hideOthersBox(e));
     const content = h("div", null, h("div", { class: "evdlg" }, left, right), playerSec);
     modal(this.root, e.id ? "Event bearbeiten" : "Neues Event", content, [

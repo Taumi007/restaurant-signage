@@ -716,7 +716,7 @@ tr.inactive td{opacity:.45}
 .ev.legend{display:inline-block;border-radius:4px;padding:2px 8px;color:#fff;font-size:12.5px;line-height:1.35}
 .btn.calnav{display:inline-flex;align-items:center;justify-content:center;padding:4px 6px}
 .btn.calnav .ico{width:26px;height:26px;fill:currentColor}
-.ev.poster{background:#8e44ad}.ev.highlight{background:#e67e22}.ev.override{background:#c0392b}.ev.theme{background:#16a085}.tagb{display:inline-block;background:#16a085;color:#fff;border-radius:4px;padding:0 6px;font-size:11.5px;line-height:1.5;margin-left:6px;white-space:nowrap}
+.ev.poster{background:#8e44ad}.ev.highlight{background:#e67e22}.ev.override{background:#c0392b}.ev.theme{background:#16a085}.ev.overlay{background:#2c6fb5}.tagb{display:inline-block;background:#16a085;color:#fff;border-radius:4px;padding:0 6px;font-size:11.5px;line-height:1.5;margin-left:6px;white-space:nowrap}
 .pvx{font-size:12px;color:var(--muted);margin-top:2px}
 .pvx-head{display:flex;align-items:center;flex-wrap:wrap;gap:2px;cursor:pointer;user-select:none}
 .pvx-head:hover{color:var(--fg,#fff)}

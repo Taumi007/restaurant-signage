@@ -47,3 +47,4 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Eigene Layout-Ordner je Zweck, verschachtelt, mit Ziehen & Ablegen und Suche (1.30.0b14).
 - Vorschau startet mit der angeklickten Folie; Layouts „Nicht für Kategorien“; Overlays direkt am Event wählbar (1.30.0b15).
 - Präsentationen: Übersicht mit eigenen, verschachtelten Ordnern, Editor als eigene Seite (1.30.0b15).
+- Eigene Event-Art „Overlay aktivieren“ – Tags und Overlays getrennt (1.30.0b16).

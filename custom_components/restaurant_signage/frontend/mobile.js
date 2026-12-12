@@ -10,7 +10,7 @@ const WD = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WD_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const DESKTOP = "M21 16H3V4h18m0-2H3c-1.11 0-2 .89-2 2v12a2 2 0 002 2h7v2H8v2h8v-2h-2v-2h7a2 2 0 002-2V4c0-1.11-.9-2-2-2z";
 const TABS = [["now", "Jetzt", I.tv], ["menu", "Karte", I.food], ["cal", "Kalender", I.cal], ["hours", "Zeiten", I.clock], ["media", "Medien", I.image]];
-const MODES = { theme: "Tags aktivieren", poster: "Plakat / Folie", promo_items: "Aktion (Produkte)", promo_cat: "Aktion (Kategorie)",
+const MODES = { theme: "Tags aktivieren", overlay: "Overlay aktivieren", poster: "Plakat / Folie", promo_items: "Aktion (Produkte)", promo_cat: "Aktion (Kategorie)",
   highlight: "Produkt hervorheben", override: "Präsentation ersetzen" };
 const MEDIA_KINDS = [["image", "Produktfotos"], ["poster", "Plakate"], ["logo", "Logos"], ["background", "Hintergründe"], ["video", "Videos"]];
 const DURATIONS = [["10", "10 Minuten"], ["30", "30 Minuten"], ["60", "1 Stunde"], ["120", "2 Stunden"], ["240", "4 Stunden"], ["", "Bis zum Entfernen"]];
@@ -948,7 +948,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(
 .plan{color:#d68910}
 .badge{font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;background:#f4b223;color:#231f20}
 .erow{border-left:4px solid #999}
-.erow.poster{border-left-color:#3498db}.erow.override{border-left-color:#9b59b6}.erow.theme{border-left-color:#16a085}
+.erow.poster{border-left-color:#3498db}.erow.override{border-left-color:#9b59b6}.erow.theme{border-left-color:#16a085}.erow.overlay{border-left-color:#2c6fb5}
 .erow.promo_items,.erow.promo_cat{border-left-color:#e67e22}.erow.highlight{border-left-color:#f1c40f}
 .strip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px}
 .sday{display:flex;flex-direction:column;align-items:center;padding:5px 0 4px;border-radius:8px;background:color-mix(in srgb,var(--fg) 5%,var(--card));font-size:15px}
@@ -957,7 +957,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(
 .sday.closed{background:color-mix(in srgb,#e74c3c 18%,var(--card));color:#c0392b}
 .sdots{display:flex;gap:2px;height:6px;margin-top:2px}
 .sdots i{width:6px;height:6px;border-radius:50%;background:#999}
-.sdots i.poster{background:#3498db}.sdots i.override{background:#9b59b6}.sdots i.theme{background:#16a085}.sdots i.promo_items,.sdots i.promo_cat{background:#e67e22}.sdots i.highlight{background:#f1c40f}
+.sdots i.poster{background:#3498db}.sdots i.override{background:#9b59b6}.sdots i.theme{background:#16a085}.sdots i.overlay{background:#2c6fb5}.sdots i.promo_items,.sdots i.promo_cat{background:#e67e22}.sdots i.highlight{background:#f1c40f}
 .fab{position:fixed;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 76px);width:58px;height:58px;border-radius:18px;border:0;background:var(--acc);color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;z-index:5;cursor:pointer}
 .fab .ico{width:28px;height:28px}
 .sh-back{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:50;display:flex;align-items:flex-end;animation:fade .18s}
