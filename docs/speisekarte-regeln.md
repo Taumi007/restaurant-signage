@@ -83,20 +83,39 @@ Quelle: englische Karte (`Antonio_Speisekarte_EN_…`). Felder mit Endung `_en`;
 
 ## Tags
 
-- Speisen: `vegetarisch`, `vegan`, `scharf`, `Fisch & Meeresfrüchte`, `Rind`, `Geflügel`
-  (mehrere möglich, z. B. Grillteller „Rind, Geflügel“). `scharf` aus der Karte übernehmen.
+- Speisen: `vegetarisch`, `vegan`, `scharf`, `Rind`, `Schwein`, `Geflügel`, `Fisch`, `Meeresfrüchte`
+  (mehrere möglich, z. B. Grillteller „Rind, Geflügel, Schwein“). `scharf` aus der Karte übernehmen.
+  - `Schwein` auch für Schinken, Salami, Speck, Parmaschinken (Stand 12.12.2026).
+  - `Fisch` (Lachs, Thunfisch, Sardellen, Forelle) und `Meeresfrüchte` (Scampi, Crevetten, Muscheln,
+    Meeresfrüchte-Mix) getrennt; früher gemeinsamer Tag „Fisch & Meeresfrüchte“ (entfallen).
+  - Antipasto Misto (laut Foto: Roh- und Kochschinken, Salami, Räucherlachs, Crevetten-Cocktail, Käse,
+    Gemüse): Schwein, Fisch, Meeresfrüchte.
+- **vegetarisch** = kein Fleisch und kein Fisch; Milch, Käse und Eier sind erlaubt.
+  **vegan** = keinerlei tierische Produkte (auch kein Käse, Ei, Butter, Rahm).
+- Farbe, Icon und englischer Name der Tags stehen in den Einstellungen (`tag_styles`).
 - Getränke: `alkoholfrei` für alle alkoholfreien Getränke inkl. Kaffee/Tee, alkoholfreies Bier,
   Säfte, Sirupe, Softdrinks.
 - vegetarisch/vegan nur setzen, wenn eindeutig; Zweifelsfälle mit der Küche klären
-  (offen: Minestrone, Kartoffelsalat, Tortellini, Bratkartoffeln; vegan: Arrabbiata, Aglio Olio,
-  Linguini Pomodoro, Spaghetti Napoli, Bruschetta, Insalata Verde, Pommes, Gemüse, Reis, Gemüsereis).
+  (offen: Minestrone und Kartoffelsalat – Brühe?, Bratkartoffeln – Speck?; vegan: Arrabbiata, Aglio Olio,
+  Linguine al Pomodoro, Spaghetti Napoli, Bruschetta, Insalata Verde, Pommes, Reis, Gemüsereis).
+  Tortellini haben Fleischfüllung → nie vegetarisch.
 
 ## Allergene
 
 - Österreichische Kennzeichnung A–R. „keine“ / „-“ → `allergens_none = true`, `allergens` leer.
   Nicht angegeben → beides leer.
+- Die Karte enthält keine Allergen-Codes. Stand 12.12.2026: für alle Produkte ein **Entwurf** nach
+  üblichen Rezepturen eingetragen (z. B. Pizza A, G; Eierteigwaren C; Wein/Prosecco O; Bier A;
+  Brände/Spirituosen keine). Der Koch prüft ihn – erst danach Allergene in der Druckkarte drucken.
 
 ## Offene Punkte
+
+- Allergen-Entwurf vom Koch prüfen lassen.
+- Pizza Lachs: italienischer Name? (Pizzen sollen italienische Namen haben, z. B. „Pizza al Salmone“).
+- Redbitter Soda/Orange: Größe „2 cl“ passt nicht (alkoholfrei) – beim Betreiber nachfragen.
+- Cantina „Pozi“ (Sicilia Rosso): Schreibweise am Etikett prüfen.
+- Penne al Forno: Beschreibung sagt „Maccheroni“ – welche Nudel ist es?
+- Chardonnay del Friuli: Klassifikation fehlt im Namen (IGT?).
 
 - Zweigelt Umathum: Flasche 0,75 l steht derzeit in der Beschreibung (nicht entschieden, ob eigenes Produkt).
 - Mengenangabe Longdrinks in der Karte unklar.
