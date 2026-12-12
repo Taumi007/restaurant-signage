@@ -503,7 +503,13 @@ Darüber kommt alles sofort an:
 * **Änderungen** (Preise, ausverkauft, Präsentation, Laufschrift) erscheinen sofort statt nach bis zu 20 s plus
   Restzeit der Folie; die gerade gezeigte Produktfolie wird mit den neuen Daten neu gezeichnet.
 * **Identifizieren** zeigt den Namen des Fernsehers groß an (Gruppe, Auflösung, Rolle bei Synchronisation).
-* **Vorschau = Spiegel:** Die Vorschau eines Fernsehers in der Übersicht (und „Im Browser öffnen“) zeigt genau das,
+* **Fernbedienung am PC:** In der Übersicht und unter „Fernseher“ hat jeder Fernseher einen Fernbedienungs-Knopf:
+  Live-Bild wie am Handy (links klicken = Folie zurück, rechts = weiter, Mitte = Infos), dazu Pause/Fortsetzen,
+  Neu laden, Identifizieren, Ein/Aus. Ersetzt die frühere Vorschau.
+* **Ohne Verbindung:** Ist ein Fernseher gerade nicht direkt verbunden (Seite hängt), drückt „Neu laden“ den
+  Knopf „Reload Web Page“ der UniFi-Connect-Integration. Er wird automatisch am selben Gerät wie die
+  Ein/Aus-Entität gefunden oder im Fernseher unter „Neu-laden-Button des Geräts“ gewählt.
+* **Vorschau = Spiegel:** Das Live-Bild der Fernbedienung (und „Im Browser öffnen“) zeigt genau das,
   was der Fernseher gerade zeigt, und wechselt im selben Moment (auch mitten in einem Video an derselben Stelle).
   Solange jemand zuschaut, kündigt der Fernseher seine Folien 1,2 s vorher an; die Vorschau zählt nicht als Player.
 * **Online-Status** in Echtzeit; in der Übersicht zeigt der Tooltip des Punkts, ob ein Fernseher direkt
@@ -516,7 +522,9 @@ gleichzeitig auf dieselbe Folie (mit demselben Layout, wo vorhanden). Ein Fernse
 1,2 s vorher mit einer gemeinsamen Startzeit an; jeder Player gleicht seine Uhr mit Home Assistant ab, die
 Wechsel liegen so auf wenige Millisekunden genau beieinander. Fällt der führende Fernseher aus, übernimmt der
 nächste; Weiter/Zurück vom Handy wirkt auf die ganze Gruppe. Am besten zeigen alle Fernseher der Gruppe dieselbe
-Präsentation (gleiche Folien werden über das Produkt bzw. Bild zugeordnet).
+Präsentation (gleiche Folien werden über das Produkt bzw. Bild zugeordnet). In der Übersicht zeigt die Gruppe
+„Synchron · 3/6“ (so viele Fernseher laufen gerade im Takt) bzw. „Synchron · wartet“, und bei jedem Fernseher
+steht „führt“ oder „folgt“.
 
 ### Bedienung des Players per Tastatur / Fernbedienung
 

@@ -348,6 +348,18 @@ class Signage:
         next state poll and reload then. Returns the number of players reached directly.
         """
         reached = self.hub.send_soon({"t": "reload", "hard": hard}, display_id, group_id)
+        # TVs without an open socket (page hung, old player code): the device's own "reload web page" button
+        for display in self.data["displays"]:
+            if display_id and display.get("id") != display_id:
+                continue
+            if group_id and display.get("group_id") != group_id:
+                continue
+            if self.hub.connected(display["id"]):
+                continue
+            button = self.reload_button(display)
+            if button:
+                reached += 1
+                self.hass.async_create_task(self._async_press(button, display))
         if display_id:
             self.reload_displays[display_id] = self.reload_displays.get(display_id, 0) + 1
         elif group_id:
@@ -356,6 +368,38 @@ class Signage:
             self.reload_counter += 1
         self.store.notify()
         return reached
+
+    def reload_button(self, display: dict[str, Any]) -> str | None:
+        """Button entity that reloads the web page on the device (UniFi Connect "Reload Web Page").
+
+        Set per TV, otherwise found automatically: a button on the same device as the power entity whose id or name
+        says "reload".
+        """
+        explicit = (display.get("reload_entity") or "").strip()
+        if explicit:
+            return explicit if self.hass.states.get(explicit) is not None else None
+        power = (display.get("power_entity") or "").strip()
+        if not power:
+            return None
+        from homeassistant.helpers import entity_registry as er
+
+        reg = er.async_get(self.hass)
+        entry = reg.async_get(power)
+        if entry is None or not entry.device_id:
+            return None
+        for ent in er.async_entries_for_device(reg, entry.device_id):
+            if ent.domain != "button" or ent.disabled_by:
+                continue
+            text = f"{ent.entity_id} {ent.original_name or ''} {ent.translation_key or ''}".lower()
+            if "reload" in text or "neu laden" in text:
+                return ent.entity_id
+        return None
+
+    async def _async_press(self, entity_id: str, display: dict[str, Any]) -> None:
+        try:
+            await self.hass.services.async_call("button", "press", {"entity_id": entity_id}, blocking=True)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Neu laden über %s (%s) fehlgeschlagen: %s", entity_id, display.get("name"), err)
 
     def reload_mark(self, display: dict[str, Any]) -> str:
         """Changes whenever a reload of this player was requested (fallback for players without socket)."""
@@ -547,6 +591,8 @@ class Signage:
                 "desired": engine.display_desired_power(self.data, display, now),
                 "player": self.player_info.get(display["id"]),
                 "socket": self.hub.connected(display["id"]),
+                "sync_role": self.hub.role_of(display["id"]),
+                "reload_entity": self.reload_button(display),
             })
         groups = []
         for group in self.data["groups"]:

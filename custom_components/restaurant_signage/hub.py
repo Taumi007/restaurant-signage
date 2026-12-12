@@ -87,6 +87,10 @@ class PlayerHub:
     def connected(self, display_id: str) -> bool:
         return any(c.display_id == display_id and not c.observer and not c.ws.closed for c in self.clients)
 
+    def role_of(self, display_id: str) -> str | None:
+        """leader / follower in a synchronised group (None: not synchronised or not connected)."""
+        return next((c.role for c in self.clients if c.display_id == display_id and not c.observer and c.role), None)
+
     def _observers(self, display_ids: set[str]) -> list[Client]:
         return [c for c in self.clients if c.observer and c.display_id in display_ids and not c.ws.closed]
 

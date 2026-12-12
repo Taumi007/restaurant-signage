@@ -323,12 +323,12 @@ class SignageMobile extends HTMLElement {
       info.style.display = st.info && n ? "block" : "none";
       info.innerHTML = "";
       if (n) {
-        info.append(
+        info.append(...[
           h("b", null, i.count ? `Folie ${i.index} / ${i.count}` : "–", i.paused ? " · pausiert" : ""),
           i.title ? h("div", null, i.title) : null,
           i.layout ? h("div", null, `Layout „${i.layout}“`) : null,
           i.presentation ? h("div", null, i.presentation) : null,
-          i.why ? h("small", null, i.why) : null);
+          i.why ? h("small", null, i.why) : null].filter(Boolean));
       }
     };
     const load = async () => {
@@ -381,7 +381,7 @@ class SignageMobile extends HTMLElement {
       const ds = st.displays.find((x) => x.id === d.id) || {};
       return h("button", { class: "drow", onclick: () => this.displaySheet(d) },
         h("span", { class: "dot " + (ds.online ? "on" : "off") }),
-        h("span", { class: "grow" }, h("b", null, d.name),
+        h("span", { class: "grow" }, h("b", null, d.name, ds.sync_role ? h("span", { class: "syncrole" }, icon(I.sync), ds.sync_role === "leader" ? "führt" : "folgt") : null),
           h("small", null, ds.blank ? "Schwarz" : (ds.presentation && ds.presentation.name) || "–")),
         icon(I.chev));
     };
@@ -391,7 +391,10 @@ class SignageMobile extends HTMLElement {
       const evs = (gs.events || []).filter((e) => e.mode !== "theme");
       const displays = this.data.displays.filter((d) => d.group_id === g.id);
       wrap.append(h("div", { class: "card" },
-        h("div", { class: "row" }, h("h2", { class: "grow" }, g.name),
+        h("div", { class: "row" }, h("h2", { class: "grow" }, g.name, g.sync ? (() => {
+          const n = displays.filter((d) => (st.displays.find((x) => x.id === d.id) || {}).sync_role).length;
+          return h("span", { class: "syncpill" + (n >= 2 ? "" : " wait") }, icon(I.sync), n >= 2 ? `Synchron · ${n}/${displays.length}` : "Synchron · wartet");
+        })() : null),
           sw(gs.power, (on) => this.act({ action: "group_power", group_id: g.id, on }).then(() => this.toast(on ? "Eingeschaltet" : "Ausgeschaltet")))),
         h("div", { class: "muted small" }, gs.desired === null || gs.desired === undefined ? "Manuell geschaltet" : `Laut Zeitplan: ${gs.desired ? "an" : "aus"}`),
         fld("Präsentation", choose(pick, "v", this.selectOptions(), (v) => this.choose("groups", g, v))),
@@ -872,6 +875,11 @@ h2{font-size:18px;margin:0;font-weight:600}
 .big{font-size:22px;font-weight:600;display:flex;align-items:center;gap:10px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#bbb;flex-shrink:0;margin-right:6px}
 .dot.on{background:var(--ok)}
+.syncpill{display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:2px 9px 2px 6px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(46,204,113,.16);color:var(--ok);vertical-align:middle}
+.syncpill svg{width:15px;height:15px;fill:currentColor}
+.syncpill.wait{background:rgba(243,156,18,.16);color:#e67e22}
+.syncrole{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:11px;font-weight:600;color:var(--ok)}
+.syncrole svg{width:13px;height:13px;fill:currentColor}
 .dot.off{background:#e74c3c}
 .b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:15px;font-weight:500;cursor:pointer;margin-top:10px}
 .b:active{filter:brightness(.92)}
