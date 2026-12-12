@@ -89,9 +89,13 @@ class LiveStaticView(HomeAssistantView):
     async def get(self, request: web.Request, path: str) -> web.StreamResponse:
         name = os.path.normpath(path)
         ext = os.path.splitext(name)[1].lower()
-        if name.startswith((".", "/")) or os.sep in name or ext not in _TYPES:
+        # subfolders (e.g. vendor/) are fine, hidden parts and anything outside frontend/ are not
+        parts = name.split(os.sep)
+        full = os.path.realpath(os.path.join(FRONTEND_DIR, name))
+        if (name.startswith("/") or any(p.startswith(".") for p in parts) or ext not in _TYPES
+                or not full.startswith(os.path.realpath(FRONTEND_DIR) + os.sep)):
             return web.Response(status=HTTPStatus.NOT_FOUND)
-        res = await request.app["hass"].async_add_executor_job(_read, os.path.join(FRONTEND_DIR, name))
+        res = await request.app["hass"].async_add_executor_job(_read, full)
         if res is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         body, etag = res
