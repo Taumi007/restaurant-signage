@@ -10,6 +10,7 @@ const DEBUG = params.get("debug") === "1";
 // preview that mirrors the TV: follows its slide announcements over the socket (never acts as a player)
 const MIRROR = PREVIEW && !AT && params.get("mirror") === "1";
 let startAt = parseInt(params.get("start") || "", 10);  // start with this slide (preview gallery)
+let startLayout = params.get("layout") || null;           // … and the layout the gallery showed for it
 const CACHE_KEY = "signage_playlist_" + window.SIGNAGE_TOKEN;
 // clock for the opening-hours fields: in the time-machine preview it runs from the chosen time
 const T0 = Date.now(), AT_MS = AT ? Date.parse(AT) : NaN;
@@ -267,7 +268,7 @@ async function loadPlaylist() {
 }
 async function fetchPlaylist() {
   try {
-    const pl = await fetchJSON(API + "/playlist" + (AT ? `?at=${encodeURIComponent(AT)}&manual=${params.get("manual") === "0" ? "0" : "1"}` : ""));
+    const pl = await fetchJSON(API + "/playlist" + (AT ? `?at=${encodeURIComponent(AT)}&manual=${params.get("manual") === "0" ? "0" : "1"}${params.get("seed") ? "&seed=" + encodeURIComponent(params.get("seed")) : ""}` : ""));
     if (!AT) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(pl)); } catch (e) { /* quota */ } }
     return pl;
   } catch (e) {
@@ -475,7 +476,12 @@ async function next(tries = 0) {
     return;
   }
   let i = index + 1;
-  if (!isNaN(startAt)) { i = Math.max(0, Math.min(startAt, playlist.slides.length - 1)); startAt = NaN; }
+  let forced = null;
+  if (!isNaN(startAt)) {
+    i = Math.max(0, Math.min(startAt, playlist.slides.length - 1)); startAt = NaN;
+    if (startLayout && (playlist.slides[i].layouts || []).includes(startLayout)) forced = startLayout;
+    startLayout = null;
+  }
   if (i >= playlist.slides.length) {
     // refresh each loop (shuffle, new items, calendar)
     const pl = await loadPlaylist();
@@ -493,7 +499,7 @@ async function next(tries = 0) {
     index = i;
     return next(tries + 1);
   }
-  return show(i, null, true);
+  return show(i, forced, true);
 }
 
 async function show(i, forcedLayout, push, at) {

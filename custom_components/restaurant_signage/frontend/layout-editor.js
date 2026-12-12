@@ -1167,7 +1167,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         })() : null,
         pr ? null : field("Tags", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
         pr ? null : h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, lay.purpose === "overlay"
-          ? "Ein Overlay wird gezeigt, solange im Kalender einer dieser Tags aktiv ist – über jedem Produkt-Layout, in jedem Format angepasst."
+          ? "Ein Overlay wird gezeigt, solange im Kalender einer dieser Tags aktiv ist oder ein Event es direkt unter „Overlays während des Events“ gewählt hat – über jedem Produkt-Layout, in jedem Format angepasst."
           : "Ohne Tag: normales Layout. Mit Tag: wird nur verwendet, solange im Kalender dieser Tag aktiv ist (und ersetzt dann die normalen Layouts)."),
         pr ? null : check(lay, "enabled", ov ? "Aktiv" : "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
         ov ? null : field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: () => { markDirty(); shareInfo(); } })),
@@ -1176,6 +1176,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         ov ? null : field("Overlays (Deko von Kalender-Tags, z. B. Schneefall)", sel(lay, "overlays", [["", lay.purpose === "list" ? "Standard (bei Listen: ohne animierte Effekte)" : "Standard (anzeigen)"], ["all", "Anzeigen – inkl. animierter Effekte"], ["static", "Nur ohne animierte Effekte (kein Schneefall o. Ä.)"], ["none", "Nie anzeigen – auch wenn ein Event eines verlangt"]], { onChange: () => { markDirty(); scheduleRender(); } })),
         ov ? null : field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
         ov ? null : field("Nur für Kategorien (leer = alle)", multiCheck(lay.applies_to.categories, cats, (v) => { lay.applies_to.categories = v; markDirty(); })),
+        ov || lay.purpose === "list" || lay.purpose === "static" ? null : field("Nicht für Kategorien", multiCheck(lay.applies_to.exclude_categories || [], cats, (v) => { lay.applies_to.exclude_categories = v; markDirty(); })),
         ov || lay.purpose === "list" || lay.purpose === "static" ? null : field("Nur für Produkte mit", sel(lay.applies_to, "requires", [["", "– keine Bedingung –"], ["long_description", "Langtext"], ["origin", "Herkunft / Produzent"]], { onChange: () => markDirty() })),
         ["item", "highlight"].includes(lay.purpose || "item") ? field("Geeignet für Produktfotos im", sel(lay.applies_to, "image", [["", "Hoch- und Querformat (alle)"], ["portrait", "Hochformat"], ["landscape", "Querformat"], ["none", "keins – nur Produkte ohne Foto"]], { onChange: () => markDirty() })) : null,
       ].filter(Boolean));

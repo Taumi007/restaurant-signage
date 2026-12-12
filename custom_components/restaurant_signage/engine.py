@@ -637,13 +637,14 @@ def active_themes(events: list[dict[str, Any]]) -> set[str]:
     return themes
 
 
-def active_overlays(data: dict[str, Any], themes: set[str]) -> list[str]:
-    """Overlay layouts belonging to the active themes (untagged overlays are never shown)."""
-    if not themes:
+def active_overlays(data: dict[str, Any], themes: set[str], events: list[dict[str, Any]] | None = None) -> list[str]:
+    """Overlay layouts of the active themes (untagged overlays are never shown) plus those chosen in an active event."""
+    chosen = {oid for ev in events or [] for oid in (ev.get("overlay_ids") or [])}
+    if not themes and not chosen:
         return []
     return [
         lay["id"] for lay in data.get("layouts", [])
-        if lay.get("purpose") == "overlay" and lay.get("enabled", True) and _tags(lay) & themes
+        if lay.get("purpose") == "overlay" and lay.get("enabled", True) and (lay.get("id") in chosen or _tags(lay) & themes)
     ]
 
 
@@ -700,6 +701,10 @@ def layout_candidates(
         return shape is None or want == shape
 
     layouts = [lay for lay in layouts if fits_photo(lay)] or layouts
+    # "not for categories": never for these (unless no other layout is left at all)
+    layouts = [
+        lay for lay in layouts if item.get("category") not in ((lay.get("applies_to") or {}).get("exclude_categories") or [])
+    ] or layouts
     if not layouts:
         return []
     themes = themes or set()
@@ -1123,7 +1128,7 @@ def build_playlist(
         slide["layouts"] = [lid for lid in slide.get("layouts", []) if lid in result["layouts"]]
 
     # decorative overlays of the active themes (drawn on top of every layout slide)
-    for lay_id in active_overlays(data, themes):
+    for lay_id in active_overlays(data, themes, events):
         lay = _by_id(data.get("layouts", []), lay_id)
         if lay:
             result["layouts"][lay_id] = lay

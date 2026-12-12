@@ -3023,7 +3023,8 @@ class SignagePanel extends HTMLElement {
       if (!d) { this.toast("Bitte einen Fernseher wählen"); return; }
       out.innerHTML = ""; out.appendChild(h("p", { class: "muted" }, "Wird berechnet …"));
       try {
-        pv.result = await this.api("GET", `/play/${d.token}/playlist?preview=1&at=${encodeURIComponent(pv.date + "T" + (pv.time || "12:00"))}&manual=${pv.manual ? 1 : 0}`);
+        pv.seed = String(Math.floor(Math.random() * 1e9));
+        pv.result = await this.api("GET", `/play/${d.token}/playlist?preview=1&at=${encodeURIComponent(pv.date + "T" + (pv.time || "12:00"))}&manual=${pv.manual ? 1 : 0}&seed=${pv.seed}`);
         pv.key = `${pv.display_id}|${pv.date}|${pv.time}|${pv.manual}`;
         showResult();
       } catch (e) { out.innerHTML = ""; out.appendChild(h("p", { class: "muted" }, "Fehler: " + e.message)); }
@@ -3097,7 +3098,7 @@ class SignagePanel extends HTMLElement {
             expander(uniq.length > 1 ? `${uniq.length} Layouts im Wechsel · Bild: „${layName(sl.preview_layout)}“` : `Layout „${layName(uniq[0])}“`, uniq.length > 1 ? uniq : [], sl.layout_src, uniq),
             overlays.length ? expander(`${overlays.length} ${overlays.length > 1 ? "Overlays" : "Overlay"} darüber`, overlays, [overlays.length > 1 ? "Alle Overlays werden gleichzeitig über das Layout gelegt." : "", uniq.some((id) => ovMode(id) === "none") ? "Einige Layouts zeigen keine Overlays." : "", uniq.some((id) => ovMode(id) === "static") ? "Einige Layouts zeigen Overlays ohne animierte Effekte." : ""].filter(Boolean).join(" ")) : null)
           : null;
-        grid.appendChild(h("div", { class: "card", style: { margin: 0, padding: "10px", cursor: "pointer" }, title: "Klick: Player ab dieser Folie starten", onclick: () => this.previewPlayer(d, pv, i, W, H) },
+        grid.appendChild(h("div", { class: "card", style: { margin: 0, padding: "10px", cursor: "pointer" }, title: "Klick: Player ab dieser Folie starten", onclick: () => this.previewPlayer(d, pv, i, W, H, sl.preview_layout) },
           h("div", { style: { position: "relative" } }, cv,
             h("span", { style: { position: "absolute", right: "6px", bottom: "6px", background: "#000b", color: "#fff", borderRadius: "10px", padding: "1px 8px", fontSize: "12px" } }, String(i + 1))),
           h("div", { style: { marginTop: "6px" } }, h("b", null, name || "–"), h("span", { class: "muted", style: { fontSize: "12px" } }, ` · ${sl.duration} s`)),
@@ -3141,11 +3142,11 @@ class SignagePanel extends HTMLElement {
     await renderLayout(ctx, lay, sl.data || {}, pl.media || {}, { effects: false, overlays: overlaysFor(lay, (pl.overlays || []).map((id) => pl.layouts[id])) });
   }
 
-  previewPlayer(d, pv, start, W, H) {
+  previewPlayer(d, pv, start, W, H, layout) {
     const portrait = H > W;
     const w = portrait ? 420 : 1000;
     const at = `${pv.date}T${pv.time || "12:00"}`;
-    const frame = h("iframe", { src: `/signage/${d.token}?at=${encodeURIComponent(at)}&manual=${pv.manual ? 1 : 0}&start=${start}`,
+    const frame = h("iframe", { src: `/signage/${d.token}?at=${encodeURIComponent(at)}&manual=${pv.manual ? 1 : 0}&start=${start}${pv.seed ? "&seed=" + pv.seed : ""}${layout ? "&layout=" + encodeURIComponent(layout) : ""}`,
       style: { width: w + "px", aspectRatio: `${W}/${H}`, border: 0, background: "#000", maxWidth: "100%" } });
     const key = (k) => { try { frame.contentWindow.dispatchEvent(new KeyboardEvent("keydown", { key: k })); frame.focus(); } catch (e) { /* ignore */ } };
     modal(this.root, `Vorschau: ${d.name}`, h("div", { style: { textAlign: "center" } }, frame,
@@ -3415,7 +3416,7 @@ class SignagePanel extends HTMLElement {
           info.innerHTML = "";
           const lays = this.data.layouts.filter((l) => this.tagMatch(l, e.tags));
           const prod = lays.filter((l) => (l.purpose || "item") !== "overlay");
-          const ovs = lays.filter((l) => l.purpose === "overlay");
+          const ovs = this.data.layouts.filter((l) => l.purpose === "overlay" && (this.tagMatch(l, e.tags) || (e.overlay_ids || []).includes(l.id)));
           info.append(
             h("div", { class: "lbl muted", style: { fontSize: "12px" } }, "Während des Events"),
             h("div", null, h("b", null, "Overlays: "), ovs.length ? ovs.map((l) => l.name).join(", ") : h("span", { class: "muted" }, "keine")),
@@ -3426,7 +3427,7 @@ class SignagePanel extends HTMLElement {
           field("Tags", tagInput(e.tags, showInfo, this.allTags(), "z. B. Advent")),
           info,
           h("p", { class: "muted", style: { fontSize: "12px" } },
-            "Solange das Event aktiv ist, werden Produkt-Layouts mit diesen Tags verwendet (gibt es keine, die normalen) und alle Overlays mit diesen Tags darübergelegt. ",
+            "Solange das Event aktiv ist, werden Produkt-Layouts mit diesen Tags verwendet (gibt es keine, die normalen) und alle Overlays mit diesen Tags darübergelegt (Overlays lassen sich auch direkt unten wählen). ",
             "Ohne aktive Tags laufen nur Layouts ohne Tag."));
       } else if (e.mode === "override") {
         modeBox.append(
@@ -3453,10 +3454,20 @@ class SignagePanel extends HTMLElement {
       targetsBox,
       h("p", { class: "muted", style: { fontSize: "12px", margin: "6px 0 0" } },
         "Die genaueste Zeile gilt: Fernseher vor Gruppe vor „Alle Fernseher“. „Einschalten“ gilt auch außerhalb der Öffnungszeiten, „Ausschalten“ auch während der Öffnungszeiten."));
+    // decoration directly, without the detour via tags
+    e.overlay_ids = (e.overlay_ids || []).filter((id) => this.data.layouts.some((l) => l.id === id));
+    const overlayOpts = this.data.layouts.filter((l) => l.purpose === "overlay")
+      .map((l) => [l.id, (l.folder ? this.folderLabel(l.folder) + " › " : "") + l.name + (l.enabled === false ? " (inaktiv)" : "")])
+      .sort((a, b) => a[1].localeCompare(b[1], "de", { sensitivity: "base", numeric: true }));
+    const overlayBox = overlayOpts.length ? h("div", { style: { marginTop: "12px" } },
+      field("Overlays während des Events", multiCheck(e.overlay_ids, overlayOpts, (v) => { e.overlay_ids = v; if (e.mode === "theme") renderMode(); })),
+      h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } },
+        "Werden über jede Produktfolie gelegt, solange das Event läuft – auf den Fernsehern, für die das Event gilt. Unabhängig von Tags.")) : null;
     const right = h("div", null,
       sec("Einstellungen"),
       field("Art", sel(e, "mode", MODES, { onChange: renderMode })),
       h("div", { style: { marginTop: "8px" } }, modeBox),
+      overlayBox,
       this.hideOthersBox(e));
     const content = h("div", null, h("div", { class: "evdlg" }, left, right), playerSec);
     modal(this.root, e.id ? "Event bearbeiten" : "Neues Event", content, [
@@ -3544,7 +3555,7 @@ class SignagePanel extends HTMLElement {
     const rule = lay.applies_to || {};
     return {
       pct: Math.round((w(lay) / sum) * 100), count: pool.length,
-      restricted: !!((rule.types || []).length || (rule.categories || []).length),
+      restricted: !!((rule.types || []).length || (rule.categories || []).length || (rule.exclude_categories || []).length),
       text: `≈ ${Math.round((w(lay) / sum) * 100)} % der ${purpose === "highlight" ? "Aktionsfolien" : "Produktfolien"} im ${asp(lay) >= 1 ? "Querformat" : "Hochformat"}`
         + ((lay.tags || []).length ? ` (Tags ${(lay.tags || []).join(", ")})` : ""),
     };

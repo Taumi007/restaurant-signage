@@ -687,7 +687,8 @@ class PlayerPlaylistView(HomeAssistantView):
             at = dt_util.as_local(at)
         elif request.query.get("preview") != "1":
             sig.touch(display)
-        result = sig.playlist(display, at, manual=request.query.get("manual") != "0")
+        result = sig.playlist(display, at, manual=request.query.get("manual") != "0",
+                              seed=request.query.get("seed") if at is not None else None)
         result["message"] = sig.current_message(display) if at is None else None
         return self.json(result, headers={"Cache-Control": "no-store"})
 
