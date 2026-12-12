@@ -253,6 +253,9 @@ export function iconBtn(path, title, onClick, cls = "") {
 }
 
 export const I = {
+  folder: "M10 4H4c-1.11 0-2 .89-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2h-8l-2-2z",
+  folderPlus: "M13 19c0 .34.04.67.09 1H4a2 2 0 01-2-2V6c0-1.11.89-2 2-2h6l2 2h8a2 2 0 012 2v5.81c-.61-.35-1.28-.6-2-.72V8H4v10h9.09c-.05.33-.09.66-.09 1m7-1v-3h-2v3h-3v2h3v3h2v-3h3v-2h-3z",
+  folderMove: "M14 18v-3h-4v-4h4V8l5 5m1-7h-8l-2-2H4c-1.11 0-2 .89-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2z",
   print: "M19 8H5a3 3 0 00-3 3v6h4v4h12v-4h4v-6a3 3 0 00-3-3zm-3 11H8v-5h8v5zm3-7a1 1 0 110-2 1 1 0 010 2zm-1-9H6v4h12V3z",
   globe: "M12 2a10 10 0 100 20 10 10 0 000-20zm6.93 6h-2.95a15.65 15.65 0 00-1.38-3.56A8.03 8.03 0 0118.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a8.2 8.2 0 010-4h3.38a16.5 16.5 0 000 4H4.26zm.81 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 015.07 16zM8.02 8H5.07a7.99 7.99 0 014.33-3.56A15.65 15.65 0 008.02 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.7 14.7 0 010-4h4.68a14.7 14.7 0 010 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 01-4.33 3.56zM16.36 14a16.5 16.5 0 000-4h3.38a8.2 8.2 0 010 4h-3.38z",
   refresh: "M17.65 6.35A7.96 7.96 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z",
@@ -637,7 +640,8 @@ tr.inactive td{opacity:.45}
 .pickt table{margin:0}
 .pickt th{position:sticky;top:0;background:var(--card);z-index:1}
 .mlayout{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:start}
-@media (max-width:700px){.mlayout{grid-template-columns:1fr}}
+.mlayout.wide{grid-template-columns:260px 1fr}
+@media (max-width:700px){.mlayout,.mlayout.wide{grid-template-columns:1fr}}
 .mnav{padding:10px;position:sticky;top:0;max-height:calc(100vh - 140px);overflow-y:auto}
 .mnav.mnav-in{padding:0 12px 0 0;border-right:1px solid var(--line);max-height:calc(100vh - 200px)}
 .mnav-h{font-size:12px;color:var(--muted);text-transform:uppercase;margin:2px 6px 8px}
@@ -647,6 +651,24 @@ tr.inactive td{opacity:.45}
 .mfolder.over,.mcontent.over{border-color:var(--acc);background:rgba(3,169,244,.10)}
 .mcontent{border:2px dashed transparent}
 .mfolder .ico{width:20px;height:20px;fill:currentColor;flex-shrink:0}
+.mfolder.fsub{font-size:13px;padding-top:6px;padding-bottom:6px;gap:6px}
+.mfolder.fsub .ico{width:18px;height:18px;fill:#e0b44c}
+.mfolder.fsub .fname{overflow-wrap:break-word;hyphens:auto;min-width:0;line-height:1.25}
+.mfolder .chev.none{visibility:hidden}
+.fcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:0 0 12px;font-size:14px}
+.fcrumbs .crumb{padding:4px 8px;border-radius:6px;cursor:pointer;border:2px dashed transparent}
+.fcrumbs .crumb:hover{background:rgba(127,127,127,.12)}
+.fcrumbs .crumb.cur{font-weight:600;cursor:default}
+.fcrumbs .crumb.over{border-color:var(--acc);background:rgba(3,169,244,.10)}
+.fcrumbs .sep{color:var(--muted)}
+.ftiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:14px}
+.ftile{display:flex;align-items:center;gap:10px;padding:12px 14px;border:2px solid var(--line);border-radius:10px;cursor:pointer;background:var(--card)}
+.ftile:hover{background:rgba(127,127,127,.10)}
+.ftile.over{border:2px dashed var(--acc);background:rgba(3,169,244,.10)}
+.ftile svg{width:28px;height:28px;fill:#e0b44c;flex-shrink:0}
+.ftile b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ftile small{color:var(--muted)}
+.fpath{color:var(--muted);font-size:12px}
 .lgroup{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:500;margin:18px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .lgroup:first-child{margin-top:0}
 .lgroup-row td{border-bottom:0;padding:0}

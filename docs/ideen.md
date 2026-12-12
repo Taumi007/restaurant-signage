@@ -44,3 +44,4 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Vorschau eines Fernsehers läuft synchron mit ihm; Player-URL kopieren funktioniert auch über http und auf iOS (1.30.0b13).
 - Fernbedienung am PC je Fernseher (ersetzt Vorschau), „Reload Web Page“ der UniFi-Connect-Integration als Rückfall,
   Sync-Anzeige je Gruppe/Fernseher, vergrößertes Produktfoto beim Darüberfahren (1.30.0b14).
+- Eigene Layout-Ordner je Zweck, verschachtelt, mit Ziehen & Ablegen und Suche (1.30.0b14).

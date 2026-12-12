@@ -2089,6 +2089,125 @@ class SignagePanel extends HTMLElement {
     return names[`${w}x${hgt}`] || `${w}×${hgt} ${w >= hgt ? "Querformat" : "Hochformat"}`;
   }
 
+  // ------------------------------------------------------------------ layout folders
+  // Own folders per purpose, any depth: layout.folder = "Events/Weihnachten/Weihnachtsfeiern".
+  // Folders are kept in settings.layout_folders[purpose] as well, so empty ones survive.
+  normFolder(p) { return String(p || "").split("/").map((x) => x.trim()).filter(Boolean).join("/"); }
+  folderParent(p) { const i = p.lastIndexOf("/"); return i < 0 ? "" : p.slice(0, i); }
+  folderName(p) { return p.slice(p.lastIndexOf("/") + 1); }
+  folderLabel(p) { return this.normFolder(p).split("/").join(" › "); }
+  layoutFolders(purpose) {
+    const set = new Set();
+    const add = (p) => { const parts = this.normFolder(p).split("/").filter(Boolean); for (let i = 1; i <= parts.length; i++) set.add(parts.slice(0, i).join("/")); };
+    for (const l of this.data.layouts) if ((l.purpose || "item") === purpose) add(l.folder);
+    for (const p of ((this.data.settings.layout_folders || {})[purpose] || [])) add(p);
+    const ci = (a, b) => a.localeCompare(b, "de", { sensitivity: "base", numeric: true });
+    return [...set].sort((a, b) => {
+      const x = a.split("/"), y = b.split("/");
+      for (let i = 0; i < Math.min(x.length, y.length); i++) { const c = ci(x[i], y[i]); if (c) return c; }
+      return x.length - y.length;
+    });
+  }
+  layoutSubfolders(purpose, parent) { return this.layoutFolders(purpose).filter((p) => this.folderParent(p) === parent); }
+  layoutsIn(purpose, path, deep = false) {
+    return this.data.layouts.filter((l) => (l.purpose || "item") === purpose
+      && (this.normFolder(l.folder) === path || (deep && path && this.normFolder(l.folder).startsWith(path + "/"))));
+  }
+  async saveLayoutFolders(purpose, list) {
+    const all = { ...(this.data.settings.layout_folders || {}) };
+    all[purpose] = [...new Set(list.map((p) => this.normFolder(p)).filter(Boolean))].sort();
+    await this.api("PUT", "/settings", { layout_folders: all });
+    this.data.settings.layout_folders = all;
+  }
+  async patchLayouts(items) {
+    if (items.length) await this._hass.callWS({ type: "restaurant_signage/upsert", collection: "layouts", items });
+    await this.refresh(false);
+  }
+  askText(title, label, value = "", hint = "") {
+    return new Promise((resolve) => {
+      const inp = h("input", { type: "text", value, style: { width: "100%" } });
+      let done = false;
+      const finish = (v, c) => { if (done) return; done = true; c(); resolve(v); };
+      const dlg = modal(this.root, title, h("div", null, field(label, inp), hint ? h("p", { class: "muted", style: { fontSize: "12px" } }, hint) : null), [
+        ["Abbrechen", (c) => finish(null, c)],
+        ["OK", (c) => finish(inp.value, c), "primary"],
+      ]);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") finish(inp.value, dlg.close); if (e.key === "Escape") finish(null, dlg.close); });
+      setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    });
+  }
+  async newLayoutFolder(purpose, parent) {
+    const name = this.normFolder(await this.askText(parent ? `Neuer Ordner in „${this.folderLabel(parent)}“` : "Neuer Ordner", "Name",
+      "", "Mit / lassen sich mehrere Ebenen auf einmal anlegen, z. B. „Weihnachten/Weihnachtsfeiern“."));
+    if (!name) return null;
+    const path = parent ? `${parent}/${name}` : name;
+    await this.saveLayoutFolders(purpose, [...this.layoutFolders(purpose), path]);
+    return path;
+  }
+  async renameLayoutFolder(purpose, path) {
+    const name = this.normFolder(await this.askText("Ordner umbenennen", "Name", this.folderName(path)));
+    if (!name || name === this.folderName(path)) return null;
+    const parent = this.folderParent(path);
+    const to = parent ? `${parent}/${name}` : name;
+    const map = (p) => (p === path ? to : p.startsWith(path + "/") ? to + p.slice(path.length) : p);
+    const folders = this.layoutFolders(purpose).map(map);
+    await this.patchLayouts(this.layoutsIn(purpose, path, true).map((l) => ({ id: l.id, folder: map(this.normFolder(l.folder)) })));
+    await this.saveLayoutFolders(purpose, folders);
+    this.toast(`Ordner heißt jetzt „${name}“`);
+    return to;
+  }
+  async deleteLayoutFolder(purpose, path) {
+    const n = this.layoutsIn(purpose, path, true).length;
+    const parent = this.folderParent(path);
+    if (!(await confirmBox(this.root, `Ordner „${this.folderName(path)}“ löschen?` + (n
+      ? ` Die ${n} Layout${n > 1 ? "s" : ""} darin (samt Unterordnern) kommen nach „${parent ? this.folderLabel(parent) : "oberste Ebene"}“ – es wird kein Layout gelöscht.` : "")))) return false;
+    const map = (p) => (p === path ? parent : p.startsWith(path + "/") ? (parent ? parent + "/" : "") + p.slice(path.length + 1) : p);
+    const folders = this.layoutFolders(purpose).filter((p) => p !== path).map(map);
+    await this.patchLayouts(this.layoutsIn(purpose, path, true).map((l) => ({ id: l.id, folder: map(this.normFolder(l.folder)) })));
+    await this.saveLayoutFolders(purpose, folders);
+    return true;
+  }
+  // move a layout (also into another purpose); keeps the folder it leaves
+  async moveLayout(lay, purpose, folder) {
+    const from = lay.purpose || "item", old = this.normFolder(lay.folder);
+    folder = this.normFolder(folder);
+    if (from === purpose && old === folder) return;
+    const known = (this.data.settings.layout_folders || {})[from] || [];
+    if (old && !known.includes(old)) await this.saveLayoutFolders(from, this.layoutFolders(from));
+    await this.save("layouts", { id: lay.id, purpose, folder });
+    if (folder && !this.layoutFolders(purpose).includes(folder)) await this.saveLayoutFolders(purpose, [...this.layoutFolders(purpose), folder]);
+    this.toast(`„${lay.name}“ → ${folder ? this.folderLabel(folder) : "oberste Ebene"}`);
+  }
+  moveLayoutDialog(lay, after) {
+    const purpose = lay.purpose || "item";
+    const st = { v: this.normFolder(lay.folder) };
+    const opts = [["", "– oberste Ebene –"], ...this.layoutFolders(purpose).map((p) => [p, "  ".repeat(p.split("/").length - 1) + this.folderName(p)])];
+    const nameInp = h("input", { type: "text", placeholder: "optional: neuer Unterordner darin" });
+    modal(this.root, `„${lay.name}“ verschieben`, h("div", null,
+      field("Ordner", sel(st, "v", opts)),
+      field("Neuer Ordner", nameInp),
+      h("p", { class: "muted", style: { fontSize: "12px" } }, "Tipp: Layouts lassen sich auch direkt auf einen Ordner ziehen.")), [
+      ["Abbrechen", (c) => c()],
+      ["Verschieben", async (c) => {
+        const extra = this.normFolder(nameInp.value);
+        c();
+        await this.moveLayout(lay, purpose, [st.v, extra].filter(Boolean).join("/"));
+        if (after) after();
+      }, "primary"],
+    ]);
+  }
+  // drag target: dropping a layout card/row moves it into this folder (and purpose)
+  layoutDrop(el, purpose, folder, after) {
+    el.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("text/x-signage-layout")) { e.preventDefault(); el.classList.add("over"); } });
+    el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("over"); });
+    el.addEventListener("drop", async (e) => {
+      e.preventDefault(); el.classList.remove("over");
+      const lay = this.data.layouts.find((l) => l.id === e.dataTransfer.getData("text/x-signage-layout"));
+      if (lay) { await this.moveLayout(lay, purpose, folder); after(); }
+    });
+    return el;
+  }
+
   tab_layouts() {
     const PURPOSE = { item: "Produkt", highlight: "Aktion", list: "Liste", static: "Statisch", overlay: "Overlay", print: "Druck" };
     const tagPills = (lay) => (lay.tags || []).map((t) => h("span", { class: "tag", style: { paddingRight: "10px", marginLeft: "4px", fontSize: "11px" } }, t));
@@ -2097,6 +2216,21 @@ class SignagePanel extends HTMLElement {
       ["list", "Liste", "M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z"],
     ];
     const f = this.layoutFilter = this.layoutFilter || { format: "", purpose: "", active: "", tag: "" };
+    if (typeof f.folder !== "string") f.folder = "";
+    if (typeof f.q !== "string") f.q = "";
+    if (f.folder && (!f.purpose || !this.layoutFolders(f.purpose).includes(f.folder))) f.folder = "";
+    const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+    const rerender = () => this.render();
+    const openFolder = (path) => { f.folder = path; this.render(); };
+    const folderMenu = (purpose, path) => [
+      ["Öffnen", () => { f.purpose = purpose; f.tag = ""; openFolder(path); }],
+      ["Neuer Unterordner …", async () => { const p = await this.newLayoutFolder(purpose, path); if (p) { f.purpose = purpose; f.tag = ""; openFolder(p); } }],
+      ["Umbenennen …", async () => { const to = await this.renameLayoutFolder(purpose, path); if (to && (f.folder === path || f.folder.startsWith(path + "/"))) f.folder = to + f.folder.slice(path.length); this.render(); }],
+      ["Exportieren …", () => this.exportLayouts(this.layoutsIn(purpose, path, true))],
+      "-",
+      ["Ordner löschen (Layouts bleiben)", async () => { if (await this.deleteLayoutFolder(purpose, path)) { if (f.folder === path || f.folder.startsWith(path + "/")) f.folder = this.folderParent(path); this.render(); } }, "danger"],
+    ];
     if (!VIEWS.some(([k]) => k === this.layoutView)) this.layoutView = "grid";
     const fmtKey = (l) => `${l.width}x${l.height}${l.purpose === "print" ? "p" : ""}`;
     // sort: format (landscape first, larger first), then name A–Z
@@ -2113,15 +2247,16 @@ class SignagePanel extends HTMLElement {
     const layMenu = (lay) => [
       ["Bearbeiten", () => this.openLayout(lay)],
       ["Duplizieren", () => dup(lay)],
+      ["In Ordner verschieben …", () => this.moveLayoutDialog(lay, rerender)],
       ["Exportieren …", () => this.exportLayouts([lay])],
       "-",
       [lay.enabled === false ? "Aktivieren (Zufallsauswahl)" : "Deaktivieren", async () => { await this.save("layouts", { id: lay.id, enabled: lay.enabled === false }); this.render(); }],
-      ["Zweck: Produkt", async () => { await this.save("layouts", { id: lay.id, purpose: "item" }); this.render(); }, "", (lay.purpose || "item") === "item"],
-      ["Zweck: Aktion", async () => { await this.save("layouts", { id: lay.id, purpose: "highlight" }); this.render(); }, "", lay.purpose === "highlight"],
-      ["Zweck: Kategorie-Liste", async () => { await this.save("layouts", { id: lay.id, purpose: "list" }); this.render(); }, "", lay.purpose === "list"],
-      ["Zweck: Statisch", async () => { await this.save("layouts", { id: lay.id, purpose: "static" }); this.render(); }, "", lay.purpose === "static"],
-      ["Zweck: Overlay (Deko für Tags)", async () => { await this.save("layouts", { id: lay.id, purpose: "overlay" }); this.render(); }, "", lay.purpose === "overlay"],
-      ["Zweck: Druck-Layout (Druckkarten)", async () => { await this.save("layouts", { id: lay.id, purpose: "print", dpi: 1200 }); this.render(); }, "", lay.purpose === "print"],
+      ["Zweck: Produkt", async () => { await this.save("layouts", { id: lay.id, purpose: "item", folder: "" }); this.render(); }, "", (lay.purpose || "item") === "item"],
+      ["Zweck: Aktion", async () => { await this.save("layouts", { id: lay.id, purpose: "highlight", folder: "" }); this.render(); }, "", lay.purpose === "highlight"],
+      ["Zweck: Kategorie-Liste", async () => { await this.save("layouts", { id: lay.id, purpose: "list", folder: "" }); this.render(); }, "", lay.purpose === "list"],
+      ["Zweck: Statisch", async () => { await this.save("layouts", { id: lay.id, purpose: "static", folder: "" }); this.render(); }, "", lay.purpose === "static"],
+      ["Zweck: Overlay (Deko für Tags)", async () => { await this.save("layouts", { id: lay.id, purpose: "overlay", folder: "" }); this.render(); }, "", lay.purpose === "overlay"],
+      ["Zweck: Druck-Layout (Druckkarten)", async () => { await this.save("layouts", { id: lay.id, purpose: "print", dpi: 1200, folder: "" }); this.render(); }, "", lay.purpose === "print"],
       "-",
       ["Löschen", () => this.remove("layouts", lay.id, lay.name), "danger"],
     ];
@@ -2147,13 +2282,25 @@ class SignagePanel extends HTMLElement {
       ["print", "Druck-Layouts", I.print],
     ];
     const ALL_ICON = "M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z", TAG_ICON = "M5.5 7A1.5 1.5 0 117 5.5 1.5 1.5 0 015.5 7m15.91 4.58l-9-9A2 2 0 0011 2H4a2 2 0 00-2 2v7a2 2 0 00.59 1.42l9 9A2 2 0 0013 22a2 2 0 001.41-.59l7-7A2 2 0 0022 13a2 2 0 00-.59-1.42z";
+    const q = () => f.q.trim().toLowerCase();
+    const folderView = () => !!f.purpose && !f.tag && !q();
     const fill = () => {
       content.innerHTML = "";
+      const fv = folderView();
+      if (fv) content.appendChild(folderHead());
       const list = shown = sorted.filter((l) => (!f.format || fmtKey(l) === f.format)
+        && (!fv || this.normFolder(l.folder) === f.folder)
+        && (!q() || `${l.name || ""} ${l.folder || ""}`.toLowerCase().includes(q()))
         && (!f.purpose || (l.purpose || "item") === f.purpose)
         && (!f.active || (f.active === "yes" ? l.enabled !== false : l.enabled === false))
         && (!f.tag || (f.tag === "__none" ? !(l.tags || []).length : this.tagMatch(l, [f.tag]))));
-      if (!list.length) { content.appendChild(h("p", { class: "muted" }, "Keine Layouts für diesen Filter.")); return; }
+      if (!list.length) {
+        if (fv && this.layoutSubfolders(f.purpose, f.folder).length) return;
+        content.appendChild(h("p", { class: "muted" }, fv && f.folder && !this.layoutsIn(f.purpose, f.folder, true).length
+          ? "Dieser Ordner ist leer. Layouts hierher ziehen (aus der Liste auf einen Ordner links oder oben) oder über Rechtsklick → „In Ordner verschieben …“."
+          : "Keine Layouts für diesen Filter."));
+        return;
+      }
       // "Alle": grouped by purpose, otherwise one flat list
       const groups = f.purpose || f.tag ? [[null, list]]
         : PURPOSES.map(([k, label, ico]) => [[label, ico], list.filter((l) => (l.purpose || "item") === k)]).filter(([, g]) => g.length);
@@ -2168,6 +2315,36 @@ class SignagePanel extends HTMLElement {
         content.appendChild(renderPart(part));
       }
     };
+    // breadcrumb + sub folders of the open folder
+    const folderHead = () => {
+      const purpose = f.purpose;
+      const label = PURPOSES.find(([k]) => k === purpose)[1];
+      const crumbs = h("div", { class: "fcrumbs" });
+      const crumb = (text, path) => {
+        const cur = path === f.folder;
+        const el = h("span", { class: "crumb" + (cur ? " cur" : ""), onclick: cur ? null : () => openFolder(path) }, text);
+        if (!cur) this.layoutDrop(el, purpose, path, rerender);
+        if (path) withMenu(el, () => folderMenu(purpose, path));
+        return el;
+      };
+      crumbs.appendChild(crumb(label, ""));
+      const parts = f.folder ? f.folder.split("/") : [];
+      parts.forEach((name, i) => crumbs.append(h("span", { class: "sep" }, "›"), crumb(name, parts.slice(0, i + 1).join("/"))));
+      const wrap = h("div", null, crumbs);
+      const subs = this.layoutSubfolders(purpose, f.folder);
+      if (subs.length) {
+        const tiles = h("div", { class: "ftiles" });
+        for (const p of subs) {
+          const n = this.layoutsIn(purpose, p, true).length, nf = this.layoutSubfolders(purpose, p).length;
+          tiles.appendChild(withMenu(this.layoutDrop(h("div", { class: "ftile", title: "Öffnen – Layouts hierher ziehen = verschieben. Rechtsklick = Menü.", onclick: () => openFolder(p) },
+            iconSvg(I.folder), h("div", { style: { minWidth: 0 } }, h("b", null, this.folderName(p)),
+              h("small", null, [n ? `${n} Layout${n > 1 ? "s" : ""}` : "leer", nf ? `${nf} Ordner` : ""].filter(Boolean).join(" · ")))),
+          purpose, p, rerender), () => folderMenu(purpose, p)));
+        }
+        wrap.appendChild(tiles);
+      }
+      return wrap;
+    };
     const renderPart = (list, groups, groupHead) => {
       const content = h("div", { class: "lpart" });
       if (this.layoutView === "grid") {
@@ -2177,7 +2354,8 @@ class SignagePanel extends HTMLElement {
             preview(lay, 300, { width: "100%", maxHeight: "300px" }),
             h("div", { class: "row", style: { marginTop: "8px" } },
               h("div", { class: "grow" }, h("b", null, lay.name), h("br"),
-                h("span", { class: "muted", style: { fontSize: "12px" } }, `${this.formatLabel(lay.width, lay.height, lay.purpose)} · ${PURPOSE[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`), tagPills(lay)),
+                h("span", { class: "muted", style: { fontSize: "12px" } }, `${this.formatLabel(lay.width, lay.height, lay.purpose)} · ${PURPOSE[lay.purpose || "item"]}${lay.enabled === false ? " · inaktiv" : ""}`), tagPills(lay),
+                lay.folder && !folderView() ? h("div", { class: "fpath" }, ii(I.folder, { width: "13px", height: "13px", verticalAlign: "-2px", marginRight: "3px" }), this.folderLabel(lay.folder)) : null),
               actions(lay))), () => layMenu(lay)));
         }
         content.appendChild(grid);
@@ -2192,6 +2370,7 @@ class SignagePanel extends HTMLElement {
           { k: "name", l: "Name", fixed: true, sort: (lay) => lay.name || "", cell: (lay) => h("b", null, lay.name) },
           { k: "format", l: "Format", nowrap: true, sort: (lay) => [lay.width / lay.height, lay.width], cell: (lay) => this.formatLabel(lay.width, lay.height, lay.purpose) },
           { k: "purpose", l: "Zweck", sort: (lay) => PURPOSE[lay.purpose || "item"], cell: (lay) => PURPOSE[lay.purpose || "item"] },
+          { k: "folder", l: "Ordner", sort: (lay) => this.folderLabel(lay.folder) || null, tdStyle: { fontSize: "12px", color: "var(--muted)" }, cell: (lay) => this.folderLabel(lay.folder) || "–" },
           { k: "tags", l: "Tags", sort: (lay) => (lay.tags || []).join(", ") || null, cell: (lay) => tagPills(lay) },
           { k: "enabled", l: "Aktiv", sort: (lay) => (lay.enabled === false ? 1 : 0),
             cell: (lay) => h("input", { type: "checkbox", checked: lay.enabled !== false, title: "Aktiv (wird in der Zufallsauswahl verwendet)",
@@ -2225,22 +2404,35 @@ class SignagePanel extends HTMLElement {
     const navItem = (on, ico, label, n, onclick, purpose) => {
       const el = h("div", { class: "mfolder" + (on ? " on" : ""), onclick }, iconSvg(ico), h("span", { class: "grow" }, label), h("span", { class: "cnt" }, n));
       if (purpose) {
-        el.title = "Layout hierher ziehen = Zweck ändern";
-        el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("over"); });
-        el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("over"); });
-        el.addEventListener("drop", async (e) => {
-          e.preventDefault(); el.classList.remove("over");
-          const lay = this.data.layouts.find((l) => l.id === e.dataTransfer.getData("text/x-signage-layout"));
-          if (lay && (lay.purpose || "item") !== purpose) { await this.save("layouts", { id: lay.id, purpose }); this.toast(`„${lay.name}“ → ${label}`); this.render(); }
-        });
+        el.title = "Layout hierher ziehen = Zweck ändern (oberste Ebene)";
+        this.layoutDrop(el, purpose, "", rerender);
+        withMenu(el, () => [["Neuer Ordner …", async () => { const p = await this.newLayoutFolder(purpose, ""); if (p) { f.purpose = purpose; f.tag = ""; openFolder(p); } }]]);
       }
       return el;
     };
-    const pick = (purpose, tag) => { f.purpose = purpose; f.tag = tag; this.render(); };
+    const pick = (purpose, tag) => { f.purpose = purpose; f.tag = tag; f.folder = ""; this.render(); };
+    // folder tree below the selected purpose (open/closed remembered per browser)
+    const fopen = this.layFolderOpen = this.layFolderOpen || lsGet("signage_layout_folders_open", {});
+    const tree = (purpose, parent, depth) => {
+      for (const p of this.layoutSubfolders(purpose, parent)) {
+        const hasKids = this.layoutSubfolders(purpose, p).length > 0;
+        const isOpen = !!fopen[purpose + ":" + p] || f.folder.startsWith(p + "/");
+        const chev = h("span", { class: "chev" + (isOpen ? " open" : "") + (hasKids ? "" : " none"), title: isOpen ? "Einklappen" : "Ausklappen",
+          onclick: (e) => { e.stopPropagation(); if (isOpen) { delete fopen[purpose + ":" + p]; if (f.folder.startsWith(p + "/")) f.folder = p; } else fopen[purpose + ":" + p] = 1; lsSet("signage_layout_folders_open", fopen); this.render(); } }, iconSvg(I.chev));
+        const el = h("div", { class: "mfolder fsub" + (f.purpose === purpose && !f.tag && f.folder === p ? " on" : ""), style: { paddingLeft: `${10 + depth * 12}px` },
+          title: "Layouts hierher ziehen = verschieben. Rechtsklick = Menü.", onclick: () => { f.purpose = purpose; f.tag = ""; openFolder(p); } },
+          chev, iconSvg(I.folder), h("span", { class: "grow fname", lang: "de" }, this.folderName(p)),
+          h("span", { class: "cnt" }, this.layoutsIn(purpose, p, true).length));
+        nav.appendChild(withMenu(this.layoutDrop(el, purpose, p, rerender), () => folderMenu(purpose, p)));
+        if (isOpen && hasKids) tree(purpose, p, depth + 1);
+      }
+    };
     nav.append(h("div", { class: "mnav-h" }, "Zweck"),
-      navItem(!f.purpose && !f.tag, ALL_ICON, "Alle (gruppiert)", this.data.layouts.length, () => pick("", "")),
-      ...PURPOSES.map(([k, label, ico]) => navItem(f.purpose === k, ico, label,
-        this.data.layouts.filter((l) => (l.purpose || "item") === k).length, () => pick(k, ""), k)));
+      navItem(!f.purpose && !f.tag, ALL_ICON, "Alle (gruppiert)", this.data.layouts.length, () => pick("", "")));
+    for (const [k, label, ico] of PURPOSES) {
+      nav.appendChild(navItem(f.purpose === k && !f.folder, ico, label, this.data.layouts.filter((l) => (l.purpose || "item") === k).length, () => pick(k, ""), k));
+      if (f.purpose === k && !f.tag) tree(k, "", 1);
+    }
     const tags = this.allTags().filter((t) => this.data.layouts.some((l) => this.tagMatch(l, [t])));
     if (tags.length) {
       nav.append(h("div", { class: "mnav-h", style: { marginTop: "14px" } }, "Tags"),
@@ -2248,8 +2440,9 @@ class SignagePanel extends HTMLElement {
         ...tags.map((t) => navItem(f.tag === t, TAG_ICON, t, this.data.layouts.filter((l) => this.tagMatch(l, [t])).length, () => pick("", t))));
     }
     const title = f.tag ? (f.tag === "__none" ? "Layouts ohne Tag" : `Tag: ${f.tag}`)
-      : f.purpose ? PURPOSES.find(([k]) => k === f.purpose)[1] : "Layouts";
-    return h("div", { class: "mlayout" }, nav, h("div", { class: "card", style: { margin: 0 } },
+      : f.purpose ? (f.folder ? this.folderName(f.folder) : PURPOSES.find(([k]) => k === f.purpose)[1]) : "Layouts";
+    const inFolder = (purpose) => (f.purpose === purpose ? f.folder : "");
+    return h("div", { class: "mlayout wide" }, nav, h("div", { class: "card", style: { margin: 0 } },
       h("div", { class: "row", style: { marginBottom: "12px" } },
         h("h2", { class: "grow", style: { margin: 0 } }, title),
         this.dotsMenu(() => [
@@ -2258,11 +2451,14 @@ class SignagePanel extends HTMLElement {
           "-",
           ["Layouts importieren …", () => this.importLayouts()],
         ], "Import / Export"),
-        btn("+ Querformat", () => this.openLayout({ name: "Neues Layout", width: 3840, height: 2160, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
-        btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: "item", enabled: true, weight: 1, layers: [] }), "primary"),
-        btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", enabled: true, tags: [], layers: [] }), "primary"),
+        f.purpose && !f.tag ? icoBtn(I.folderPlus, "Ordner", async () => { const p = await this.newLayoutFolder(f.purpose, f.folder); if (p) openFolder(p); }, "", "Neuer Ordner hier") : null,
+        btn("+ Querformat", () => this.openLayout({ name: "Neues Layout", width: 3840, height: 2160, background: "#111111", purpose: f.purpose === "static" ? "static" : "item", folder: inFolder(f.purpose === "static" ? "static" : "item"), enabled: true, weight: 1, layers: [] }), "primary"),
+        btn("+ Hochformat", () => this.openLayout({ name: "Neues Hochformat", width: 2160, height: 3840, background: "#111111", purpose: f.purpose === "static" ? "static" : "item", folder: inFolder(f.purpose === "static" ? "static" : "item"), enabled: true, weight: 1, layers: [] }), "primary"),
+        btn("+ Overlay", () => this.openLayout({ name: "Neues Overlay", width: 3840, height: 2160, background: "", purpose: "overlay", folder: inFolder("overlay"), enabled: true, tags: [], layers: [] }), "primary"),
         btn("+ Druck-Layout", () => this.newPrintLayout(), "primary")),
       h("div", { class: "row", style: { marginBottom: "12px", gap: "8px" } },
+        h("input", { type: "search", placeholder: "Suchen (Name, Ordner) …", value: f.q, style: { width: "220px" },
+          oninput: (e) => { f.q = e.target.value; fill(); } }),
         sel(f, "format", [["", "Alle Formate"], ...formats], { onChange: fill }),
         sel(f, "active", [["", "Aktiv und inaktiv"], ["yes", "Nur aktive (Zufallsauswahl)"], ["no", "Nur inaktive"]], { onChange: fill }),
         h("span", { class: "grow" }),
@@ -2637,15 +2833,42 @@ class SignagePanel extends HTMLElement {
     const addMedia = async () => { const m = await this.pickMedia("poster", true); if (m) add([newSlide({ kind: "media", media_id: m.id, fit: "contain", background: "#000000" })]); };
     const addStatic = () => {
       const statics = this.data.layouts.filter((l) => l.purpose === "static");
-      const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))" } });
-      const dlg = modal(this.root, "Statische Folie hinzufügen", statics.length ? grid
+      const body = h("div");
+      const st = { folder: "", q: "" };
+      const draw = () => {
+        body.innerHTML = "";
+        const q = st.q.trim().toLowerCase();
+        const crumbs = h("div", { class: "fcrumbs" });
+        const crumb = (text, path) => h("span", { class: "crumb" + (path === st.folder ? " cur" : ""), onclick: () => { st.folder = path; draw(); } }, text);
+        crumbs.appendChild(crumb("Statisch / Plakat", ""));
+        const parts = st.folder ? st.folder.split("/") : [];
+        parts.forEach((n, i) => crumbs.append(h("span", { class: "sep" }, "›"), crumb(n, parts.slice(0, i + 1).join("/"))));
+        const search = h("input", { type: "search", placeholder: "Suchen …", value: st.q, style: { width: "200px", marginLeft: "auto" },
+          oninput: (e) => { st.q = e.target.value; const pos = e.target.selectionStart; draw(); const s2 = body.querySelector("input[type=search]"); s2.focus(); s2.setSelectionRange(pos, pos); } });
+        body.appendChild(h("div", { class: "row", style: { marginBottom: "4px" } }, q ? h("span", { class: "muted" }, "Suche in allen Ordnern") : crumbs, search));
+        if (!q) {
+          const subs = this.layoutSubfolders("static", st.folder);
+          if (subs.length) body.appendChild(h("div", { class: "ftiles" }, subs.map((p) => {
+            const n = this.layoutsIn("static", p, true).length;
+            return h("div", { class: "ftile", onclick: () => { st.folder = p; draw(); } }, iconSvg(I.folder),
+              h("div", { style: { minWidth: 0 } }, h("b", null, this.folderName(p)), h("small", null, n ? `${n} Layout${n > 1 ? "s" : ""}` : "leer")));
+          })));
+        }
+        const list = statics.filter((l) => (q ? `${l.name || ""} ${l.folder || ""}`.toLowerCase().includes(q) : this.normFolder(l.folder) === st.folder))
+          .sort((x, y) => (x.name || "").localeCompare(y.name || "", "de", { sensitivity: "base", numeric: true }));
+        const grid = h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))" } });
+        for (const l of list) {
+          const cv = h("canvas", { style: { width: "100%", background: "#000", borderRadius: "6px", aspectRatio: `${l.width}/${l.height}`, maxHeight: "180px", objectFit: "contain" } });
+          this.lazyDraw(cv, () => this.thumb(cv, l, { restaurant: this.data.settings.restaurant_name }, 240));
+          grid.appendChild(h("div", { class: "card", style: { margin: 0, cursor: "pointer" }, onclick: () => { dlg.close(); add([newSlide({ kind: "layout", layout_id: l.id })]); } },
+            cv, h("b", null, l.name), q && l.folder ? h("div", { class: "fpath" }, this.folderLabel(l.folder)) : null));
+        }
+        if (list.length) body.appendChild(grid);
+        else if (q) body.appendChild(h("p", { class: "muted" }, "Nichts gefunden."));
+      };
+      const dlg = modal(this.root, "Statische Folie hinzufügen", statics.length ? body
         : h("p", { class: "muted" }, "Noch keine Layouts mit Zweck „Statisch“ – unter Layouts anlegen (z. B. eine Happy-Hour-Folie)."), [["Abbrechen", (c) => c()]], { wide: true });
-      for (const l of statics) {
-        const cv = h("canvas", { style: { width: "100%", background: "#000", borderRadius: "6px", aspectRatio: `${l.width}/${l.height}`, maxHeight: "180px", objectFit: "contain" } });
-        this.lazyDraw(cv, () => this.thumb(cv, l, { restaurant: this.data.settings.restaurant_name }, 240));
-        grid.appendChild(h("div", { class: "card", style: { margin: 0, cursor: "pointer" }, onclick: () => { dlg.close(); add([newSlide({ kind: "layout", layout_id: l.id })]); } },
-          cv, h("b", null, l.name)));
-      }
+      if (statics.length) draw();
     };
     const addCamera = () => {
       const cams = (this.data.settings.cameras || []).filter((c) => c.entity_id);
@@ -3299,7 +3522,7 @@ class SignagePanel extends HTMLElement {
       thumbs.appendChild(h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
         btn("+ Bild / Plakat / Video", async () => { const m = await this.pickMedia("poster", true); if (m) { list.push({ kind: "media", id: m.id }); fill(); } }, "small"),
         statics.length
-          ? sel(addLay, "id", [["", "+ Statisches Layout …"], ...statics.map((l) => [l.id, l.name])], { onChange: (v) => { if (v) { list.push({ kind: "layout", id: v }); addLay.id = ""; fill(); } } })
+          ? sel(addLay, "id", [["", "+ Statisches Layout …"], ...statics.map((l) => [l.id, (l.folder ? this.folderLabel(l.folder) + " › " : "") + l.name]).sort((x, y) => x[1].localeCompare(y[1], "de", { sensitivity: "base", numeric: true }))], { onChange: (v) => { if (v) { list.push({ kind: "layout", id: v }); addLay.id = ""; fill(); } } })
           : h("span", { class: "muted", style: { fontSize: "12px", maxWidth: "200px" } }, "Für Layouts hier: unter Layouts ein Layout mit Zweck „Statisch“ anlegen.")));
     };
     fill();

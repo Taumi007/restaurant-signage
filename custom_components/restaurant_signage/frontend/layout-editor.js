@@ -1158,6 +1158,13 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         ov && !pr ? null : field("Hintergrundbild", sel(lay, "background_media_id", mediaOptions(), { onChange: onCh })),
         h("h4", null, "Verwendung"),
         field("Zweck", sel(lay, "purpose", [["item", "Produkt-Layout (zufälliger Wechsel)"], ["highlight", "Aktions-Layout (für hervorgehobene Produkte)"], ["list", "Kategorie-Liste (alle Produkte einer Kategorie auf einer Folie)"], ["static", "Statisch (Plakat / eigene Folie)"], ["overlay", "Overlay (Deko über allen Layouts, solange seine Tags aktiv sind)"], ["print", "Druck-Layout (für Druckkarten, 1200 dpi, nicht auf Bildschirmen)"]], { onChange: () => { if (lay.purpose === "print") lay.dpi = PRINT_DPI; markDirty(); draw(); renderLayers(); renderPreviewBar(); scheduleRender(); } })),
+        app.layoutFolders ? (() => {
+          const dl = "lfolders-" + Math.random().toString(36).slice(2);
+          return field("Ordner (nur zum Ordnen in der Layout-Übersicht)", h("span", null,
+            h("input", { type: "text", list: dl, value: lay.folder || "", placeholder: "oberste Ebene – z. B. Events/Weihnachten", style: { width: "100%" },
+              onchange: (e) => { lay.folder = app.normFolder(e.target.value); e.target.value = lay.folder; markDirty(); } }),
+            h("datalist", { id: dl }, app.layoutFolders(lay.purpose || "item").map((x) => h("option", { value: x })))));
+        })() : null,
         pr ? null : field("Tags", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
         pr ? null : h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, lay.purpose === "overlay"
           ? "Ein Overlay wird gezeigt, solange im Kalender einer dieser Tags aktiv ist – über jedem Produkt-Layout, in jedem Format angepasst."
