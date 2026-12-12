@@ -700,7 +700,12 @@ def layout_candidates(
             return False
         return shape is None or want == shape
 
-    layouts = [lay for lay in layouts if fits_photo(lay)] or layouts
+    if item.get("image_id") and shape:
+        # the photo's format is known: a layout made for the other format (or for "no photo") is never used –
+        # without a suitable layout the product is skipped instead of showing a squeezed photo
+        layouts = [lay for lay in layouts if fits_photo(lay)]
+    else:
+        layouts = [lay for lay in layouts if fits_photo(lay)] or layouts
     # "not for categories": never for these (unless no other layout is left at all)
     layouts = [
         lay for lay in layouts if item.get("category") not in ((lay.get("applies_to") or {}).get("exclude_categories") or [])
