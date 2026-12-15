@@ -341,6 +341,18 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .free.sel{outline:1.5px dashed var(--green);outline-offset:-3px}
 .el{position:absolute;cursor:move;touch-action:none;white-space:pre-line;line-height:1.45}
 .page .note{white-space:pre-line}
+.page .tent{position:relative;margin:0 auto;box-sizing:border-box;border:.2mm solid #b5b5b5;display:flex;flex-direction:column}
+.page .tent.nocut{border-color:transparent}
+.page .tent .tp{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5mm;text-align:center;padding:3mm 6mm;overflow:hidden}
+.page .tent .tp.r{transform:rotate(180deg)}
+.page .tent .tt{line-height:1.05;display:flex;align-items:center;justify-content:center;gap:.25em;flex-wrap:wrap}
+.page .tent .ts{line-height:1.15;color:var(--muted);white-space:pre-line}
+.page .tent .ic{display:inline-flex;line-height:1}.page .tent svg.tic{width:1em;height:1em}
+.page .tent .fm{position:absolute;top:50%;width:6mm;border-top:.25mm solid #9a9a9a}
+.page .tent .fm.l{left:-8mm}.page .tent .fm.r{right:-8mm}
+.page .tent .fl{position:absolute;left:0;right:0;top:50%;border-top:.2mm dashed #d0d0d0;pointer-events:none}
+@media print{.page .tent .fl{display:none}}
+.page .body.tents{display:flex;flex-direction:column;justify-content:space-evenly}
 #insp .ow > span:first-child::after,#insp .chk.ow::after{content:"eigener Wert";margin-left:6px;font-size:11px;color:var(--ui-warn);border:1px solid currentColor;border-radius:5px;padding:0 4px}
 .el img{display:block;width:100%;pointer-events:none}
 .el.free-r img{height:100%;object-fit:fill}
@@ -414,6 +426,7 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-lay" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></symbol>
   <symbol id="i-spot" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15l5-5 4 4M13 9h5M13 12h4M13 16h5"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
+  <symbol id="i-tent" viewBox="0 0 24 24"><path d="M12 4L4 20M12 4l8 16M3 20h18"/><path d="M9 14h6"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></symbol>
   <symbol id="i-head" viewBox="0 0 24 24"><path d="M6 4v16M18 4v16M6 12h12"/></symbol>
   <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
@@ -747,7 +760,7 @@ function startEditor(host, getHass) {
     note: st(14, R, "ink"),
   });
   // Schaukasten A0: jede Spalte ist etwa so breit wie eine A4-Seite – daher dieselben Textstile wie A4
-  const PRESET_STY = { a4p: A4_STY, a4l2: A4_STY, a0sk: A4_STY };
+  const PRESET_STY = { a4p: A4_STY, a4l2: A4_STY, a0sk: A4_STY, tent: A4_STY };
   const stylesOf = (pk) => { const o = PRESET_STY[pk] ? PRESET_STY[pk]() : stylesFor(PRESETS[pk]?.scale || 1); return Object.assign(o, txStyles(o.desc.size / 13)); };
 
   /* ---------- Dokumente ---------- */
@@ -761,6 +774,7 @@ function startEditor(host, getHass) {
     a5p: { n: "Tischaufsteller A5 hoch", w: 148, h: 210, cols: 1, margin: { t: 14, r: 12, b: 12, l: 12 }, scale: .85 },
     a6p: { n: "Tischaufsteller A6 hoch", w: 105, h: 148, cols: 1, margin: { t: 10, r: 9, b: 9, l: 9 }, scale: .7 },
     dl: { n: "DL hoch (99 × 210 mm)", w: 99, h: 210, cols: 1, margin: { t: 12, r: 9, b: 10, l: 9 }, scale: .75 },
+    tent: { n: "Tischaufsteller-Karten 12 × 10 cm (2 je A4)", w: 210, h: 297, cols: 1, margin: { t: 10, r: 10, b: 10, l: 10 }, scale: 1 },
     own: { n: "Eigenes Format …", w: 200, h: 200, cols: 1, margin: { t: 12, r: 12, b: 12, l: 12 }, scale: .8 },
   };
   const newId = (p) => p + Math.random().toString(36).slice(2, 9);
@@ -770,11 +784,23 @@ function startEditor(host, getHass) {
     const p = PRESETS[pk];
     return { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesOf(pk), tags: [], blocks };
   }
+  // Tischaufsteller: je Seite zwei Karten, als Vorschlag die Fleisch-/Fisch-Tags (sonst Schwein und Rind)
+  function tentDoc(name) {
+    const st = (DATA.settings && DATA.settings.tag_styles) || {}, used = new Map(usedTags(DATA.items).map((u) => [u.key, u.t]));
+    let tags = ["Schwein", "Rind", "Geflügel", "Fisch", "Meeresfrüchte"].filter((t) => used.has(tagKey(t)) || st[tagKey(t)]).map((t) => used.get(tagKey(t)) || t);
+    if (!tags.length) tags = ["Schwein", "Rind"];
+    const blocks = [];
+    tags.forEach((t, i) => { if (i && i % 2 === 0) blocks.push(PB()); blocks.push({ t: "tent", ttag: t }); });
+    const d = mkDoc(name, "tent", blocks);
+    numberIds(d);
+    return d;
+  }
   function numberIds(d) { d.blocks.forEach((b) => { b.id = b.id || newId("b"); (b.els || []).forEach((e) => { e.id = e.id || newId("e"); }); }); }
   const r5 = (v) => Math.round(v * 2) / 2;
   const firstLogo = () => (DATA.media.find((m) => m.kind === "logo") || {}).id || "";
   // Startdokument: Titelseite + alle Kategorien (Speisen mit Beschreibung, Getränke als Preisliste)
   function defaultDoc(name = "Speisekarte", pk = "a4p") {
+    if (pk === "tent") return tentDoc(name);
     const p = PRESETS[pk];
     const cats = DATA.categories.slice().sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0)).filter((c) => itemsOf(c.id).length);
     const blocks = [{ t: "free", name: "Titelseite", els: [
@@ -1010,6 +1036,7 @@ function startEditor(host, getHass) {
     hl: { n: "Highlight mit Produktfoto", i: "i-spot" },
     lay: { n: "Signage-Layout (Druck-Layout)", i: "i-lay" },
     note: { n: "Hinweistext", i: "i-note" },
+    tent: { n: "Tischaufsteller-Karte (gefaltet)", i: "i-tent" },
     head: { n: "Zwischenüberschrift", i: "i-head" },
     break: { n: "Umbruch", i: "i-break" },
   };
@@ -1357,7 +1384,25 @@ function startEditor(host, getHass) {
     if (b.t === "lay") return renderLay(b);
     if (b.t === "note") return `<div class="note"${txtCss(b)}>${esc(TX(b.text))}</div>`;
     if (b.t === "head") return `<div class="h3"${txtCss(b)}>${esc(TX(b.text))}</div>`;
+    if (b.t === "tent") return renderTent(b);
     return "";
+  }
+  // Tischaufsteller-Karte: Bogen (Standard 12 × 10 cm) wird in der Mitte gefaltet und als Zelt aufgestellt.
+  // Beide Hälften gleich, die obere steht auf dem Kopf – die Oberkanten der Schrift zeigen zum Falz.
+  const TENT = { cw: 120, ch: 100, tfs: 40, sfs: 16, isz: 1 };
+  const tentTag = (b) => (b.ttag ? tagStyle(DATA.settings, b.ttag) : {});
+  function tentTexts(b) {
+    const st = tentTag(b);
+    const main = TX(b.text) || (b.ttag ? (S.lang === "en" && st.en) || b.ttag : "") || "Text";
+    return { main, sub: TX(b.sub), st };
+  }
+  function renderTent(b) {
+    const { main, sub, st } = tentTexts(b), v = (k) => +b[k] || TENT[k];
+    const col = b.tagcol && st.color ? st.color : colorOf(b.tcol || "green");
+    const nf = doc().styles.name.font.split("|"), df = doc().styles.desc.font.split("|");
+    const icon = b.icon && st.path ? `<span class="ic" style="font-size:${v("tfs") * v("isz")}pt">${tagIconSvg(st, "tic")}</span>` : "";
+    const half = (r) => `<div class="tp${r ? " r" : ""}"><div class="tt" style="font-family:${ffCss(nf[0])};font-weight:${nf[1]};font-style:${nf[2]};font-size:${v("tfs")}pt;color:${col}">${icon}<span>${esc(main)}</span></div>${sub ? `<div class="ts" style="font-family:${ffCss(df[0])};font-weight:${df[1]};font-style:${df[2]};font-size:${v("sfs")}pt">${esc(sub)}</div>` : ""}</div>`;
+    return `<div class="tent${b.nocut ? " nocut" : ""}" style="width:${v("cw")}mm;height:${v("ch")}mm">${half(true)}${half(false)}<i class="fm l"></i><i class="fm r"></i><i class="fl"></i></div>`;
   }
   // Highlight: je Produkt ein Abschnitt mit großem Foto (wie Signage-Layout „Antonio (Foto links)“)
   const HL = { rh: 80, bg: "#005028", ac: "#d9a441", side: "L", iw: 50, fs: 22, fsC: 9, fsD: 9.5, fsT: 8, fsP: 23, gap: 0 };
@@ -1636,7 +1681,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         const fr = bs.filter((b) => b.t === "free"), rest = bs.filter((b) => b.t !== "free");
         fr.forEach((b) => { frees += `<div class="free${S.sel === b.id && !S.el ? " sel" : ""}" data-id="${b.id}" style="left:${ci * panelW}mm;width:${panelW}mm">${freeEls(b)}</div>`; });
         const main = rest.filter((b) => !b.bottom), foot = rest.filter((b) => b.bottom);
-        return `<div class="col" data-k="${pi}-${ci}"><div class="body">${renderBody(main)}</div>${foot.length ? `<div class="foot">${foot.map(blk).join("")}</div>` : ""}</div>`;
+        const tents = main.length && main.every((b) => b.t === "tent");
+        return `<div class="col" data-k="${pi}-${ci}"><div class="body${tents ? " tents" : ""}">${renderBody(main)}</div>${foot.length ? `<div class="foot">${foot.map(blk).join("")}</div>` : ""}</div>`;
       }).join("");
       const head = pi === 0 && header ? `<div class="head${isLight(header.bg) ? " light" : ""}" data-id="${header.id}" style="height:${header.h}mm;--hbg:${header.bg}"><div class="free" style="left:0;right:0" data-id="${header.id}">${freeEls(header)}</div></div>` : "";
       const folds = d.folds ? Array.from({ length: d.cols - 1 }, (_, i) => `<div class="fold" style="left:${(i + 1) * panelW}mm"></div>`).join("") : "";
@@ -1841,6 +1887,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (b.t === "free") return b.name || "Freie Fläche";
     if (b.t === "header") return "Kopfbereich";
     if (b.t === "rec" || b.t === "note" || b.t === "head") return T(b.text) || TYPES[b.t].n;
+    if (b.t === "tent") return "Tischaufsteller: " + tentTexts(b).main;
     if (b.t === "hl") return T(b.title) || "Highlight: " + (blockItems(b).map((i) => i.name).join(", ") || "kein Produkt");
     if (b.t === "lay") return `${(layById(b.lay) || {}).name || "Signage-Layout"}: ` + (blockItems(b).map((i) => i.name).join(", ") || "kein Produkt");
     const tmp = document.createElement("div");
@@ -2066,6 +2113,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       h += hlFields(b);
     } else if (b.t === "lay") {
       h += layPanel(b);
+    } else if (b.t === "tent") {
+      h += tentPanel(b);
     } else {
       h += `<label class="f"><span>Text DE</span><textarea rows="2" data-k="b.text.de">${esc(b.text?.de || "")}</textarea></label><label class="f"><span>Text EN (leer = deutscher Text)</span><textarea rows="2" data-k="b.text.en">${esc(b.text?.en || "")}</textarea></label>` + VAR_BTNS;
       if (b.t === "rec") h += `<label class="f"><span>Preis von Produkt</span><select data-k="b.item">${itemOptions(b.item, "Kein Preis")}</select></label>`;
@@ -2078,6 +2127,28 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       if (TPL_TYPES.includes(b.t)) h += `<h4>Vorlage</h4><div class="btns"><button class="btn sm" data-act="resetTpl" title="Darstellung (Abstände, Beschreibungen, Umbruch, Breite …) wie bei einem neu eingefügten Block; Kategorie, Produkte und Texte bleiben"><svg class="i s"><use href="#i-reset"/></svg>Auf Standard zurücksetzen</button><button class="btn sm" data-act="saveTpl" title="Darstellung dieses Blocks als Vorlage für neue Blöcke dieser Art speichern"><svg class="i s"><use href="#i-tpl"/></svg>Als Vorlage speichern</button></div>`;
     }
     return h + delBtn(true);
+  }
+  function tentPanel(b) {
+    const keys = new Map();
+    for (const u of usedTags(DATA.items)) keys.set(u.key, u.t);
+    for (const k of Object.keys((DATA.settings && DATA.settings.tag_styles) || {})) if (!keys.has(k)) keys.set(k, k);
+    const cur = b.ttag ? tagKey(b.ttag) : "", st = tentTag(b);
+    const opts = [["", "– kein Tag (nur Freitext) –"], ...[...keys].sort((a, c) => a[1].localeCompare(c[1], "de"))];
+    let h = `<label class="f"><span>Tag als Basis (optional)</span><select data-k="b.ttag">${opts.map(([k, n]) => `<option value="${esc(k ? keys.get(k) : "")}"${k === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+    const ph = b.ttag ? [b.ttag, st.en || b.ttag] : ["Text", ""];
+    h += `<div class="f2"><label class="f"><span>Text DE</span><input type="text" data-k="b.text.de" placeholder="${esc(ph[0])}" value="${esc(b.text?.de || "")}"></label>
+      <label class="f"><span>Text EN</span><input type="text" data-k="b.text.en" placeholder="${esc(ph[1] || "wie DE")}" value="${esc(b.text?.en || "")}"></label></div>`;
+    if (b.ttag) h += `<p class="hint" style="margin-top:-4px">Leer = Name des Tags (Englisch aus den Tag-Einstellungen). Freitext überschreibt ihn.</p>`;
+    h += `<div class="f2"><label class="f"><span>Zweite Zeile DE</span><textarea rows="2" data-k="b.sub.de">${esc(b.sub?.de || "")}</textarea></label>
+      <label class="f"><span>Zweite Zeile EN</span><textarea rows="2" data-k="b.sub.en" placeholder="wie DE">${esc(b.sub?.en || "")}</textarea></label></div>`;
+    h += `<div class="f2"><label class="f"><span>Schrift Text (pt)</span>${num("b.tfs", b.tfs ?? TENT.tfs, 1)}</label><label class="f"><span>Zweite Zeile (pt)</span>${num("b.sfs", b.sfs ?? TENT.sfs, 1)}</label></div>`;
+    h += `<label class="f"><span>Farbe</span>${colorPick("b.tcol", b.tcol || "green")}</label>`;
+    if (b.ttag && st.color) h += `<label class="chk"><input type="checkbox" data-k="b.tagcol"${b.tagcol ? " checked" : ""}>Farbe des Tags verwenden</label>`;
+    if (b.ttag && st.path) h += `<label class="chk"><input type="checkbox" data-k="b.icon"${b.icon ? " checked" : ""}>Symbol des Tags vor dem Text</label>`;
+    h += `<h4>Karte</h4><div class="f2"><label class="f"><span>Breite (mm)</span>${num("b.cw", b.cw ?? TENT.cw, 1)}</label><label class="f"><span>Höhe gesamt (mm)</span>${num("b.ch", b.ch ?? TENT.ch, 1)}</label></div>`;
+    h += `<label class="chk"><input type="checkbox" data-k="b.nocut"${b.nocut ? " checked" : ""}>Ohne Schnittlinie (z. B. bei vorgeschnittenem Papier)</label>`;
+    h += `<p class="hint">In der Mitte falten, Falz nach oben aufstellen. Die obere Hälfte steht auf dem Kopf, damit beide Seiten richtig lesbar sind. Die kurzen Striche links und rechts markieren den Falz; die gestrichelte Linie zeigt ihn nur in der Vorschau.</p>`;
+    return h;
   }
   function imBlock(scope, v, dflt) {
     const ph = (k) => dflt[k] != null ? String(dflt[k]) : "Textstil";
@@ -2952,6 +3023,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       ["lay", () => ({ t: "lay", lay: (printLays()[0] || {}).id || "", ids: [], cols: 1 })],
       ["rec", () => ({ t: "rec", item: "", text: { de: "Dazu empfehlen wir …", en: "" } })],
       ["note", () => ({ t: "note", text: { de: "Hinweis", en: "" } })],
+      ["tent", () => ({ t: "tent", text: { de: "Text", en: "" } })],
       ["head", () => ({ t: "head", text: { de: "Zwischenüberschrift", en: "" } })],
       ["free", () => ({ t: "free", name: "Freie Fläche", els: [txt(10, 20, 60, "Text", "", { align: "left" })] })],
     ];
@@ -3172,7 +3244,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   function newDocDlg() {
     const bk = dlg("Neues Dokument", `<label class="f"><span>Name</span><input type="text" data-n value="Speisekarte"></label>
       <label class="f"><span>Format</span><select data-p>${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${p.n}</option>`).join("")}</select></label>
-      <label class="chk"><input type="checkbox" data-fill checked>Mit Titelseite und allen Kategorien füllen</label>
+      <label class="chk"><input type="checkbox" data-fill checked>Mit Inhalt füllen (Titelseite und alle Kategorien – bei Tischaufstellern Karten für die Fleisch-/Fisch-Tags)</label>
       <p class="hint">Textstile und Block-Vorlagen kommen aus dem gewählten Format. Alles lässt sich danach ändern.</p>`, [["Abbrechen"], ["Anlegen", "primary", (back) => {
       const name = back.querySelector("[data-n]").value.trim() || "Neues Dokument", pk = back.querySelector("[data-p]").value;
       const d = back.querySelector("[data-fill]").checked ? defaultDoc(name, pk) : mkDoc(name, pk, []);
