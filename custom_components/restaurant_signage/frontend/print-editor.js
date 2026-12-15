@@ -372,6 +372,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .page .tent .tp{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5mm;text-align:center;padding:3mm 6mm;overflow:hidden}
 .page .tent .tp.r{transform:rotate(180deg)}
 .page .tent .tt{line-height:1.05;display:flex;align-items:center;justify-content:center;gap:.25em;flex-wrap:wrap}
+.page .tent .tt.ta{opacity:.8}
 .page .tent .ts{line-height:1.15;color:var(--muted);white-space:pre-line}
 .page .tent .ic{display:inline-flex;line-height:1}.page .tent svg.tic{width:1em;height:1em}
 .page .tent .fm{position:absolute;top:50%;width:6mm;border-top:.25mm solid #9a9a9a}
@@ -1420,17 +1421,24 @@ function startEditor(host, getHass) {
   // Beide Hälften gleich, die obere steht auf dem Kopf – die Oberkanten der Schrift zeigen zum Falz.
   const TENT = { cw: 120, ch: 100, tfs: 40, sfs: 16, isz: 1 };
   const tentTag = (b) => (b.ttag ? tagStyle(DATA.settings, b.ttag) : {});
+  // Text in einer Sprache: Freitext > Name des Tags (EN aus den Tag-Einstellungen) > deutscher Freitext > „Text“.
+  // „Text“ war früher der vorbelegte Freitext – mit Tag zählt er als leer, damit der Tag greift.
+  function tentText(b, lang) {
+    const st = tentTag(b), t = b.text || {}, own = (l) => { const v = String(t[l] || "").trim(); return v === "Text" && b.ttag ? "" : v; };
+    return fillVars(own(lang) || (lang === "en" ? own("de") : "") || (b.ttag ? (lang === "en" && st.en) || b.ttag : "") || "Text");
+  }
+  const tentSfs = (b) => +b.sfs || (b.bi ? 24 : TENT.sfs);
   function tentTexts(b) {
-    const st = tentTag(b);
-    const main = TX(b.text) || (b.ttag ? (S.lang === "en" && st.en) || b.ttag : "") || "Text";
-    return { main, sub: TX(b.sub), st };
+    const st = tentTag(b), other = S.lang === "en" ? "de" : "en";
+    const main = tentText(b, S.lang), alt = b.bi ? tentText(b, other) : "";
+    return { main, alt: alt === main ? "" : alt, sub: b.bi ? "" : TX(b.sub), st };
   }
   function renderTent(b) {
-    const { main, sub, st } = tentTexts(b), v = (k) => +b[k] || TENT[k];
+    const { main, alt, sub, st } = tentTexts(b), v = (k) => +b[k] || TENT[k];
     const col = b.tagcol && st.color ? st.color : colorOf(b.tcol || "green");
     const nf = doc().styles.name.font.split("|"), df = doc().styles.desc.font.split("|");
     const icon = b.icon && st.path ? `<span class="ic" style="font-size:${v("tfs") * v("isz")}pt">${tagIconSvg(st, "tic")}</span>` : "";
-    const half = (r) => `<div class="tp${r ? " r" : ""}"><div class="tt" style="font-family:${ffCss(nf[0])};font-weight:${nf[1]};font-style:${nf[2]};font-size:${v("tfs")}pt;color:${col}">${icon}<span>${esc(main)}</span></div>${sub ? `<div class="ts" style="font-family:${ffCss(df[0])};font-weight:${df[1]};font-style:${df[2]};font-size:${v("sfs")}pt">${esc(sub)}</div>` : ""}</div>`;
+    const half = (r) => `<div class="tp${r ? " r" : ""}"><div class="tt" style="font-family:${ffCss(nf[0])};font-weight:${nf[1]};font-style:${nf[2]};font-size:${v("tfs")}pt;color:${col}">${icon}<span>${esc(main)}</span></div>${alt ? `<div class="tt ta" style="font-family:${ffCss(nf[0])};font-weight:${nf[1]};font-style:${nf[2]};font-size:${tentSfs(b)}pt;color:${col}">${esc(alt)}</div>` : ""}${sub ? `<div class="ts" style="font-family:${ffCss(df[0])};font-weight:${df[1]};font-style:${df[2]};font-size:${tentSfs(b)}pt">${esc(sub)}</div>` : ""}</div>`;
     return `<div class="tent${b.nocut ? " nocut" : ""}" style="width:${v("cw")}mm;height:${v("ch")}mm">${half(true)}${half(false)}<i class="fm l"></i><i class="fm r"></i><i class="fl"></i></div>`;
   }
   // Highlight: je Produkt ein Abschnitt mit großem Foto (wie Signage-Layout „Antonio (Foto links)“)
@@ -1916,7 +1924,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (b.t === "free") return b.name || "Freie Fläche";
     if (b.t === "header") return "Kopfbereich";
     if (b.t === "rec" || b.t === "note" || b.t === "head") return T(b.text) || TYPES[b.t].n;
-    if (b.t === "tent") return "Tischaufsteller: " + tentTexts(b).main;
+    if (b.t === "tent") { const x = tentTexts(b); return "Tischaufsteller: " + x.main + (x.alt ? " / " + x.alt : ""); }
     if (b.t === "hl") return T(b.title) || "Highlight: " + (blockItems(b).map((i) => i.name).join(", ") || "kein Produkt");
     if (b.t === "lay") return `${(layById(b.lay) || {}).name || "Signage-Layout"}: ` + (blockItems(b).map((i) => i.name).join(", ") || "kein Produkt");
     const tmp = document.createElement("div");
@@ -2164,13 +2172,15 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const cur = b.ttag ? tagKey(b.ttag) : "", st = tentTag(b);
     const opts = [["", "– kein Tag (nur Freitext) –"], ...[...keys].sort((a, c) => a[1].localeCompare(c[1], "de"))];
     let h = `<label class="f"><span>Tag als Basis (optional)</span><select data-k="b.ttag">${opts.map(([k, n]) => `<option value="${esc(k ? keys.get(k) : "")}"${k === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
-    const ph = b.ttag ? [b.ttag, st.en || b.ttag] : ["Text", ""];
+    const ph = [tentText({ ...b, text: {} }, "de"), b.ttag ? tentText({ ...b, text: {} }, "en") : ""];
     h += `<div class="f2"><label class="f"><span>Text DE</span><input type="text" data-k="b.text.de" placeholder="${esc(ph[0])}" value="${esc(b.text?.de || "")}"></label>
       <label class="f"><span>Text EN</span><input type="text" data-k="b.text.en" placeholder="${esc(ph[1] || "wie DE")}" value="${esc(b.text?.en || "")}"></label></div>`;
-    if (b.ttag) h += `<p class="hint" style="margin-top:-4px">Leer = Name des Tags (Englisch aus den Tag-Einstellungen). Freitext überschreibt ihn.</p>`;
-    h += `<div class="f2"><label class="f"><span>Zweite Zeile DE</span><textarea rows="2" data-k="b.sub.de">${esc(b.sub?.de || "")}</textarea></label>
+    if (b.ttag) h += `<p class="hint" style="margin-top:-4px">Leer = Name des Tags (Englisch aus den Tag-Einstellungen). Freitext überschreibt ihn (ohne englischen Freitext gilt der deutsche auch für EN).</p>`;
+    h += `<label class="chk"><input type="checkbox" data-k="b.bi"${b.bi ? " checked" : ""}>Zweisprachig: zweite Zeile in der anderen Sprache</label>`;
+    if (b.bi) h += `<p class="hint" style="margin-top:-4px">Ansicht Deutsch: oben DE, darunter EN. Ansicht Englisch: oben EN, darunter DE.</p>`;
+    else h += `<div class="f2"><label class="f"><span>Zweite Zeile DE</span><textarea rows="2" data-k="b.sub.de">${esc(b.sub?.de || "")}</textarea></label>
       <label class="f"><span>Zweite Zeile EN</span><textarea rows="2" data-k="b.sub.en" placeholder="wie DE">${esc(b.sub?.en || "")}</textarea></label></div>`;
-    h += `<div class="f2"><label class="f"><span>Schrift Text (pt)</span>${num("b.tfs", b.tfs ?? TENT.tfs, 1)}</label><label class="f"><span>Zweite Zeile (pt)</span>${num("b.sfs", b.sfs ?? TENT.sfs, 1)}</label></div>`;
+    h += `<div class="f2"><label class="f"><span>Schrift Text (pt)</span>${num("b.tfs", b.tfs ?? TENT.tfs, 1)}</label><label class="f"><span>${b.bi ? "Zweite Sprache" : "Zweite Zeile"} (pt)</span>${num("b.sfs", tentSfs(b), 1)}</label></div>`;
     h += `<label class="f"><span>Farbe</span>${colorPick("b.tcol", b.tcol || "green")}</label>`;
     if (b.ttag && st.color) h += `<label class="chk"><input type="checkbox" data-k="b.tagcol"${b.tagcol ? " checked" : ""}>Farbe des Tags verwenden</label>`;
     if (b.ttag && st.path) h += `<label class="chk"><input type="checkbox" data-k="b.icon"${b.icon ? " checked" : ""}>Symbol des Tags vor dem Text</label>`;
@@ -2676,6 +2686,13 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         else if (scope === "b") {
           if (path === "t" || path === "k") b[path] = v;
           else if (path === "cat") { b.cat = v; delete b.exclude; delete b.range; }
+          else if (b.t === "tent" && path === "ttag") {
+            // Freitext, der nur der alte Tag-Name bzw. der frühere Platzhalter „Text“ war, macht dem neuen Tag Platz
+            const oldSt = tentTag(b), olds = new Set(["Text", b.ttag, oldSt.en].filter(Boolean));
+            for (const l of ["de", "en"]) if (b.text && olds.has(String(b.text[l] || "").trim())) delete b.text[l];
+            if (b.text && !b.text.de && !b.text.en) delete b.text;
+            setPath(b, path, v);
+          }
           else setPath(b, path, v);
           if (b.title && !b.title.de && !b.title.en) delete b.title;
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
@@ -2707,6 +2724,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         }
         save(); renderPages(); renderOutline();
         if (scope === "e" && ["qr_mode", "qr_security"].includes(path)) inspector();
+        if (k === "b.bi") inspector();
         if (evn === "change" && inp.tagName === "SELECT" && (k === "src" || scope === "b" || scope === "d" || ((scope === "s" || scope === "e") && inp.hasAttribute("data-color")))) inspector();
       });
     });
@@ -3052,7 +3070,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       ["lay", () => ({ t: "lay", lay: (printLays()[0] || {}).id || "", ids: [], cols: 1 })],
       ["rec", () => ({ t: "rec", item: "", text: { de: "Dazu empfehlen wir …", en: "" } })],
       ["note", () => ({ t: "note", text: { de: "Hinweis", en: "" } })],
-      ["tent", () => ({ t: "tent", text: { de: "Text", en: "" } })],
+      ["tent", () => ({ t: "tent" })],
       ["head", () => ({ t: "head", text: { de: "Zwischenüberschrift", en: "" } })],
       ["free", () => ({ t: "free", name: "Freie Fläche", els: [txt(10, 20, 60, "Text", "", { align: "left" })] })],
     ];
