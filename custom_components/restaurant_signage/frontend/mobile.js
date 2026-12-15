@@ -175,12 +175,16 @@ class SignageMobile extends HTMLElement {
     this.main = h("main");
     this.nav = h("nav", { class: "tabs" });
     this.pill = h("span", { class: "pill" });
-    this.root.append(h("style", null, CSS + UPLOAD_STYLE), h("div", { class: "app" },
+    this.app = h("div", { class: "app" });
+    this.root.append(h("style", null, CSS + UPLOAD_STYLE), this.app);
+    this.app.append(
       h("header", null,
         h("button", { class: "ib", title: "Menü", onclick: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) }, icon(I.menu)),
         h("div", { class: "title" }, "Signage"), this.pill,
         h("button", { class: "ib", title: "Vollansicht (PC)", onclick: () => { location.href = "/restaurant-signage"; } }, icon(DESKTOP))),
-      this.main, this.nav));
+      this.main, this.nav);
+    this.fitHeight();
+    this.watchHeight(true);
     this.main.addEventListener("scroll", () => { this.scroll[this.tab] = this.main.scrollTop; }, { passive: true });
     try {
       await this.refresh();
@@ -206,7 +210,30 @@ class SignageMobile extends HTMLElement {
       else this.renderPill();
     } catch (e) { /* offline – beim nächsten Mal */ }
   }
+  // Höhe = sichtbarer Bereich ab Oberkante des Panels abzüglich des Rands, den HA unten selbst setzt.
+  // 100dvh allein ist auf dem iPhone zu hoch (HA polstert das Panel um Notch/Home-Indikator) –
+  // dann scrollt das ganze Panel samt Navigationsleiste statt nur des Inhalts.
+  fitHeight() {
+    if (!this.app) return;
+    let pt = 0, pb = 0;
+    const par = this.parentElement || (this.getRootNode() && this.getRootNode().host);
+    if (par) { try { const cs = getComputedStyle(par); pt = parseFloat(cs.paddingTop) || 0; pb = parseFloat(cs.paddingBottom) || 0; } catch (e) { /* ignore */ } }
+    this.app.classList.toggle("ha-pad", pt > 0 || pb > 0);
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const top = this.getBoundingClientRect().top;
+    const hgt = Math.round(vh - Math.max(0, top) - pb);
+    if (hgt > 200) this.app.style.setProperty("--app-h", hgt + "px");
+  }
+  watchHeight(on) {
+    if (!this._fitH) { this._fitH = () => { cancelAnimationFrame(this._fitRaf); this._fitRaf = requestAnimationFrame(() => this.fitHeight()); }; }
+    const f = on ? "addEventListener" : "removeEventListener";
+    window[f]("resize", this._fitH);
+    window[f]("orientationchange", this._fitH);
+    if (window.visualViewport) window.visualViewport[f]("resize", this._fitH);
+    if (on) setTimeout(this._fitH, 300);
+  }
   disconnectedCallback() {
+    this.watchHeight(false);
     clearInterval(this._poll);
     if (this._vis) document.removeEventListener("visibilitychange", this._vis);
     this._started = false;
@@ -216,6 +243,7 @@ class SignageMobile extends HTMLElement {
       this._started = true;
       this._poll = setInterval(() => this.poll(), 15000);
       document.addEventListener("visibilitychange", this._vis);
+      this.watchHeight(true);
       this.poll(true);
     }
   }
@@ -863,7 +891,10 @@ const CSS = `
 --muted:color-mix(in srgb,var(--fg) 62%,var(--card));--line:var(--divider-color,#e0e0e0);--acc:var(--primary-color,#005028);--err:var(--error-color,#db4437);--ok:#2ecc71;
 font-family:var(--paper-font-body1_-_font-family,Roboto,system-ui,-apple-system,sans-serif);color:var(--fg);background:var(--bg);-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box}
-.app{display:flex;flex-direction:column;height:100%;height:100dvh}
+.app{display:flex;flex-direction:column;height:100%;height:var(--app-h,100dvh);overflow:hidden;position:relative}
+/* HA polstert das Panel selbst (Notch/Home-Indikator) – dann keine eigenen Sicherheitsränder mehr */
+.app.ha-pad header{padding-top:6px}
+.app.ha-pad nav.tabs{padding-bottom:0}
 header{display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top,0px) + 6px) 8px 6px;background:var(--app-header-background-color,var(--acc));color:var(--app-header-text-color,#fff);flex-shrink:0}
 header .title{font-size:19px;font-weight:500;flex:1;padding-left:4px}
 .ico{width:22px;height:22px;fill:currentColor;flex-shrink:0}
@@ -874,7 +905,7 @@ header .title{font-size:19px;font-weight:500;flex:1;padding-left:4px}
 .pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;background:rgba(255,255,255,.2)}
 .pill.open::before,.pill.closed::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--ok)}
 .pill.closed::before{background:#ff6b5e}
-main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 96px;overscroll-behavior:contain}
+main{flex:1;min-height:0;position:relative;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 96px;overscroll-behavior:contain}
 nav.tabs{display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);flex-shrink:0}
 nav.tabs button{flex:1;border:0;background:none;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 0 6px;font-size:11px;position:relative;cursor:pointer}
 nav.tabs button.on{color:var(--acc)}
@@ -926,7 +957,9 @@ input[type=date],input[type=time]{min-width:0}
 textarea{resize:vertical;min-height:70px}
 input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(--acc) 50%,transparent);border-color:var(--acc)}
 .sw{display:inline-flex;align-items:center;gap:10px;cursor:pointer;flex-shrink:0}
-.sw input{position:absolute;opacity:0;width:1px;height:1px;min-height:0}
+/* Bezug für das unsichtbare Kästchen: sonst zählt es zur ganzen Seite und macht sie (am iPhone) scrollbar */
+.sw{position:relative}
+.sw input{position:absolute;left:0;top:0;opacity:0;width:1px;height:1px;min-height:0}
 .sw .knob{width:50px;height:30px;border-radius:15px;background:color-mix(in srgb,var(--fg) 22%,var(--card));position:relative;transition:background .2s;flex-shrink:0}
 .sw .knob::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
 .sw input:checked+.knob{background:var(--ok)}
