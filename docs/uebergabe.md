@@ -1,0 +1,85 @@
+# Übergabe – Stand 15.12.2026
+
+Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
+[speisekarte-regeln.md](speisekarte-regeln.md) und [ideen.md](ideen.md) – diese zuerst lesen.
+
+## Stand
+
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b18** (Vorabversion).
+- Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
+- Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
+
+## Systeme
+
+- **Antonio HA** = Produktivsystem des Restaurants. Zugriff über den MCP-Connector „Antonio HA“
+  (Werkzeuge `ha_set_integration`, `ha_manage_hacs`, `ha_restart`, `ha_get_integration`, `ha_get_logs`).
+  Adresse und Config-Entry-ID gibt der Betreiber der Session direkt (nicht im Repo).
+- Taumihause HA = Testsystem, für die Speisekarte nicht zuständig. Test_HA war zuletzt nicht erreichbar.
+- Neustarts von Antonio HA immer vorher ankündigen.
+
+## Daten lesen und schreiben (WebSocket über `ha_set_integration` mit `ws_command`)
+
+- `restaurant_signage/data` mit `{"collections": [...], "compact": false}` – große Antworten landen in einer
+  Datei, dann mit Python/jq auswerten.
+- `restaurant_signage/upsert` mit `{"collection": "...", "items": [{id, …}]}` – Felder werden auf oberster
+  Ebene zusammengeführt (verschachtelte Objekte/Arrays wie `applies_to`, `layers`, `blocks` immer komplett senden).
+- `restaurant_signage/settings` mit `{"settings": {...}}` – führt oberste Schlüssel zusammen
+  (z. B. `tag_styles` immer vollständig senden).
+- Sammlungen u. a.: items, categories, layouts, presentations, events, media, print_docs, groups, displays.
+
+## Release-Ablauf (nach Freigabe)
+
+1. `VERSION` in `custom_components/restaurant_signage/const.py` und `manifest.json` erhöhen (z. B. b18 → b19).
+2. Commit „Version 1.30.0bX“, dann prüfen, dass `origin/main` Vorfahre ist, und `HEAD:main` sowie
+   `HEAD:wip/print-editor` pushen.
+3. Warten, bis das Release `v1.30.0bX` auf GitHub existiert (`gh api repos/Taumi007/restaurant-signage/releases/tags/v…`).
+4. Auf Antonio: `ha_manage_hacs` `update_information`, dann `download` (repository_id
+   `Taumi007/restaurant-signage`, version `v1.30.0bX`).
+5. Neustart ankündigen, `ha_restart(confirm=True)`, ca. 2 Minuten warten.
+6. Prüfen: `ha_get_integration(entry_id)` → `state: loaded`; `ha_get_logs(source="system", search="restaurant_signage")` leer.
+
+## Architektur-Notizen
+
+- Frontend: `frontend/panel.js` (Panel, Tabs, Dialoge), `ui.js` (Helfer, Icons `I.*`, CSS), `layout-editor.js`,
+  `print-editor.js`, `render.js`, `player.js`, `mobile.js`, `tags.js`. Keine Emojis, SVG-Icons verwenden.
+- `live.py` liefert das Frontend „live“ (ohne Neustart) aus; Unterordner wie `vendor/` sind seit b17 erlaubt.
+- `engine.py`: `build_playlist`, `layout_candidates` (Layout-Auswahl: Foto, Hoch/Quer – seit b18 strikt,
+  Kategorien, „Nicht für Kategorien“, Tags/Themen), `display_events` (Ausblenden anderer Events),
+  `active_overlays`.
+- Eigene Ordner (b14/b15) für Layouts und Präsentationen: `obj.folder = "A/B/C"`, leere Ordner in
+  `settings.layout_folders[purpose]` bzw. `settings.presentation_folders[""]`.
+- Events: Arten theme, overlay (b16), poster, promo_items, promo_cat, highlight, override.
+  „Während dieses Events ausblenden“: `hide = "inserts" | "selected"`, `hide_ids` (Events) und seit b17
+  `hide_slides` (`"layout:<id>"` / `"media:<id>"`).
+
+## Testen
+
+- Backend: Engine mit gestubbten `homeassistant`-Modulen in Python laden und `build_playlist` /
+  `layout_candidates` mit echten (lokal gespeicherten) Daten aufrufen.
+- Frontend: Playwright (vorinstalliert) mit einer Mock-Seite, die `panel.js` lädt und `hass`
+  (`callWS`, `fetchWithAuth`) mit Daten aus einer JSON-Datei nachbildet; Konsolenfehler sammeln.
+- Echte Restaurant-Daten nicht ins Repo committen. Frutiger-Schriften nie committen.
+
+## Zuletzt erledigt (b14–b18, Daten)
+
+- b14: Fernbedienungs-Dialog, Reload-Button-Erkennung, eigene Layout-Ordner.
+- b15: Vorschau startet bei angeklickter Folie, „Nicht für Kategorien“, Overlays direkt im Event,
+  Präsentationen mit Ordnern und eigener Editor-Seite.
+- b16: Event-Art „Overlay aktivieren“.
+- b17: einzelne Folien während eines Events ausblenden; Druckkarten-Editor lud nicht (404 auf `vendor/`).
+- b18: Fotoformat Hoch/Quer strikt.
+- Daten (12.–14.12.): Allergen-**Entwurf** für alle Produkte, Tags Schwein/Fisch/Meeresfrüchte mit Icons
+  und Farben, Tippfehler/Italienisch korrigiert, Übersetzungen, Layout „Klassisch - Offene Weine (Foto links)“,
+  „hausgemachtes Brot“ bei Burgern entfernt.
+
+## Offen
+
+- Allergen-Entwurf vom Koch prüfen lassen, erst danach in Druckkarten drucken.
+- Neues Layout „Offene Weine“ in der Vorschau ansehen (Abstände nur rechnerisch gesetzt).
+- Rückfragen Speisekarte: siehe „Offene Punkte“ in [speisekarte-regeln.md](speisekarte-regeln.md),
+  außerdem: Tortellini-Füllung (Schwein/Rind → Tag, auch Tris al Forno), vegan-Kandidaten bestätigen,
+  „Spaghetti/Gnocchi/Tortellini Napoli“ → „alla Napoletana“?, „Gnocchi Toscana“, „Risotto Marinara“.
+- Druckkarten A4/A0 drucken nur die Tags alkoholfrei, scharf, vegetarisch – neue Tags ggf. dort aktivieren.
+- Direkt-Druck am echten Drucker testen (Betreiber).
+- Merkliste in [ideen.md](ideen.md): Druckkarte veraltet, geteilter Bildschirm, Instagram-Werbung,
+  interaktive Speisekarte.
