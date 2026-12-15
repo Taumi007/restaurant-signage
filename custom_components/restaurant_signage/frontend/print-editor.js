@@ -235,6 +235,21 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .ginfo .k{color:var(--ui-muted)}
 .desk{flex:1;overflow:auto;background:var(--desk);position:relative;overscroll-behavior:contain}
 .pages{display:flex;flex-direction:column;align-items:center;gap:22px;zoom:var(--z,0.75);width:max-content;min-width:100%;padding:60px 60px 80px 70px}
+/* Leseansicht (Handy) */
+.ro .main{grid-template-columns:minmax(0,1fr)}
+.ro .side,.ro .ptools,.ro .sbar,.ro .ginfo,.ro #directBtn,.ro #exportBtn{display:none!important}
+.ro .top{display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px}
+.ro .top > .grp:first-child{flex:1 1 100%;display:flex;align-items:center;gap:6px}
+.ro .top > .grp{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#roZoom{display:flex;gap:2px;flex:none}#roZoom[hidden]{display:none}
+.ro .top h1{flex:1;min-width:0}
+.ro .top h1 select{flex:1;min-width:0;max-width:100%;font-size:16px;font-weight:700;padding:5px 8px;border-radius:8px;border:1px solid var(--ui-line);background:var(--ui-panel2);color:var(--ui-ink)}
+.ro .seg button{padding:6px 10px}
+.ro .pages{padding:14px 14px 40px;gap:14px}
+.ro .page{box-shadow:0 1px 6px rgba(0,0,0,.35)}
+.ro .col.over{box-shadow:none}
+.ro .fold{display:none}
+.ro #pages .sel,.ro #pages .hov{outline:none!important;box-shadow:none!important}
 .pwrap{position:relative}
 .pnum{position:absolute;left:-40px;top:0;color:var(--ui-faint);font-size:13px;width:30px;text-align:right}
 
@@ -446,6 +461,7 @@ const MARKUP = `<div class="home" id="home" hidden>
       <div class="seg" id="modeSeg" title="Vorschau: dunkel zum Arbeiten – gedruckt wird immer schwarz auf weiß"><button data-v="dark"><svg class="i s"><use href="#i-moon"/></svg>Dunkel</button><button data-v="light"><svg class="i s"><use href="#i-sun"/></svg>Druck</button></div>
       <div class="seg" id="langSeg"><button data-v="de">Deutsch</button><button data-v="en">English</button></div>
     </div>
+    <div class="grp" id="roZoom" hidden><button class="tb" id="roOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><button class="tb txt" id="roFit" title="An Breite anpassen">Breite</button><button class="tb" id="roIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button></div>
     <div class="grp">
       <button class="btn" id="directBtn" title="Ohne Dialog direkt an den Drucker – nur die Anzahl Kopien wird abgefragt" style="display:none"><svg class="i"><use href="#i-print"/></svg>Direkt-Druck</button>
       <button class="btn primary" id="exportBtn" title="Druckdialog öffnen – dort „Als PDF speichern“ wählen, Ränder: Keine"><svg class="i"><use href="#i-print"/></svg>Drucken / PDF</button>
@@ -494,12 +510,23 @@ const MARKUP = `<div class="home" id="home" hidden>
 <style id="docstyle"></style>
 <style id="pagesize"></style>`;
 
+// Leseansicht (von „Signage Handy“): /restaurant-signage-print?view=<Dokument-ID> – kein Editor, nur ansehen,
+// Sprache und Hell/Dunkel wechseln. Die Adresse steht im übergeordneten Fenster (Panel läuft im iframe).
+const VIEW_ID = (() => {
+  for (const w of [window.parent, window]) {
+    try { const q = new URLSearchParams(w.location.search); if (q.has("view")) return q.get("view") || ""; } catch (e) { /* anderes Fenster */ }
+  }
+  return null;
+})();
+const RO = VIEW_ID !== null;
+const RO_KEY = "signage-print-view";
+
 class PrintEditor extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     try {
       const dark = hass.themes ? hass.themes.darkMode !== false : true;
-      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      if (!RO) document.documentElement.dataset.theme = dark ? "dark" : "light";
       const st = getComputedStyle(document.querySelector("home-assistant") || (window.parent !== window && window.parent.document.querySelector("home-assistant")) || document.documentElement);
       const acc = st.getPropertyValue("--primary-color").trim();
       if (acc) document.documentElement.style.setProperty("--ui-accent", acc);
@@ -531,6 +558,10 @@ function startEditor(host, getHass) {
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const S = { doc: null, lang: "de", date: today(), mode: "dark", zoom: 0.75, sel: null, el: null, tab: "sel", guides: false };
   try { Object.assign(S, JSON.parse(localStorage.getItem("signage-print-ui") || "{}")); } catch (e) { /* ignore */ }
+  if (RO) {
+    S.guides = false; S.tab = "sel";
+    try { const v = JSON.parse(localStorage.getItem(RO_KEY) || "{}"); if (v.lang) S.lang = v.lang; S.mode = v.mode || "light"; } catch (e) { S.mode = "light"; }
+  }
   if (!S.keepDate) S.date = today();
   S.sel = null; S.el = null;
 
@@ -884,7 +915,7 @@ function startEditor(host, getHass) {
   }
 
   // ----- Speichern: Bedienzustand lokal, Dokumente in Home Assistant (verzögert)
-  const saveUi = () => { try {
+  const saveUi = () => { if (RO) { try { localStorage.setItem(RO_KEY, JSON.stringify({ lang: S.lang, mode: S.mode })); } catch (e) { /* ignore */ } return; } try {
     localStorage.setItem("signage-print-ui", JSON.stringify({ lang: S.lang, date: S.date, keepDate: S.keepDate, mode: S.mode, zoom: S.zoom, doc: S.doc, tab: S.tab, guides: S.guides }));
   } catch (e) { /* ignore */ } };
   const pending = new Set();
@@ -901,10 +932,10 @@ function startEditor(host, getHass) {
   // null-Felder (gelöschte Werte) beim Laden entfernen, damit Standardwerte wieder greifen
   const dropNulls = (o) => { for (const k of Object.keys(o)) if (o[k] === null) delete o[k]; return o; };
   let saveTimer = null, saveState = "ok";
-  function saveSettings() { pending.add(SID); setStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); }
+  function saveSettings() { if (RO) return; pending.add(SID); setStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); }
   function save() {
     saveUi();
-    if (!S.doc) return;
+    if (RO || !S.doc) return;
     pending.add(S.doc);
     setStatus("dirty");
     hist(); clearTimeout(histTimer); histTimer = setTimeout(checkpoint, 400); undoBtns();
@@ -913,6 +944,7 @@ function startEditor(host, getHass) {
   }
   async function flush() {
     clearTimeout(saveTimer);
+    if (RO) { pending.clear(); return; }
     const ids = [...pending].filter((id) => DOCS[id] || id === SID);
     pending.clear();
     if (!ids.length) { setStatus("ok"); return; }
@@ -3067,7 +3099,11 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     desk.classList.toggle("dark", S.mode === "dark");
     deskNote();
     const d = doc();
-    document.getElementById("docTitle").innerHTML = `<span>${esc(d.name)}</span><small>${esc(docInfo(d))}</small>`;
+    if (RO) {
+      const docs = Object.values(DOCS).sort((a, b) => a.name.localeCompare(b.name, "de"));
+      document.getElementById("docTitle").innerHTML = `<select id="roDoc" aria-label="Dokument">${docs.map((x) => `<option value="${esc(x.id)}"${x.id === d.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
+      document.documentElement.dataset.theme = S.mode === "dark" ? "dark" : "light";
+    } else document.getElementById("docTitle").innerHTML = `<span>${esc(d.name)}</span><small>${esc(docInfo(d))}</small>`;
     document.getElementById("directBtn").style.display = d.direct && d.direct.on ? "" : "none";
   }
   const docInfo = (d) => `${PRESETS[d.preset]?.n || "Eigenes Format"} · ${d.w} × ${d.h} mm${d.cols > 1 ? ` · ${d.cols} Spalten` : ""}`;
@@ -3306,7 +3342,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       S.sel = S.el = null; renderOutline(); inspector();
       document.querySelectorAll("#pages .sel").forEach((n) => n.classList.remove("sel"));
     });
-    document.addEventListener("keydown", onKey);
+    if (!RO) document.addEventListener("keydown", onKey);
     const fb = document.getElementById("tbFmt");
     fb.onclick = () => { if (painter) { painter = null; syncFmt(); } else startFmt(false); };
     fb.ondblclick = () => startFmt(true);
@@ -3363,12 +3399,52 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     document.getElementById("redoBtn").onclick = () => stepHist(1);
     host._cleanup = () => { document.removeEventListener("keydown", onKey); if (unsub) unsub(); flush(); };
 
-    S.view = "home";
-    showView("home");
+    if (RO) setupReadOnly();
+    else { S.view = "home"; showView("home"); }
     if (pending.size) flush();
     await subscribe();
     await loadFonts(fontList());
     if (document.fonts) await document.fonts.ready;
     if (S.view === "edit") { renderPages(); renderOutline(); }
+    if (RO) fitWidth();
   })();
+
+  /* ---------- Leseansicht (Handy) ---------- */
+  function fitWidth() {
+    const d = doc(); if (!d || !desk) return;
+    const z = (desk.clientWidth - 4) / (d.w * MM + 28);
+    S.zoom = Math.min(3, Math.max(0.05, z)); syncZoom(); desk.scrollLeft = 0;
+  }
+  function setupReadOnly() {
+    document.getElementById("app").classList.add("ro");
+    const rz = document.getElementById("roZoom"); rz.hidden = false;
+    document.getElementById("backBtn").parentElement.appendChild(rz); // Zoom in die Titelzeile: mehr Platz für die Karte
+    const lb = document.querySelector('#modeSeg button[data-v="light"]'); if (lb) lb.lastChild.textContent = "Hell";
+    document.getElementById("modeSeg").title = "Hell oder dunkel anzeigen";
+    const fe = document.getElementById("exportBtn").parentElement; if (fe) fe.style.display = "none";
+    document.title = "Druckkarten";
+    S.doc = DOCS[VIEW_ID] ? VIEW_ID : (Object.values(DOCS).sort((a, b) => a.name.localeCompare(b.name, "de"))[0] || {}).id;
+    // Nichts auswählen, verschieben oder bearbeiten: Zeiger-/Kontextereignisse auf den Seiten abfangen (Scrollen bleibt)
+    for (const ev of ["pointerdown", "mousedown", "click", "dblclick", "contextmenu"]) desk.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === "contextmenu" || ev === "dblclick") e.preventDefault(); }, true);
+    document.getElementById("backBtn").title = "Zurück zu Signage Handy";
+    document.getElementById("backBtn").onclick = () => {
+      try {
+        const w = window.parent;
+        w.history.pushState(null, "", "/restaurant-signage-mobile");
+        w.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      } catch (e) { location.href = "/restaurant-signage-mobile"; }
+    };
+    document.getElementById("docTitle").addEventListener("change", (e) => {
+      if (e.target.id !== "roDoc" || !DOCS[e.target.value]) return;
+      S.doc = e.target.value; render(false); fitWidth(); desk.scrollTop = 0;
+      try { const w = window.parent, u = new URL(w.location.href); u.searchParams.set("view", S.doc); w.history.replaceState(w.history.state, "", u.pathname + u.search); } catch (err) { /* ignore */ }
+    });
+    document.getElementById("roFit").onclick = () => fitWidth();
+    document.getElementById("roIn").onclick = () => setZoom(S.zoom * 1.25);
+    document.getElementById("roOut").onclick = () => setZoom(S.zoom / 1.25);
+    let rt = null;
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(fitWidth, 150); });
+    showView("edit");
+    fitWidth();
+  }
 }

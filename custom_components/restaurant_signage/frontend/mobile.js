@@ -459,10 +459,31 @@ class SignageMobile extends HTMLElement {
       h("button", { class: f.type === k ? "on" : "", onclick: () => { f.type = k; this.render(); } }, l)));
     drawCats(); drawList();
     return h("div", null,
+      this.printDocs().length ? h("div", { style: "margin-bottom:22px" }, b("Druckkarten ansehen", () => this.printDocsSheet(), "wide", I.print)) : null,
       h("div", { class: "filters" }, search, seg, catBox,
         h("div", { class: "row" }, count, h("span", { class: "grow" }), sw(f.off, (v) => { f.off = v; drawList(); }, "Nur inaktive"))),
       list,
       h("button", { class: "fab", title: "Neues Produkt", onclick: () => this.editItem(null) }, icon(I.plus)));
+  }
+  // Druckdokumente aus dem Druckkarten-Editor (ohne den Eintrag mit den Editor-Einstellungen)
+  printDocs() {
+    return (this.data.print_docs || []).filter((d) => d.id !== "pd__settings" && d.kind !== "settings")
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "de"));
+  }
+  // Öffnet ein Dokument in der Leseansicht des Druckkarten-Editors (nur ansehen, Sprache, Hell/Dunkel)
+  openPrintDoc(id) {
+    history.pushState(null, "", `/restaurant-signage-print?view=${encodeURIComponent(id)}`);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+  printDocsSheet() {
+    let dlg = null;
+    const body = h("div", { class: "card flush" }, this.printDocs().map((d) =>
+      h("div", { class: "irow", onclick: () => { dlg.close(); this.openPrintDoc(d.id); } },
+        h("div", { class: "th empty" }, icon(I.print)),
+        h("div", { class: "grow" }, h("div", { class: "iname" }, d.name || "(ohne Name)"),
+          h("div", { class: "isub" }, `${d.w} × ${d.h} mm${d.cols > 1 ? ` · ${d.cols} Spalten` : ""}`)),
+        icon(I.chev))));
+    dlg = this.sheet("Druckkarten", h("div", null, h("p", { class: "muted small" }, "Nur ansehen – bearbeitet wird am PC im Druckkarten-Editor."), body));
   }
   itemRow(it) {
     const s = this.data.settings;

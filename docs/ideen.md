@@ -48,3 +48,4 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Vorschau startet mit der angeklickten Folie; Layouts „Nicht für Kategorien“; Overlays direkt am Event wählbar (1.30.0b15).
 - Präsentationen: Übersicht mit eigenen, verschachtelten Ordnern, Editor als eigene Seite (1.30.0b15).
 - Eigene Event-Art „Overlay aktivieren“ – Tags und Overlays getrennt (1.30.0b16).
+- Druckkarten am Handy ansehen (nur lesen, Sprache, Hell/Dunkel) aus „Signage Handy“ (1.30.0b20).

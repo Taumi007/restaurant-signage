@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b19** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b20** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -70,6 +70,8 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 - b18: Fotoformat Hoch/Quer strikt.
 - b19: Druckeditor – gelöschte Dokumentfelder werden beim Speichern als `null` gesendet (der Server führt nur
   mitgeschickte Felder zusammen; z. B. Tag-Position „Direkt nach dem Namen“ sprang beim Öffnen auf „Rechtsbündig“ zurück).
+- b20: Leseansicht der Druckkarten für „Signage Handy“ (Karte → „Druckkarten ansehen“): `print-editor.js` mit
+  `/restaurant-signage-print?view=<id>` – nur ansehen, Dokument wählen, Deutsch/Englisch, Hell/Dunkel, Zoom; speichert nichts.
 - Daten (12.–14.12.): Allergen-**Entwurf** für alle Produkte, Tags Schwein/Fisch/Meeresfrüchte mit Icons
   und Farben, Tippfehler/Italienisch korrigiert, Übersetzungen, Layout „Klassisch - Offene Weine (Foto links)“,
   „hausgemachtes Brot“ bei Burgern entfernt.
