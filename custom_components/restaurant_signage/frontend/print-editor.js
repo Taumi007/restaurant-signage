@@ -888,6 +888,18 @@ function startEditor(host, getHass) {
     localStorage.setItem("signage-print-ui", JSON.stringify({ lang: S.lang, date: S.date, keepDate: S.keepDate, mode: S.mode, zoom: S.zoom, doc: S.doc, tab: S.tab, guides: S.guides }));
   } catch (e) { /* ignore */ } };
   const pending = new Set();
+  // Oberste Felder, die der Server je Dokument kennt: Der Server führt beim Speichern nur mitgeschickte Felder
+  // zusammen – ein lokal gelöschtes Feld (z. B. tagPos „Direkt nach dem Namen“) muss daher als null mitgehen,
+  // sonst kommt beim nächsten Öffnen der alte Wert zurück.
+  const SRV_KEYS = {};
+  const srvKeys = (o) => { SRV_KEYS[o.id] = new Set(Object.keys(o)); };
+  function payload(o) {
+    const p = { ...o };
+    for (const k of SRV_KEYS[o.id] || []) if (!(k in p) || p[k] === undefined) p[k] = null;
+    return p;
+  }
+  // null-Felder (gelöschte Werte) beim Laden entfernen, damit Standardwerte wieder greifen
+  const dropNulls = (o) => { for (const k of Object.keys(o)) if (o[k] === null) delete o[k]; return o; };
   let saveTimer = null, saveState = "ok";
   function saveSettings() { pending.add(SID); setStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); }
   function save() {
@@ -906,7 +918,9 @@ function startEditor(host, getHass) {
     if (!ids.length) { setStatus("ok"); return; }
     setStatus("saving");
     try {
-      await ws({ type: "restaurant_signage/upsert", collection: "print_docs", items: ids.map((id) => (id === SID ? SET : DOCS[id])) });
+      const objs = ids.map((id) => (id === SID ? SET : DOCS[id]));
+      await ws({ type: "restaurant_signage/upsert", collection: "print_docs", items: objs.map(payload) });
+      for (const o of objs) for (const k of Object.keys(o)) (SRV_KEYS[o.id] || (SRV_KEYS[o.id] = new Set())).add(k);
       setStatus(pending.size ? "dirty" : "ok");
     } catch (e) {
       ids.forEach((id) => pending.add(id));
@@ -3245,7 +3259,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     }
     host.innerHTML = SYMBOLS + MARKUP;
     desk = document.getElementById("desk");
-    for (const d of res.print_docs || []) { if (d.id === SID || d.kind === "settings") SET = { ...SET, ...d }; else DOCS[d.id] = d; }
+    for (const d of res.print_docs || []) { srvKeys(d); dropNulls(d); if (d.id === SID || d.kind === "settings") SET = { ...SET, ...d }; else DOCS[d.id] = d; }
     for (const d of Object.values(DOCS)) { fillStyles(d); if (migrateTags(d)) pending.add(d.id); }
     migrateTplTags();
     if (!Object.keys(DOCS).length) {
