@@ -49,3 +49,4 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Präsentationen: Übersicht mit eigenen, verschachtelten Ordnern, Editor als eigene Seite (1.30.0b15).
 - Eigene Event-Art „Overlay aktivieren“ – Tags und Overlays getrennt (1.30.0b16).
 - Druckkarten am Handy ansehen (nur lesen, Sprache, Hell/Dunkel) aus „Signage Handy“ (1.30.0b20).
+- Tischaufsteller-Karten 12 × 10 cm (gefaltet, beidseitig lesbar) im Druckeditor (1.30.0b22).
