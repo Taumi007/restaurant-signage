@@ -39,6 +39,32 @@ svg.i.s{width:15px;height:15px}
 /* Startseite */
 .home{display:grid;grid-template-rows:auto 1fr;height:100vh}
 .home .top{display:flex}
+.hmain{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:0;overflow:hidden}
+@media (max-width:760px){.hmain{grid-template-columns:1fr}.hnav{display:none}}
+.hnav{overflow:auto;background:var(--ui-panel);border-right:1px solid var(--ui-line);padding:10px 8px 30px}
+.hnav .nh{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ui-muted);padding:6px 8px 6px;font-weight:700}
+.hf{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:8px;cursor:pointer;border:2px dashed transparent;font-size:13.5px;user-select:none}
+.hf:hover{background:var(--ui-panel2)}
+.hf.on{background:var(--ui-sel);color:var(--ui-ink);font-weight:600}
+.hf.over,.fcard.over{border-color:var(--ui-accent);background:color-mix(in srgb,var(--ui-accent) 14%,transparent)}
+.hf .fn{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.25}
+.hf .cnt{font-size:11.5px;color:var(--ui-muted)}
+.hf .chv{display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;border-radius:4px;transition:transform .15s;flex:none;transform:rotate(-90deg)}
+.hf .chv:hover{background:var(--ui-line)}.hf .chv.open{transform:none}.hf .chv.none{visibility:hidden}
+.hf .chv svg{width:14px;height:14px}
+.hf svg.fo{width:17px;height:17px;flex:none;color:#e0b44c}
+.hhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px}
+.hhead h2{margin:0;font-size:18px;flex:1;min-width:160px;display:flex;align-items:center;gap:8px}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:13px;color:var(--ui-muted);width:100%;margin-bottom:-4px}
+.crumbs a{cursor:pointer;color:var(--ui-muted);text-decoration:none;padding:1px 4px;border-radius:5px;border:2px dashed transparent}
+.crumbs a:hover{color:var(--ui-ink);background:var(--ui-panel2)}.crumbs a.over{border-color:var(--ui-accent)}
+.hhead input[type=search]{width:240px;padding:6px 10px;border-radius:9px;border:1px solid var(--ui-line);background:var(--ui-panel2)}
+.fcard{border:2px dashed transparent;outline:1px solid var(--ui-line);background:var(--ui-panel);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px;cursor:pointer;min-height:64px}
+.fcard:hover{outline-color:var(--ui-accent)}
+.fcard svg{width:30px;height:30px;color:#e0b44c;flex:none}
+.fcard b{display:block;overflow-wrap:anywhere}.fcard span{font-size:12px;color:var(--ui-muted)}
+.dcard[draggable=true]{cursor:grab}
+.dcard .fpath{display:block;font-size:11.5px;color:var(--ui-accent);margin-top:2px}
 .hbody{overflow:auto;padding:18px 18px 40px}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .dcard{border:1px solid var(--ui-line);background:var(--ui-panel);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
@@ -50,7 +76,7 @@ svg.i.s{width:15px;height:15px}
 .dcard .inf b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dcard .inf span{font-size:12px;color:var(--ui-muted)}
 .dcard .act{display:flex;gap:2px;padding:4px 8px 8px}
-.hempty{color:var(--ui-muted);padding:40px;text-align:center}
+.hempty{color:var(--ui-muted);padding:40px;text-align:center;grid-column:1/-1}
 /* Statusleiste, Seitenleisten einklappen/Breite */
 .sbar{display:flex;align-items:center;gap:12px;padding:3px 10px;min-height:34px;background:var(--ui-panel);border-top:1px solid var(--ui-line);font-size:12.5px;color:var(--ui-muted)}
 .sbar .tg{display:flex;align-items:center;gap:2px}
@@ -434,6 +460,9 @@ const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-fplus" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10v6M9 13h6"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/></symbol>
   <symbol id="i-al" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></symbol>
@@ -462,7 +491,7 @@ const MARKUP = `<div class="home" id="home" hidden>
     <button class="btn" id="hExport"><svg class="i s"><use href="#i-download"/></svg>Exportieren …</button>
     <button class="btn primary" id="hNew"><svg class="i s"><use href="#i-plus"/></svg>Neues Dokument</button>
   </header>
-  <div class="hbody"><div class="dgrid" id="dgrid"></div></div>
+  <div class="hmain"><aside class="hnav" id="hnav"></aside><div class="hbody"><div class="hhead" id="hhead"></div><div class="dgrid" id="dgrid"></div></div></div>
 </div>
 <div class="app" id="app" hidden>
   <header class="top">
@@ -942,7 +971,7 @@ function startEditor(host, getHass) {
 
   // ----- Speichern: Bedienzustand lokal, Dokumente in Home Assistant (verzögert)
   const saveUi = () => { if (RO) { try { localStorage.setItem(RO_KEY, JSON.stringify({ lang: S.lang, mode: S.mode })); } catch (e) { /* ignore */ } return; } try {
-    localStorage.setItem("signage-print-ui", JSON.stringify({ lang: S.lang, date: S.date, keepDate: S.keepDate, mode: S.mode, zoom: S.zoom, doc: S.doc, tab: S.tab, guides: S.guides }));
+    localStorage.setItem("signage-print-ui", JSON.stringify({ lang: S.lang, date: S.date, keepDate: S.keepDate, mode: S.mode, zoom: S.zoom, doc: S.doc, tab: S.tab, guides: S.guides, hf: S.hf || "" }));
   } catch (e) { /* ignore */ } };
   const pending = new Set();
   // Oberste Felder, die der Server je Dokument kennt: Der Server führt beim Speichern nur mitgeschickte Felder
@@ -3212,26 +3241,174 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const f = Math.min(150 / d.h, 200 / d.w);
     return `<div class="pg" style="width:${Math.round(d.w * f)}px;height:${Math.round(d.h * f)}px;grid-template-columns:repeat(${d.cols},1fr)">${"<i></i>".repeat(d.cols)}</div>`;
   }
+  /* ---------- Ordner der Dokumente (wie Layouts/Präsentationen) ----------
+     d.folder = "Speisekarten/Sommer"; leere Ordner bleiben in den Editor-Einstellungen (SET.folders) erhalten. */
+  const normF = (p) => String(p || "").split("/").map((x) => x.trim()).filter(Boolean).join("/");
+  const fParent = (p) => { const i = p.lastIndexOf("/"); return i < 0 ? "" : p.slice(0, i); };
+  const fName = (p) => p.slice(p.lastIndexOf("/") + 1);
+  const fLabel = (p) => normF(p).split("/").join(" › ");
+  const ciCmp = (a, b) => a.localeCompare(b, "de", { sensitivity: "base", numeric: true });
+  function allFolders() {
+    const set = new Set();
+    const add = (p) => { const parts = normF(p).split("/").filter(Boolean); for (let i = 1; i <= parts.length; i++) set.add(parts.slice(0, i).join("/")); };
+    for (const d of Object.values(DOCS)) add(d.folder);
+    for (const p of SET.folders || []) add(p);
+    return [...set].sort((a, b) => { const x = a.split("/"), y = b.split("/"); for (let i = 0; i < Math.min(x.length, y.length); i++) { const c = ciCmp(x[i], y[i]); if (c) return c; } return x.length - y.length; });
+  }
+  const subF = (parent) => allFolders().filter((p) => fParent(p) === parent);
+  const docsIn = (path, deep) => Object.values(DOCS).filter((d) => normF(d.folder) === path || (deep && (!path || normF(d.folder).startsWith(path + "/"))));
+  function saveFolderList(list) { SET.folders = [...new Set(list.map(normF).filter(Boolean))].sort(ciCmp); saveSettings(); }
+  function setDocFolder(d, f) { f = normF(f); if (f) d.folder = f; else delete d.folder; pending.add(d.id); }
+  function openFolder(p) { S.hf = normF(p); S.hq = ""; saveUi(); renderHome(); }
+  function moveDoc(id, f) {
+    const d = DOCS[id]; if (!d) return;
+    f = normF(f);
+    if (normF(d.folder) === f) return;
+    const old = normF(d.folder);
+    if (old && !(SET.folders || []).includes(old)) saveFolderList([...(SET.folders || []), old]); // verlassener Ordner bleibt
+    setDocFolder(d, f); flush();
+    flash(`„${d.name}“ → ${f ? fLabel(f) : "oberste Ebene"}`);
+    renderHome();
+  }
+  function askName(title, label, value, hint, ok) {
+    const bk = dlg(esc(title), `<label class="f"><span>${esc(label)}</span><input type="text" value="${esc(value || "")}"></label>${hint ? `<p class="hint">${esc(hint)}</p>` : ""}`,
+      [["Abbrechen"], ["OK", "primary", (back) => ok(back.querySelector("input").value)]]);
+    const inp = bk.querySelector("input"); inp.focus(); inp.select();
+    inp.onkeydown = (ev) => { if (ev.key === "Enter") bk.querySelector(".mf .primary").click(); };
+  }
+  function newFolderDlg(parent) {
+    askName(parent ? `Neuer Ordner in „${fLabel(parent)}“` : "Neuer Ordner", "Name", "", "Mit / lassen sich mehrere Ebenen auf einmal anlegen, z. B. „Aktionen/Sommer“.", (v) => {
+      const n = normF(v); if (!n) return false;
+      const path = parent ? `${parent}/${n}` : n;
+      saveFolderList([...allFolders(), path]); openFolder(path);
+    });
+  }
+  function renameFolder(path) {
+    askName("Ordner umbenennen", "Name", fName(path), "", (v) => {
+      const n = normF(v); if (!n || n === fName(path)) return;
+      const par = fParent(path), to = par ? `${par}/${n}` : n;
+      const map = (p) => (p === path ? to : p.startsWith(path + "/") ? to + p.slice(path.length) : p);
+      for (const d of docsIn(path, true)) setDocFolder(d, map(normF(d.folder)));
+      saveFolderList(allFolders().map(map)); flush();
+      if (S.hf === path || (S.hf || "").startsWith(path + "/")) S.hf = map(S.hf);
+      saveUi(); renderHome();
+    });
+  }
+  function deleteFolder(path) {
+    const n = docsIn(path, true).length, par = fParent(path);
+    if (!confirm(`Ordner „${fName(path)}“ löschen?` + (n ? ` ${n === 1 ? "Das Dokument" : `Die ${n} Dokumente`} darin (samt Unterordnern) ${n === 1 ? "kommt" : "kommen"} nach „${par ? fLabel(par) : "oberste Ebene"}“ – es wird kein Dokument gelöscht.` : ""))) return;
+    const map = (p) => (p === path ? par : p.startsWith(path + "/") ? (par ? par + "/" : "") + p.slice(path.length + 1) : p);
+    for (const d of docsIn(path, true)) setDocFolder(d, map(normF(d.folder)));
+    saveFolderList(allFolders().filter((p) => p !== path).map(map)); flush();
+    if (S.hf === path || (S.hf || "").startsWith(path + "/")) S.hf = par;
+    saveUi(); renderHome();
+  }
+  function moveDlg(d) {
+    const cur = normF(d.folder);
+    const bk = dlg(`„${esc(d.name)}“ verschieben`, `<label class="f"><span>Ordner</span><select data-f><option value="">– oberste Ebene –</option>${allFolders().map((p) => `<option value="${esc(p)}"${p === cur ? " selected" : ""}>${"   ".repeat(p.split("/").length - 1)}${esc(fName(p))}</option>`).join("")}</select></label>
+      <label class="f"><span>Neuer Ordner darin (optional)</span><input type="text" data-n placeholder="z. B. Sommer"></label><p class="hint">Tipp: Dokumente lassen sich auch direkt auf einen Ordner ziehen.</p>`,
+      [["Abbrechen"], ["Verschieben", "primary", (back) => {
+        const base = back.querySelector("[data-f]").value, extra = normF(back.querySelector("[data-n]").value);
+        const to = extra ? (base ? `${base}/${extra}` : extra) : base;
+        if (extra) saveFolderList([...allFolders(), to]);
+        moveDoc(d.id, to);
+      }]]);
+    bk.querySelector("[data-f]").focus();
+  }
+  function folderMenu(ev, path) {
+    ev.preventDefault();
+    document.querySelectorAll(".menu").forEach((m) => m.remove());
+    const m = document.createElement("div");
+    m.className = "menu ctx";
+    const items = [["i-fplus", "Neuer Ordner …", () => newFolderDlg(path)]];
+    if (path) items.push(["i-text", "Umbenennen …", () => renameFolder(path)], ["i-trash", "Ordner löschen …", () => deleteFolder(path)]);
+    m.innerHTML = items.map(([i, l], k) => `<button data-k="${k}"><svg class="i s"><use href="#${i}"/></svg>${l}</button>`).join("");
+    m.querySelectorAll("button").forEach((b) => { b.onclick = () => { m.remove(); items[+b.dataset.k][2](); }; });
+    host.appendChild(m);
+    m.style.left = Math.min(ev.clientX, window.innerWidth - m.offsetWidth - 8) + "px";
+    m.style.top = Math.min(ev.clientY, window.innerHeight - m.offsetHeight - 8) + "px";
+    setTimeout(() => document.addEventListener("pointerdown", function off(e2) { if (!m.contains(e2.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
+  }
+  // Ablageziel für gezogene Dokumente
+  function dropTarget(el, path) {
+    el.addEventListener("dragover", (e) => { if (![...e.dataTransfer.types].includes("text/x-pdoc")) return; e.preventDefault(); el.classList.add("over"); });
+    el.addEventListener("dragleave", () => el.classList.remove("over"));
+    el.addEventListener("drop", (e) => { el.classList.remove("over"); const id = e.dataTransfer.getData("text/x-pdoc"); if (!id) return; e.preventDefault(); moveDoc(id, path); });
+  }
+  const FOPEN_KEY = "signage-print-folders-open";
+  const fopen = (() => { try { return JSON.parse(localStorage.getItem(FOPEN_KEY) || "{}"); } catch (e) { return {}; } })();
+  function renderNav() {
+    const nav = document.getElementById("hnav"), cur = DOCS && S.hq ? null : normF(S.hf);
+    let h = `<div class="nh">Ordner</div><div class="hf${cur === "" ? " on" : ""}" data-f=""><svg class="i s fo" style="color:var(--ui-muted)"><use href="#i-grid"/></svg><span class="fn">Alle Dokumente</span><span class="cnt">${Object.keys(DOCS).length}</span></div>`;
+    const tree = (parent, depth) => {
+      for (const p of subF(parent)) {
+        const kids = subF(p).length > 0, open = !!fopen[p] || (cur || "").startsWith(p + "/");
+        h += `<div class="hf${cur === p ? " on" : ""}" data-f="${esc(p)}" style="padding-left:${8 + depth * 14}px" title="Dokumente hierher ziehen = verschieben · Rechtsklick = Menü">
+          <span class="chv${open ? " open" : ""}${kids ? "" : " none"}" data-chv="${esc(p)}"><svg class="i"><use href="#i-chev"/></svg></span>
+          <svg class="i fo"><use href="#i-folder"/></svg><span class="fn">${esc(fName(p))}</span><span class="cnt">${docsIn(p, true).length}</span></div>`;
+        if (open && kids) tree(p, depth + 1);
+      }
+    };
+    tree("", 0);
+    nav.innerHTML = h;
+    nav.querySelectorAll(".hf").forEach((el) => {
+      const p = el.dataset.f;
+      el.onclick = () => openFolder(p);
+      el.oncontextmenu = (ev) => folderMenu(ev, p);
+      dropTarget(el, p);
+    });
+    nav.querySelectorAll("[data-chv]").forEach((c) => { c.onclick = (ev) => {
+      ev.stopPropagation(); const p = c.dataset.chv;
+      if (fopen[p] || (S.hf || "").startsWith(p + "/")) { delete fopen[p]; if ((S.hf || "").startsWith(p + "/")) S.hf = p; } else fopen[p] = 1;
+      try { localStorage.setItem(FOPEN_KEY, JSON.stringify(fopen)); } catch (e) { /* egal */ }
+      renderNav(); renderGrid();
+    }; });
+    nav.oncontextmenu = (ev) => { if (!ev.target.closest(".hf")) folderMenu(ev, ""); };
+  }
+  function renderHead() {
+    const el = document.getElementById("hhead"), cur = normF(S.hf);
+    if (cur && !allFolders().includes(cur)) S.hf = "";
+    const parts = normF(S.hf) ? normF(S.hf).split("/") : [];
+    el.innerHTML = `${parts.length ? `<div class="crumbs"><a data-c="">Alle Dokumente</a>${parts.map((n, i) => `<span>›</span><a data-c="${esc(parts.slice(0, i + 1).join("/"))}">${esc(n)}</a>`).join("")}</div>` : ""}
+      <h2><svg class="i"><use href="#${parts.length ? "i-folder" : "i-grid"}"/></svg>${esc(parts.length ? parts[parts.length - 1] : "Alle Dokumente")}</h2>
+      <input type="search" id="hq" placeholder="Suchen (Name, Ordner) …" value="${esc(S.hq || "")}">
+      <button class="btn" id="hNewF"><svg class="i s"><use href="#i-fplus"/></svg>Neuer Ordner</button>
+      ${parts.length ? `<button class="tb" id="hRenF" title="Ordner umbenennen"><svg class="i s"><use href="#i-text"/></svg></button><button class="tb" id="hDelF" title="Ordner löschen"><svg class="i s"><use href="#i-trash"/></svg></button>` : ""}`;
+    el.querySelectorAll("[data-c]").forEach((a) => { a.onclick = () => openFolder(a.dataset.c); dropTarget(a, a.dataset.c); });
+    el.querySelector("#hq").oninput = (e) => { S.hq = e.target.value; renderNav(); renderGrid(); };
+    el.querySelector("#hNewF").onclick = () => newFolderDlg(normF(S.hf));
+    const rf = el.querySelector("#hRenF"); if (rf) rf.onclick = () => renameFolder(normF(S.hf));
+    const df = el.querySelector("#hDelF"); if (df) df.onclick = () => deleteFolder(normF(S.hf));
+  }
   function renderHome() {
-    const el = document.getElementById("dgrid"), docs = Object.values(DOCS).sort((a, b) => a.name.localeCompare(b.name, "de"));
-    el.innerHTML = docs.length ? docs.map((d) => `<div class="dcard" data-d="${d.id}">
+    if (!document.getElementById("hnav")) return;
+    renderHead(); renderNav(); renderGrid();
+  }
+  function renderGrid() {
+    const el = document.getElementById("dgrid"), cur = normF(S.hf), q = (S.hq || "").trim().toLowerCase();
+    const byName = (a, b) => ciCmp(a.name, b.name);
+    const docs = q ? Object.values(DOCS).filter((d) => d.name.toLowerCase().includes(q) || normF(d.folder).toLowerCase().includes(q)).sort((a, b) => ciCmp(normF(a.folder), normF(b.folder)) || byName(a, b))
+      : docsIn(cur, false).sort(byName);
+    const folders = q ? [] : subF(cur);
+    const fHtml = folders.map((p) => `<div class="fcard" data-fc="${esc(p)}" title="Öffnen · Dokumente hierher ziehen = verschieben · Rechtsklick = Menü"><svg class="i"><use href="#i-folder"/></svg><div><b>${esc(fName(p))}</b><span>${docsIn(p, true).length} Dokument${docsIn(p, true).length === 1 ? "" : "e"}${subF(p).length ? ` · ${subF(p).length} Ordner` : ""}</span></div></div>`).join("");
+    const dHtml = docs.map((d) => `<div class="dcard" data-d="${d.id}" draggable="true">
       <button class="th" data-open title="Bearbeiten">${thumb(d)}</button>
-      <div class="inf" data-open><b>${esc(d.name)}</b><span>${esc(docInfo(d))}<br>${d.blocks.filter((b) => b.t !== "break").length} Blöcke</span></div>
+      <div class="inf" data-open><b>${esc(d.name)}</b><span>${esc(docInfo(d))}<br>${d.blocks.filter((b) => b.t !== "break").length} Blöcke</span>${q && normF(d.folder) ? `<span class="fpath">${esc(fLabel(d.folder))}</span>` : ""}</div>
       <div class="act"><button class="tb txt" data-open><svg class="i s"><use href="#i-edit"/></svg>Bearbeiten</button><div class="spacer"></div>
+        <button class="tb" data-mv title="In Ordner verschieben"><svg class="i s"><use href="#i-folder"/></svg></button>
         <button class="tb" data-ren title="Umbenennen"><svg class="i s"><use href="#i-text"/></svg></button>
         <button class="tb" data-dup title="Duplizieren"><svg class="i s"><use href="#i-copy"/></svg></button>
-        <button class="tb" data-del title="Löschen"><svg class="i s"><use href="#i-trash"/></svg></button></div></div>`).join("")
-      : `<div class="hempty">Noch kein Dokument – „Neues Dokument“ anlegen.</div>`;
+        <button class="tb" data-del title="Löschen"><svg class="i s"><use href="#i-trash"/></svg></button></div></div>`).join("");
+    el.innerHTML = fHtml + dHtml || `<div class="hempty">${q ? "Nichts gefunden." : Object.keys(DOCS).length ? "Dieser Ordner ist leer – Dokumente hierher ziehen oder „Neues Dokument“ anlegen." : "Noch kein Dokument – „Neues Dokument“ anlegen."}</div>`;
+    el.querySelectorAll("[data-fc]").forEach((c) => { const p = c.dataset.fc; c.onclick = () => openFolder(p); c.oncontextmenu = (ev) => folderMenu(ev, p); dropTarget(c, p); });
     el.querySelectorAll(".dcard").forEach((c) => {
       const id = c.dataset.d, d = DOCS[id];
+      c.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-pdoc", id); e.dataTransfer.effectAllowed = "move"; c.style.opacity = .5; });
+      c.addEventListener("dragend", () => { c.style.opacity = ""; });
       c.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => openDoc(id); });
+      c.querySelector("[data-mv]").onclick = () => moveDlg(d);
       c.querySelector("[data-dup]").onclick = () => { const nd = clone(d); nd.id = newId("pd_"); nd.name += " (Kopie)"; DOCS[nd.id] = nd; pending.add(nd.id); flush(); renderHome(); };
-      c.querySelector("[data-ren]").onclick = () => {
-        const bk = dlg("Umbenennen", `<label class="f"><span>Name</span><input type="text" value="${esc(d.name)}"></label>`, [["Abbrechen"], ["Speichern", "primary", (back) => {
-          const v = back.querySelector("input").value.trim(); if (!v) return; d.name = v; pending.add(id); flush(); renderHome(); }]]);
-        const inp = bk.querySelector("input"); inp.focus(); inp.select();
-        inp.onkeydown = (ev) => { if (ev.key === "Enter") bk.querySelector(".mf .primary").click(); };
-      };
+      c.querySelector("[data-ren]").onclick = () => askName("Umbenennen", "Name", d.name, "", (v) => { v = v.trim(); if (!v) return false; d.name = v; pending.add(id); flush(); renderHome(); });
       c.querySelector("[data-del]").onclick = () => {
         if (!confirm(`Dokument „${d.name}“ löschen?`)) return;
         delete DOCS[id]; delete HIST[id]; pending.delete(id);
@@ -3240,6 +3417,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         renderHome();
       };
     });
+    if (!q) dropTarget(el, cur);
   }
   function newDocDlg() {
     const bk = dlg("Neues Dokument", `<label class="f"><span>Name</span><input type="text" data-n value="Speisekarte"></label>
@@ -3249,6 +3427,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       const name = back.querySelector("[data-n]").value.trim() || "Neues Dokument", pk = back.querySelector("[data-p]").value;
       const d = back.querySelector("[data-fill]").checked ? defaultDoc(name, pk) : mkDoc(name, pk, []);
       if (d.blocks.length) { const prev = S.doc; S.doc = d.id; DOCS[d.id] = d; d.blocks.forEach((b) => { if (TPL_TYPES.includes(b.t)) applyTpl(b); }); S.doc = prev; }
+      if (normF(S.hf)) d.folder = normF(S.hf);
       DOCS[d.id] = d; pending.add(d.id); flush(); openDoc(d.id);
     }]]);
     bk.querySelector("[data-n]").select();

@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b22** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b23** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -76,6 +76,9 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   Panelhöhe aus dem sichtbaren Bereich, HA polstert das Panel selbst um Notch/Home-Indikator).
 - b22: Druckeditor-Block „Tischaufsteller-Karte“ (`t: "tent"`, Felder `ttag`, `text`, `sub`, `tfs`, `sfs`, `tcol`, `tagcol`,
   `icon`, `cw`, `ch`, `nocut`) und Format `tent` (2 Karten 12 × 10 cm je A4, obere Hälfte auf dem Kopf).
+- b23: Druckeditor-Übersicht mit Ordnern (Baum links, Kacheln, Brotkrumen, Ziehen/Ablegen, Verschieben-Dialog,
+  Umbenennen/Löschen – Dokumente wandern beim Löschen eine Ebene hoch). Dokument: `folder: "A/B"`;
+  leere Ordner in `pd__settings.folders`. Neue Dokumente landen im offenen Ordner.
 - Daten (12.–14.12.): Allergen-**Entwurf** für alle Produkte, Tags Schwein/Fisch/Meeresfrüchte mit Icons
   und Farben, Tippfehler/Italienisch korrigiert, Übersetzungen, Layout „Klassisch - Offene Weine (Foto links)“,
   „hausgemachtes Brot“ bei Burgern entfernt.
