@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b20** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b21** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -72,6 +72,8 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   mitgeschickte Felder zusammen; z. B. Tag-Position „Direkt nach dem Namen“ sprang beim Öffnen auf „Rechtsbündig“ zurück).
 - b20: Leseansicht der Druckkarten für „Signage Handy“ (Karte → „Druckkarten ansehen“): `print-editor.js` mit
   `/restaurant-signage-print?view=<id>` – nur ansehen, Dokument wählen, Deutsch/Englisch, Hell/Dunkel, Zoom; speichert nichts.
+- b21: Signage Handy scrollt am iPhone nur innen (Schalter-Kästchen ohne Bezugsrahmen vergrößerten die Seite;
+  Panelhöhe aus dem sichtbaren Bereich, HA polstert das Panel selbst um Notch/Home-Indikator).
 - Daten (12.–14.12.): Allergen-**Entwurf** für alle Produkte, Tags Schwein/Fisch/Meeresfrüchte mit Icons
   und Farben, Tippfehler/Italienisch korrigiert, Übersetzungen, Layout „Klassisch - Offene Weine (Foto links)“,
   „hausgemachtes Brot“ bei Burgern entfernt.
