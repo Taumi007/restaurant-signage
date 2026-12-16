@@ -4,7 +4,7 @@ import { renderLayout, renderToCanvas, FIELDS, loadFonts, categoryFields } from 
 import { usedTags } from "./tags.js";
 import { PRINT_SIZES, PRINT_DPI, printSizeKey, mm, toMm } from "./print-templates.js";
 import { qrPayload, qrSuggestions, QR_FIELDS } from "./qr.js";
-import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_RATE, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
+import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 
 const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste", tags: "Tags", qr: "QR-Code", video: "Video" };
 const SIZE_PRESETS = [

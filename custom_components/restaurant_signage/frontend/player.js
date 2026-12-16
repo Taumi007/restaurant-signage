@@ -31,7 +31,7 @@ let vidSlide = null;
 let fxRun = null;
 let fxKey = "";
 let renderScale = 1;
-let stateTimer = null;
+
 let paused = false;
 let history = [];   // shown slides [{index, layout}] for the back key
 let pauseBox, infoBox;
@@ -320,7 +320,7 @@ async function pollState() {
     } else if (needsReload && !sockOpen) refreshNow();
   } catch (e) { /* offline – keep playing */ }
   const interval = ((playlist && playlist.settings && playlist.settings.poll_interval) || 20) * 1000;
-  stateTimer = setTimeout(pollState, interval);
+  setTimeout(pollState, interval);
 }
 
 function debug(text) { if (debugBox) debugBox.textContent = text; }

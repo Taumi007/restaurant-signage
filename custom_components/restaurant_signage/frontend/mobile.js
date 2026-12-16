@@ -1,6 +1,6 @@
 // Restaurant Signage – Smartphone-Seite: Bedienung der Fernseher, Speisekarte, Kalender, Öffnungszeiten, Medien.
 // Eigene, schlanke Oberfläche für kleine Bildschirme (kein Layout- oder Druckkarten-Editor).
-import { h, icon, I, toast, clone } from "./ui.js";
+import { h, icon, I, toast, clone, fmtDate } from "./ui.js";
 import { formatPrice, formatNumber, plannedPrices, num_ } from "./prices.js";
 import { uploadFiles, isVideoFile, fmtDur, UPLOAD_STYLE } from "./upload.js";
 
@@ -17,7 +17,6 @@ const DURATIONS = [["10", "10 Minuten"], ["30", "30 Minuten"], ["60", "1 Stunde"
 
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const todayIso = () => isoDate(new Date());
-const fmtDate = (s) => { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d}.${m}.${y}`; };
 const dayLabel = (iso) => { const [y, m, d] = iso.split("-").map(Number); const dt = new Date(y, m - 1, d); return `${["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][dt.getDay()]}, ${fmtDate(iso)}`; };
 const specialIntervals = (x) => ((x.intervals || []).length ? x.intervals.filter((iv) => iv.open && iv.close) : x.open && x.close ? [{ open: x.open, close: x.close }] : []);
 const numTxt = (v) => (v === null || v === undefined || v === "" ? "" : String(v).replace(".", ","));

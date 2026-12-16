@@ -214,7 +214,6 @@ class Signage:
             # a seed makes shuffle / insertions repeatable: gallery and preview player show the same order
             rng = random.Random(seed) if seed else None
             result = engine.build_playlist(self.data, display, at, URL_MEDIA, rng=rng, power_on=None, manual=manual)
-            group = next((g for g in self.data["groups"] if g.get("id") == display.get("group_id")), None)
             result["preview"] = {
                 "at": at.isoformat(), "open": engine.is_open(self.data["settings"], at),
                 "power": engine.display_desired_power(self.data, display, at),

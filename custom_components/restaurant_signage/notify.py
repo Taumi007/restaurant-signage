@@ -280,7 +280,6 @@ class Notifier:
             self.sig.store.save(bump=False)
 
     def _track_displays(self) -> None:
-        now = time.time()
         for d in self.sig.data["displays"]:
             if self.sig.is_online(d["id"]):
                 self._offline_since.pop(d["id"], None)

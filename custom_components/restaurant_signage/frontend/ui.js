@@ -396,6 +396,13 @@ export function confirmBox(root, message) {
 
 export function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
+/** "2026-12-24" -> "24.12.2026" */
+export function fmtDate(s) { if (!s) return ""; const [y, m, d] = String(s).split("-"); return `${d}.${m}.${y}`; }
+
+/** localStorage (JSON) that never throws: private mode, blocked storage, broken values. */
+export function lsGet(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch (e) { return fallback; } }
+export function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* private mode / full */ } }
+
 export function fmtBytes(b) {
   if (!b && b !== 0) return "";
   if (b < 1024) return b + " B";

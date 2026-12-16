@@ -1,12 +1,12 @@
 // Restaurant Signage – admin panel (Home Assistant custom panel).
 import {
   h, field, text, num, sel, check, color, multiCheck, btn, iconBtn, I, modal, toast, confirmBox, copyText, clone, fmtBytes, STYLE, setPalette,
-  contextMenu, withMenu, tagInput, setDirty, ACT, icoBtn, ii, icon, FONT_WEIGHTS, weightLabel,
+  contextMenu, withMenu, tagInput, setDirty, icoBtn, ii, icon, FONT_WEIGHTS, weightLabel, lsGet, lsSet, fmtDate,
 } from "./ui.js";
 import { renderToCanvas, renderLayout, renderMedia, loadFonts, makeZip, overlaysFor, overlayMode, setOpening, englishItemFields, categoryFields } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
 import { printTemplates, toMm } from "./print-templates.js";
-import { tagList as tagsOfV, tagKey, tagStyle, tagItems, usedTags as usedTagsOf, mdiPath, TAG_ICON_HINTS } from "./tags.js";
+import { tagStyle, tagItems, usedTags as usedTagsOf, mdiPath, TAG_ICON_HINTS } from "./tags.js";
 import { num_, priceHist, priceEntryAt, plannedPrices as plannedAt, formatPrice, PRICE_FROM } from "./prices.js";
 import { openPhotoEditor, ORIGINAL_URL } from "./photo-editor.js";
 import { isVideoFile, fmtDur, uploadFiles, UPLOAD_STYLE } from "./upload.js";
@@ -30,7 +30,7 @@ class SignagePanel extends HTMLElement {
   constructor() {
     super();
     this.root = this.attachShadow({ mode: "open" });
-    this.tab = localStorage.getItem("signage_tab") || "overview";
+    try { this.tab = localStorage.getItem("signage_tab") || "overview"; } catch (e) { this.tab = "overview"; }
     this.data = null;
     this.status = null;
     this.editor = null;
@@ -459,7 +459,7 @@ class SignagePanel extends HTMLElement {
     this.closeEditor();
     if (t === "presentations" && this.tab === "presentations") { this.presId = null; this.dirtyCheck = null; }
     this.tab = t;
-    localStorage.setItem("signage_tab", t);
+    try { localStorage.setItem("signage_tab", t); } catch (e) { /* private mode */ }
     this.render();
     this.main.scrollTop = 0;
   }
@@ -693,13 +693,11 @@ class SignagePanel extends HTMLElement {
    * Column choice and sort order are remembered per table (localStorage, per browser).
    */
   smartTable(key, cols, rows, opts = {}) {
-    const ls = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
-    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
     const KC = `signage_tbl_${key}_cols`, KS = `signage_tbl_${key}_sort`;
     const defaults = cols.filter((c) => !c.hidden).map((c) => c.k);
-    let shownKeys = ls(KC, defaults).filter((k) => cols.some((c) => c.k === k));
+    let shownKeys = lsGet(KC, defaults).filter((k) => cols.some((c) => c.k === k));
     for (const c of cols) if (c.fixed && !shownKeys.includes(c.k)) shownKeys.push(c.k);
-    let sortBy = ls(KS, { k: "", dir: 1 });
+    let sortBy = lsGet(KS, { k: "", dir: 1 });
     const empty = (v) => v === null || v === undefined || v === "";
     const cmp = (x, y) => {
       if (empty(x)) return empty(y) ? 0 : 1;
@@ -858,8 +856,6 @@ class SignagePanel extends HTMLElement {
     for (const k of FKEYS) if (!Array.isArray(f[k])) f[k] = [];
     // planned price changes: one option per date (valid_from in the future), "__none" = nothing planned
     const plannedKeys = (i) => { const d = plannedPrices(i).map((e) => e.valid_from); return d.length ? d : ["__none"]; };
-    const ls = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
-    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
     const hasPhoto = (i) => !!(i.image_id && this.mediaById(i.image_id));
     const tagsOf = (i) => String(i.tags || "").split(/[,;]/).map((t) => t.trim()).filter(Boolean);
     const badgeOf = (i) => String(i.badge || "").trim();
@@ -923,14 +919,14 @@ class SignagePanel extends HTMLElement {
         cell: (i) => h("input", { type: "checkbox", checked: i.active !== false, onchange: (e) => this.save("items", { id: i.id, active: e.target.checked }) }) },
     ];
     const DEFAULT_COLS = ["photo", "name", "category", "price", "price2", "allergens", "tags", "badge", "where", "active"];
-    let cols = ls("signage_item_cols", DEFAULT_COLS).filter((k) => COLS.some((c) => c.k === k));
+    let cols = lsGet("signage_item_cols", DEFAULT_COLS).filter((k) => COLS.some((c) => c.k === k));
     // 1.27.0b3: "2. Preis" is shown by default – add it once to column sets saved before
-    if (ls("signage_item_cols_v", 0) < 2) {
+    if (lsGet("signage_item_cols_v", 0) < 2) {
       if (!cols.includes("price2")) cols.splice(cols.includes("price") ? cols.indexOf("price") + 1 : cols.length, 0, "price2");
-      try { localStorage.setItem("signage_item_cols", JSON.stringify(cols)); localStorage.setItem("signage_item_cols_v", "2"); } catch (e) { /* ignore */ }
+      lsSet("signage_item_cols", cols); lsSet("signage_item_cols_v", 2);
     }
     if (!cols.includes("name")) cols.unshift("name");
-    let sortBy = ls("signage_item_sort", { k: "", dir: 1 });
+    let sortBy = lsGet("signage_item_sort", { k: "", dir: 1 });
 
     // ---------------------------------------------------------------- filtering
     const matches = (i, skip) => {
@@ -1045,7 +1041,7 @@ class SignagePanel extends HTMLElement {
 
     // ---------------------------------------------------------------- navigator
     const nav = h("div", { class: "card mnav" });
-    const open = this.itemNavOpen = this.itemNavOpen || ls("signage_item_nav_open", {});
+    const open = this.itemNavOpen = this.itemNavOpen || lsGet("signage_item_nav_open", {});
     const count = (pred) => this.data.items.filter(pred).length;
     const pick = (type, category) => { f.type = type; f.category = category; this.render(); };
     const TYPE_ICON = { food: "M8.1 13.34l2.83-2.83L3.91 3.5a4 4 0 000 5.66l4.19 4.18m6.78-1.81c1.53.71 3.68.21 5.27-1.38 1.91-1.91 2.28-4.65.81-6.12-1.46-1.46-4.2-1.1-6.12.81-1.59 1.59-2.09 3.74-1.38 5.27L3.7 19.87l1.41 1.41L12 14.41l6.88 6.88 1.41-1.41L13.41 13l1.47-1.47z",
@@ -1259,7 +1255,7 @@ class SignagePanel extends HTMLElement {
         .filter((i) => (!f.category || i.category === f.category) && (!f.type || this.itemType(i) === f.type) && (!q || i.name.toLowerCase().includes(q)))
         .sort((a, b) => (this.catSort(a.category) - this.catSort(b.category)) || ((a.sort || 0) - (b.sort || 0)) || a.name.localeCompare(b.name, "de"));
       // sortable headers (like the product table); empty values always last
-      if (!this.priceSort) { try { this.priceSort = JSON.parse(localStorage.getItem("signage_price_sort")) || null; } catch (e) { /* ignore */ } }
+      if (!this.priceSort) this.priceSort = lsGet("signage_price_sort", null);
       const ps = this.priceSort || { k: "", dir: 1 };
       const SK = {
         name: (i) => i.name || "", cat: (i) => [this.catSort(i.category), i.sort || 0],
@@ -1292,7 +1288,7 @@ class SignagePanel extends HTMLElement {
       listBox.appendChild(h("table", { class: "pricetab itemtab" },
         h("tr", null, HEAD.map(([t, k]) => (k ? h("th", { class: "sortable" + (ps.k === k ? " on" : ""), title: "Klicken zum Sortieren", onclick: () => {
           this.priceSort = ps.k !== k ? { k, dir: 1 } : ps.dir === 1 ? { k, dir: -1 } : { k: "", dir: 1 };
-          try { localStorage.setItem("signage_price_sort", JSON.stringify(this.priceSort)); } catch (e) { /* ignore */ }
+          lsSet("signage_price_sort", this.priceSort);
           draw();
         } }, t, ps.k === k ? h("span", { class: "sarr" }, iconSvg(ps.dir === 1 ? I.up : I.down)) : null) : h("th", null, t)))),
         items.map((i) => {
@@ -2241,8 +2237,6 @@ class SignagePanel extends HTMLElement {
     if (typeof f.folder !== "string") f.folder = "";
     if (typeof f.q !== "string") f.q = "";
     if (f.folder && (!f.purpose || !this.layoutFolders(f.purpose).includes(f.folder))) f.folder = "";
-    const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
-    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
     const rerender = () => this.render();
     const openFolder = (path) => { f.folder = path; this.render(); };
     const folderMenu = (purpose, path) => [
@@ -2633,8 +2627,6 @@ class SignagePanel extends HTMLElement {
     const f = this.presFilter = this.presFilter || { folder: "", q: "" };
     if (f.folder && !this.folders("presentations", "").includes(f.folder)) f.folder = "";
     if (!["grid", "list"].includes(this.presView)) this.presView = "grid";
-    const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
-    const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
     const rerender = () => this.render();
     const openFolder = (path) => { f.folder = path; this.render(); };
     const C = "presentations", S = "";
@@ -4850,7 +4842,6 @@ function hoursPhrase(ivs) {
   return p.length < 3 ? p.join(" und ") : p.slice(0, -1).join(", ") + " und " + p.at(-1);
 }
 function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
-function fmtDate(s) { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d}.${m}.${y}`; }
 /** Does an event switch TVs on / off (any group)? */
 function evPower(e) {
   const pg = e.target_default ? [e.target_default.power, ...(e.targets || []).map((r) => r.power)].filter(Boolean)

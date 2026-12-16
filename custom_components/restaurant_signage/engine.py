@@ -832,7 +832,6 @@ def build_playlist(
     rng = rng or random.Random()
     settings = data["settings"]
     group = _by_id(data.get("groups", []), display.get("group_id"))
-    group_id = group["id"] if group else None
     events = display_events(data, now, display)
     themes = active_themes(events)
     today = now.date()
