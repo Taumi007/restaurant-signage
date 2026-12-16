@@ -495,8 +495,10 @@ class SignageMobile extends HTMLElement {
   }
   // Druckdokumente aus dem Druckkarten-Editor (ohne den Eintrag mit den Editor-Einstellungen)
   printDocs() {
+    // nach Ordner (oberste Ebene zuerst), dann Name – Ordner wie im Druckkarten-Editor
+    const cmp = (a, b) => String(a || "").localeCompare(String(b || ""), "de", { sensitivity: "base", numeric: true });
     return (this.data.print_docs || []).filter((d) => d.id !== "pd__settings" && d.kind !== "settings")
-      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "de"));
+      .sort((a, b) => (!!a.folder - !!b.folder) || cmp(a.folder, b.folder) || cmp(a.name, b.name));
   }
   // Öffnet ein Dokument in der Leseansicht des Druckkarten-Editors (nur ansehen, Sprache, Hell/Dunkel)
   openPrintDoc(id) {
@@ -505,12 +507,20 @@ class SignageMobile extends HTMLElement {
   }
   printDocsSheet() {
     let dlg = null;
-    const body = h("div", { class: "card flush" }, this.printDocs().map((d) =>
-      h("div", { class: "irow", onclick: () => { dlg.close(); this.openPrintDoc(d.id); } },
-        h("div", { class: "th empty" }, icon(I.print)),
-        h("div", { class: "grow" }, h("div", { class: "iname" }, d.name || "(ohne Name)"),
-          h("div", { class: "isub" }, `${d.w} × ${d.h} mm${d.cols > 1 ? ` · ${d.cols} Spalten` : ""}`)),
-        icon(I.chev))));
+    const groups = new Map();
+    for (const d of this.printDocs()) {
+      const f = String(d.folder || "").split("/").map((x) => x.trim()).filter(Boolean).join(" › ");
+      if (!groups.has(f)) groups.set(f, []);
+      groups.get(f).push(d);
+    }
+    const body = h("div", null, [...groups].map(([f, docs]) => h("div", { style: { marginBottom: "14px" } },
+      f ? h("div", { class: "lbl", style: { display: "flex", alignItems: "center", gap: "6px", margin: "0 2px 6px" } }, icon(I.folder), f) : null,
+      h("div", { class: "card flush" }, docs.map((d) =>
+        h("div", { class: "irow", onclick: () => { dlg.close(); this.openPrintDoc(d.id); } },
+          h("div", { class: "th empty" }, icon(I.print)),
+          h("div", { class: "grow" }, h("div", { class: "iname" }, d.name || "(ohne Name)"),
+            h("div", { class: "isub" }, `${d.w} × ${d.h} mm${d.cols > 1 ? ` · ${d.cols} Spalten` : ""}`)),
+          icon(I.chev)))))));
     dlg = this.sheet("Druckkarten", h("div", null, h("p", { class: "muted small" }, "Nur ansehen – bearbeitet wird am PC im Druckkarten-Editor."), body));
   }
   itemRow(it) {

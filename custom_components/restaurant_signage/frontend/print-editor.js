@@ -3219,8 +3219,13 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     deskNote();
     const d = doc();
     if (RO) {
-      const docs = Object.values(DOCS).sort((a, b) => a.name.localeCompare(b.name, "de"));
-      document.getElementById("docTitle").innerHTML = `<select id="roDoc" aria-label="Dokument">${docs.map((x) => `<option value="${esc(x.id)}"${x.id === d.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
+      // nach Ordnern gruppiert (oberste Ebene zuerst)
+      const grp = new Map();
+      for (const x of Object.values(DOCS).sort((a, b) => (!!a.folder - !!b.folder) || ciCmp(normF(a.folder), normF(b.folder)) || ciCmp(a.name, b.name))) {
+        const f = fLabel(x.folder || ""); if (!grp.has(f)) grp.set(f, []); grp.get(f).push(x);
+      }
+      const opt = (x) => `<option value="${esc(x.id)}"${x.id === d.id ? " selected" : ""}>${esc(x.name)}</option>`;
+      document.getElementById("docTitle").innerHTML = `<select id="roDoc" aria-label="Dokument">${[...grp].map(([f, xs]) => f ? `<optgroup label="${esc(f)}">${xs.map(opt).join("")}</optgroup>` : xs.map(opt).join("")).join("")}</select>`;
       document.documentElement.dataset.theme = S.mode === "dark" ? "dark" : "light";
     } else document.getElementById("docTitle").innerHTML = `<span>${esc(d.name)}</span><small>${esc(docInfo(d))}</small>`;
     document.getElementById("directBtn").style.display = d.direct && d.direct.on ? "" : "none";
