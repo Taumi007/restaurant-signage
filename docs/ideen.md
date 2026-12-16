@@ -47,4 +47,4 @@ Offene Wünsche, die noch nicht umgesetzt sind.
 - Tischaufsteller-Karten 12 × 10 cm (gefaltet, beidseitig lesbar) im Druckeditor (1.30.0b22).
 - Ordner für Dokumente in der Druckeditor-Übersicht (1.30.0b23).
 - Tischaufsteller zweisprachig (DE/EN je nach Ansicht oben) und Tag-Text als Basis (1.30.0b24).
-- Gäste-Speisekarte fürs Handy (geheime Adresse, Proxy der Website, siehe docs/gaeste-speisekarte.md) und Druckkarten nach Ordnern am Handy (1.30.0b25, noch nicht veröffentlicht).
+- Gäste-Speisekarte fürs Handy (geheime Adresse, Proxy der Website, siehe docs/gaeste-speisekarte.md) und Druckkarten nach Ordnern am Handy (1.30.0b25).

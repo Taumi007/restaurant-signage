@@ -4322,7 +4322,7 @@ class SignagePanel extends HTMLElement {
   // Öffentliche Seite für das Handy der Gäste. Nur mit geheimem Schlüssel erreichbar; die Restaurant-Website
   // reicht sie per Proxy weiter (Anleitung: docs/gaeste-speisekarte.md), damit die HA-Adresse geheim bleibt.
   guestSettings(s, mark, sec) {
-    const g = s.guest_menu = Object.assign({ enabled: false, key: "", exclude_cats: [], hide_tags: ["nicht auf Speisekarte"], images: true }, s.guest_menu || {});
+    const g = s.guest_menu = Object.assign({ enabled: false, key: "", exclude_cats: [], hide_tags: ["nicht auf Speisekarte"], images: true, logo: "" }, s.guest_menu || {});
     const newKey = () => {
       const b = crypto.getRandomValues(new Uint8Array(24));
       return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -4353,6 +4353,10 @@ class SignagePanel extends HTMLElement {
       h("div", { class: "multicheck", style: { flexDirection: "column", alignItems: "flex-start", gap: "8px" } },
         check(g, "enabled", "Gäste-Speisekarte aktiv", { onChange: (on) => { if (on && !g.key) { g.key = newKey(); drawLink(); } mark(); } }),
         check(g, "images", "Produktfotos zeigen", { onChange: mark })),
+      h("div", { class: "grid2", style: { marginTop: "10px" } },
+        field("Logo in der Kopfzeile", sel(g, "logo", [["", "kein Logo – Restaurantname anzeigen"],
+          ...this.data.media.filter((m) => m.kind !== "video" && m.kind !== "font" && m.optimized).sort((a, b) => String(a.name).localeCompare(String(b.name), "de")).map((m) => [m.id, m.name || m.id])], { onChange: mark }),
+          "Ein Bild aus den Medien. Die Kopfzeile wird dann hell, damit dunkle Logos lesbar sind.")),
       sec("Adresse"),
       linkBox,
       sec("Kategorien ausblenden"),

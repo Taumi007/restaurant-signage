@@ -3356,7 +3356,12 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   function dropTarget(el, path) {
     el.addEventListener("dragover", (e) => { if (![...e.dataTransfer.types].includes("text/x-pdoc")) return; e.preventDefault(); el.classList.add("over"); });
     el.addEventListener("dragleave", () => el.classList.remove("over"));
-    el.addEventListener("drop", (e) => { el.classList.remove("over"); const id = e.dataTransfer.getData("text/x-pdoc"); if (!id) return; e.preventDefault(); moveDoc(id, path); });
+    el.addEventListener("drop", (e) => {
+      el.classList.remove("over");
+      const id = e.dataTransfer.getData("text/x-pdoc"), to = typeof path === "function" ? path() : path;
+      if (!id || to === null) return;
+      e.preventDefault(); e.stopPropagation(); moveDoc(id, to);
+    });
   }
   const FOPEN_KEY = "signage-print-folders-open";
   const fopen = (() => { try { return JSON.parse(localStorage.getItem(FOPEN_KEY) || "{}"); } catch (e) { return {}; } })();
@@ -3440,7 +3445,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         renderHome();
       };
     });
-    if (!q) dropTarget(el, cur);
+    // Raster bleibt bestehen und wird nur neu befüllt: Ablegen-Empfänger nur einmal anhängen, Ziel ist der offene Ordner
+    if (!el.dataset.drop) { el.dataset.drop = "1"; dropTarget(el, () => (S.hq ? null : normF(S.hf))); }
   }
   function newDocDlg() {
     const bk = dlg("Neues Dokument", `<label class="f"><span>Name</span><input type="text" data-n value="Speisekarte"></label>

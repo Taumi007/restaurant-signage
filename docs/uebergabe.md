@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b24** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b25** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -81,9 +81,10 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   leere Ordner in `pd__settings.folders`. Neue Dokumente landen im offenen Ordner.
 - b24: Tischaufsteller übernehmen den Tag-Namen (früherer Platzhalter „Text“ zählt als leer, Tag-Wechsel räumt
   alten Tag-Text weg); Option `bi` = zweisprachig (oben Ansichtssprache, darunter die andere, Größe `sfs`, Standard 24 pt).
-- Auf `wip/print-editor`, noch nicht veröffentlicht: Gäste-Speisekarte (`guest.py`, `frontend/guest.html`, Einstellungen →
+- b25: Gäste-Speisekarte (`guest.py`, `frontend/guest.html`, Einstellungen →
   Gäste-Speisekarte, Anleitung `docs/gaeste-speisekarte.md`, PHP-Proxy-Vorlage `docs/gaeste-speisekarte-proxy/`);
-  Druckkarten am Handy und in der Leseansicht nach Ordnern gruppiert.
+  mit Aktionspreisen wie auf den Fernsehern, Logo und „Heute geöffnet“; Druckkarten am Handy und in der Leseansicht
+  nach Ordnern gruppiert; Ablegen im Ordnerraster des Druckeditors nur noch einmal verbunden.
 - Daten (12.–14.12.): Allergen-**Entwurf** für alle Produkte, Tags Schwein/Fisch/Meeresfrüchte mit Icons
   und Farben, Tippfehler/Italienisch korrigiert, Übersetzungen, Layout „Klassisch - Offene Weine (Foto links)“,
   „hausgemachtes Brot“ bei Burgern entfernt.

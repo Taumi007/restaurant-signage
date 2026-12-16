@@ -4,6 +4,10 @@ Eine Speisekarte fürs Handy, z. B. per QR-Code am Tisch: Speisen und Getränke 
 (mit Erklärung) und Preisen, Deutsch/Englisch, Suche und Tag-Filter. Die Daten kommen live aus der Integration –
 eine Preisänderung ist sofort auch hier sichtbar (geplante Preise ab ihrem Datum).
 
+Läuft im Kalender eine Aktion mit Aktionspreis, zeigt die Seite denselben Preis wie die Fernseher (Normalpreis
+durchgestrichen, Hinweis mit der Bezeichnung der Aktion). Oben steht, ob heute geöffnet ist (mit Zeiten bzw. Grund
+eines Sondertags); auf Wunsch mit Logo statt Restaurantname.
+
 Es erscheint, was auch gedruckt würde: aktive Produkte, nicht „nur Fernseher“, in der Saison. Zusätzlich lassen
 sich Kategorien und Produkte mit bestimmten Tags ausblenden (Standard: Tag „nicht auf Speisekarte“).
 
@@ -79,4 +83,4 @@ nie mit der geheimen Home-Assistant-Adresse.
   `Cache-Control` 60 s (Daten) bzw. 1 Tag (Fotos).
 - `frontend/guest.html`: eine Datei mit CSS und JS, ohne externe Abhängigkeiten. Sprache wird im Browser gemerkt
   (Standard: Handy-Sprache), Hell/Dunkel folgt dem Handy.
-- Einstellungen: `settings.guest_menu` = `{enabled, key, exclude_cats, hide_tags, images}`.
+- Einstellungen: `settings.guest_menu` = `{enabled, key, exclude_cats, hide_tags, images, logo}`.

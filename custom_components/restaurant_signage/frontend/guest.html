@@ -17,8 +17,20 @@ body{min-height:100vh;padding-bottom:calc(40px + var(--safe-b))}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 svg.i{width:20px;height:20px;fill:currentColor;flex:none}
 header.top{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 14px;display:flex;align-items:center;gap:12px}
-header.top h1{margin:0;font-size:20px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;flex:1;min-width:0}
+header.top h1{margin:0;font-size:20px;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
 header.top .sub{font-size:12.5px;opacity:.8;letter-spacing:.02em;text-transform:none;font-weight:400;display:block;margin-top:2px}
+header.top.logo{background:var(--card);color:var(--ink);border-bottom:3px solid var(--g)}
+header.top.logo img{max-height:54px;max-width:62%;display:block}
+header.top.logo .lang{background:var(--chip)}
+header.top.logo .lang button{color:var(--mut)}
+header.top.logo .lang button.on{background:var(--g);color:#fff}
+header.top .hl{flex:1;min-width:0}
+.today{display:flex;align-items:center;gap:7px;margin:10px 12px 0;padding:8px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:14px}
+.today .dot{width:9px;height:9px;border-radius:50%;background:#2e7d32;flex:none}
+.today.closed .dot{background:#c62828}
+.today b{font-weight:600}
+.promo{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:var(--acc);border-radius:6px;padding:2px 7px;margin-top:6px}
+s.was{color:var(--mut);font-weight:400;font-size:12.5px;margin-right:5px}
 .lang{display:flex;background:rgba(255,255,255,.14);border-radius:999px;padding:3px}
 .lang button{padding:5px 11px;border-radius:999px;font-size:13px;font-weight:600;color:#fff;opacity:.8}
 .lang button.on{background:#fff;color:var(--g);opacity:1}
@@ -85,8 +97,9 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
 </style>
 </head>
 <body>
-<header class="top"><h1 id="title"></h1><div class="lang" id="lang"><button data-l="de">DE</button><button data-l="en">EN</button></div></header>
+<header class="top" id="top"><div class="hl" id="hl"><h1 id="title"></h1></div><div class="lang" id="lang"><button data-l="de">DE</button><button data-l="en">EN</button></div></header>
 <div class="bar" id="bar">
+  <div class="today" id="today" hidden></div>
   <div class="types" id="types"></div>
   <label class="srch" id="srch"><svg class="i" viewBox="0 0 24 24"><path d="M9.5 3a6.5 6.5 0 015.2 10.4l5.4 5.4-1.4 1.4-5.4-5.4A6.5 6.5 0 119.5 3m0 2a4.5 4.5 0 100 9 4.5 4.5 0 000-9z"/></svg>
     <input id="q" type="search" autocomplete="off"><button class="x" id="qx" aria-label="x"><svg class="i" viewBox="0 0 24 24"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button></label>
@@ -104,10 +117,11 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
     de: { food: "Speisen", drink: "Getränke", search: "Suchen …", none: "Nichts gefunden.", loading: "Speisekarte wird geladen …",
       error: "Die Speisekarte kann gerade nicht geladen werden. Bitte versuchen Sie es später noch einmal.", from: "ab", allergens: "Allergene",
       note: "Über allergene Zutaten informieren wir Sie gerne. Alle Preise in Euro inkl. Steuern und Abgaben.", close: "Schließen", menu: "Speisekarte",
-      price: "Preis" },
+      price: "Preis", offer: "Aktion", openToday: "Heute geöffnet", closedToday: "Heute geschlossen", restDay: "Heute Ruhetag" },
     en: { food: "Food", drink: "Drinks", search: "Search …", none: "Nothing found.", loading: "Loading menu …",
       error: "The menu cannot be loaded right now. Please try again later.", from: "from", allergens: "Allergens",
-      note: "Please ask us about allergenic ingredients. All prices in euro incl. taxes.", close: "Close", menu: "Menu", price: "Price" },
+      note: "Please ask us about allergenic ingredients. All prices in euro incl. taxes.", close: "Close", menu: "Menu", price: "Price",
+      offer: "Special offer", openToday: "Open today", closedToday: "Closed today", restDay: "Closed today" },
   };
   const ALG = {
     de: { A: "Glutenhaltiges Getreide", B: "Krebstiere", C: "Eier", D: "Fisch", E: "Erdnüsse", F: "Soja", G: "Milch / Laktose", H: "Schalenfrüchte",
@@ -146,7 +160,18 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
     if (!M) return;
     const t = T[lang];
     document.title = (M.restaurant ? M.restaurant + " – " : "") + t.menu;
-    $("title").innerHTML = `${esc(M.restaurant || t.menu)}<span class="sub">${esc(t.menu)}</span>`;
+    $("top").classList.toggle("logo", !!M.logo);
+    const name = `<h1 id="title"${M.logo ? " hidden" : ""}>${esc(M.restaurant || t.menu)}<span class="sub">${esc(t.menu)}</span></h1>`;
+    // Logo; lädt es nicht, erscheint der Name
+    $("hl").innerHTML = (M.logo ? `<img src="${BASE}${esc(M.logo)}" alt="${esc(M.restaurant || t.menu)}" onerror="this.nextElementSibling.hidden=false;this.closest('header').classList.remove('logo');this.remove()">` : "") + name;
+    const td = M.today;
+    if (td) {
+      const el = $("today");
+      el.hidden = false;
+      el.classList.toggle("closed", !td.open);
+      const note = lang === "de" && td.note ? ` (${esc(td.note)})` : "";
+      el.innerHTML = `<span class="dot"></span><span>${td.open ? `<b>${t.openToday}</b> ${esc(td.hours)}${note}` : `<b>${td.special ? t.closedToday : t.restDay}</b>${note}`}</span>`;
+    }
     $("lang").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.l === lang));
     const hasDrink = M.categories.some((c) => c.type === "drink"), hasFood = M.categories.some((c) => c.type !== "drink");
     if (!hasFood) type = "drink";
@@ -162,9 +187,10 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
     renderList();
   }
 
+  const promoTxt = (it) => lang === "de" ? (it.promo.t || T.de.offer) : T.en.offer;
   function priceHtml(it) {
     const t = T[lang];
-    return it.prices.map((p) => `<div class="row">${it.from ? `<small>${t.from}</small>` : ""}${esc(p.p)}${(lang === "en" ? p.l_en : p.l) ? `<small>${esc(lang === "en" ? p.l_en : p.l)}</small>` : ""}</div>`).join("");
+    return it.prices.map((p) => `<div class="row">${it.from ? `<small>${t.from}</small>` : ""}${p.was ? `<s class="was">${esc(p.was)}</s>` : ""}${esc(p.p)}${(lang === "en" ? p.l_en : p.l) ? `<small>${esc(lang === "en" ? p.l_en : p.l)}</small>` : ""}</div>`).join("");
   }
 
   function renderList() {
@@ -181,7 +207,7 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
           ${it.img ? `<img class="th" loading="lazy" alt="" src="${BASE}${esc(it.img.thumb)}" onerror="this.remove()">` : ""}
           <div class="tx"><div class="nm">${it.nr ? `<span class="nr">${esc(it.nr)}</span>` : ""}${esc(L(it, "name"))}</div>
             ${L(it, "desc") ? `<div class="ds">${esc(L(it, "desc"))}</div>` : ""}${L(it, "origin") ? `<div class="og">${esc(L(it, "origin"))}</div>` : ""}
-            ${it.tags.length ? `<div class="tg">${it.tags.map(tagHtml).join("")}</div>` : ""}</div>
+            ${it.tags.length ? `<div class="tg">${it.tags.map(tagHtml).join("")}</div>` : ""}${it.promo ? `<span class="promo">${esc(promoTxt(it))}</span>` : ""}</div>
           <div class="pr">${priceHtml(it)}</div></button>`).join("")}</div></section>`).join("") + `<p class="note">${esc(t.note)}</p>`
       : `<div class="empty">${esc(t.none)}</div>`;
     main.querySelectorAll(".it").forEach((b) => b.onclick = () => openItem(b.dataset.i));
@@ -221,7 +247,8 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
         ${L(it, "origin") ? `<div class="ds"><i>${esc(L(it, "origin"))}</i></div>` : ""}
         ${L(it, "long") ? `<div class="lg">${esc(L(it, "long")).replace(/\n/g, "<br>")}</div>` : ""}
         ${it.tags.length ? `<div class="tg" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:12px">${it.tags.map(tagHtml).join("")}</div>` : ""}
-        ${it.prices.length ? `<div class="pl">${it.prices.map((p) => `<div><span>${esc((lang === "en" ? p.l_en : p.l) || t.price)}</span><b>${it.from ? t.from + " " : ""}${esc(p.p)}</b></div>`).join("")}</div>` : ""}
+        ${it.prices.length ? `<div class="pl">${it.prices.map((p) => `<div><span>${esc((lang === "en" ? p.l_en : p.l) || t.price)}</span><b>${p.was ? `<s class="was">${esc(p.was)}</s>` : ""}${it.from ? t.from + " " : ""}${esc(p.p)}</b></div>`).join("")}</div>` : ""}
+        ${it.promo ? `<span class="promo">${esc(promoTxt(it))}</span>` : ""}
         ${algs.length ? `<h4>${t.allergens}</h4><div class="al">${algs.map((a) => `<b>${esc(a)}</b><span>${esc(ALG[lang][a] || "")}</span>`).join("")}</div>` : ""}
       </div>`;
     document.body.append(bg, sh);

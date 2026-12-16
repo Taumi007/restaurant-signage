@@ -16,7 +16,7 @@ import json
 import os
 import re
 import secrets
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from aiohttp import web
@@ -42,6 +42,7 @@ def guest_settings(settings: dict[str, Any]) -> dict[str, Any]:
     g.setdefault("exclude_cats", [])
     g.setdefault("hide_tags", DEFAULT_HIDE_TAGS)
     g.setdefault("images", True)
+    g.setdefault("logo", "")
     return g
 
 
@@ -66,9 +67,39 @@ def _allergens(item: dict[str, Any]) -> str:
     return "" if txt.lower() in ("keine", "-", "–") else txt
 
 
-def build_menu(data: dict[str, Any], day: date) -> dict[str, Any]:
+def _today(settings: dict[str, Any], day: date) -> dict[str, Any]:
+    """Öffnungszeiten von heute: offen/zu, Zeiten, Grund eines Sondertags."""
+    note = ""
+    special_closed = False
+    for special in settings.get("special_days") or []:
+        if special.get("date") == day.isoformat():
+            note = str(special.get("note") or "")
+            special_closed = bool(special.get("closed"))
+            break
+    ivs = engine.day_intervals(settings, day)
+    return {
+        "open": bool(ivs),
+        "hours": engine.opening_text(settings, day) if ivs else "",
+        "note": note,
+        "special": special_closed or bool(note),
+    }
+
+
+def _promos(data: dict[str, Any], now: datetime) -> dict[str, dict[str, Any]]:
+    """Laufende Aktionen (Kalender-Events mit Aktionspreis) je Produkt – wie auf den Fernsehern."""
+    out: dict[str, dict[str, Any]] = {}
+    for ev in data.get("events") or []:
+        if ev.get("mode") in engine.PROMO_MODES and engine.event_active(ev, now, None):
+            for item_id in engine.event_item_ids(ev, data):
+                out.setdefault(item_id, ev)
+    return out
+
+
+def build_menu(data: dict[str, Any], now: datetime) -> dict[str, Any]:
     """Öffentliche Speisekarte (nur, was Gäste sehen dürfen). Rein, ohne HA – testbar."""
+    day = now.date()
     settings = data.get("settings") or {}
+    promos = _promos(data, now)
     g = guest_settings(settings)
     hide = {str(t).strip().lower() for t in g.get("hide_tags") or [] if str(t).strip()}
     excluded = set(g.get("exclude_cats") or [])
@@ -85,14 +116,29 @@ def build_menu(data: dict[str, Any], day: date) -> dict[str, Any]:
         images["t_" + thumb] = os.path.join("thumbs", thumb)
         return {"full": "img/" + name, "thumb": "img/t_" + thumb}
 
-    def price_rows(item: dict[str, Any]) -> list[dict[str, str]]:
+    def price_rows(item: dict[str, Any]) -> tuple[list[dict[str, str]], dict[str, str] | None]:
+        """Preise (bei laufender Aktion der Aktionspreis, ``was`` = Normalpreis) und Aktionshinweis."""
         p1, p2 = prices.effective_prices(item, day)
+        ev = promos.get(item.get("id"))
+        sale = [None, None]
+        if ev is not None:
+            sale[0] = engine.promo_price(ev, item["id"], p1)
+            if ev.get("price_mode") == "percent" and p2 not in (None, ""):
+                sale[1] = engine.promo_price(ev, item["id"], p2)
         rows = []
-        for value, key in ((p1, "price_label"), (p2, "price2_label")):
+        for n, (value, key) in enumerate(((p1, "price_label"), (p2, "price2_label"))):
             txt = engine.format_price(value, settings)
-            if txt:
-                rows.append({"p": txt, "l": str(item.get(key) or ""), "l_en": engine._en(item, key)})
-        return rows
+            if not txt:
+                continue
+            row = {"p": txt, "l": str(item.get(key) or ""), "l_en": engine._en(item, key)}
+            if sale[n] not in (None, ""):
+                row["was"] = txt
+                row["p"] = engine.format_price(sale[n], settings)
+            rows.append(row)
+        promo = None
+        if ev is not None and any("was" in r for r in rows):
+            promo = {"t": str(ev.get("label") or ev.get("title") or "")}  # Englisch: allgemeiner Hinweis auf der Seite
+        return rows, promo
 
     cats = sorted((c for c in data.get("categories") or [] if c.get("id") not in excluded),
                   key=lambda c: (0 if c.get("type", "food") == "food" else 1, c.get("sort") or 0, c.get("name") or ""))
@@ -105,6 +151,7 @@ def build_menu(data: dict[str, Any], day: date) -> dict[str, Any]:
         out_items = []
         for it in items:
             tags = [t for t in engine.tag_list(it, settings) if t["key"] not in hide]
+            rows, promo = price_rows(it)
             out_items.append({
                 "id": it.get("id"),
                 "nr": str(it.get("number") or ""),
@@ -113,7 +160,8 @@ def build_menu(data: dict[str, Any], day: date) -> dict[str, Any]:
                 "long": it.get("long_description") or "", "long_en": engine._en(it, "long_description"),
                 "origin": it.get("origin") or "", "origin_en": engine._en(it, "origin"),
                 "from": bool(it.get("price_from")),
-                "prices": price_rows(it),
+                "prices": rows,
+                "promo": promo,
                 "allergens": _allergens(it),
                 "tags": [{"k": t["key"], "t": t["t"], "en": t["en"], "c": t["color"], "p": t["path"]} for t in tags],
                 "img": img(it),
@@ -125,8 +173,15 @@ def build_menu(data: dict[str, Any], day: date) -> dict[str, Any]:
             "desc": cat.get("description") or "", "desc_en": engine._en(cat, "description"),
             "items": out_items,
         })
+    logo = ""
+    lm = media.get(g.get("logo"))
+    if lm and lm.get("optimized") and lm.get("kind") != "video":
+        images[str(lm["optimized"])] = str(lm["optimized"])
+        logo = "img/" + str(lm["optimized"])
     return {
         "restaurant": settings.get("restaurant_name") or "",
+        "logo": logo,
+        "today": _today(settings, day),
         "date": day.isoformat(),
         "categories": out_cats,
         "_images": images,  # intern: erlaubte Bilddateien (wird vor der Auslieferung entfernt)
@@ -184,7 +239,7 @@ class GuestDataView(HomeAssistantView):
         sig = _menu(request)
         if sig is None or not key_ok(sig.data["settings"], key):
             return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
-        menu = build_menu(sig.data, dt_util.now().date())
+        menu = build_menu(sig.data, dt_util.now())
         menu.pop("_images", None)
         body = json.dumps(menu, ensure_ascii=False, separators=(",", ":")).encode()
         etag = '"' + hashlib.sha1(body).hexdigest()[:20] + '"'
@@ -205,7 +260,7 @@ class GuestImageView(HomeAssistantView):
         sig = _menu(request)
         if sig is None or not key_ok(sig.data["settings"], key) or not _NAME_RE.match(name):
             return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
-        rel = build_menu(sig.data, dt_util.now().date())["_images"].get(name)
+        rel = build_menu(sig.data, dt_util.now())["_images"].get(name)
         path = os.path.join(sig.media_dir, rel) if rel else None
         if not path or not await request.app["hass"].async_add_executor_job(os.path.isfile, path):
             return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
