@@ -412,7 +412,7 @@ class SignagePanel extends HTMLElement {
     for (const g of D.groups) add("Gruppe", g.name, "TV-Gruppe", "", () => go("displays", () => this.editGroup(clone(g))));
     for (const d of D.print_docs || []) if (d.id !== "pd__settings") add("Druckdokument", d.name, "öffnet den Druckkarten-Editor", "", () => window.open("/restaurant-signage-print", "signage-print"));
     for (const [k, l] of TABS) add("Bereich", l, "", "", () => go(k));
-    for (const [k, l] of [["general", "Allgemein"], ["pres", "Präsentationen"], ["colors", "Farben"], ["tags", "Tags"], ["cams", "Kameras"], ["notify", "Benachrichtigungen"],
+    for (const [k, l] of [["general", "Allgemein"], ["pres", "Präsentationen"], ["colors", "Farben"], ["tags", "Tags"], ["guest", "Gäste-Speisekarte"], ["cams", "Kameras"], ["notify", "Benachrichtigungen"],
       ["exim", "Export / Import / Sicherung"], ["trash", "Papierkorb"], ["ha", "Home Assistant"]])
       add("Einstellungen", l, "", k === "exim" ? "Backup CSV" : k === "general" ? "Übersetzung KI" : "", () => { this.settingsTab = k; if (this.tab === "settings") this.render(); else go("settings"); });
     return E;
@@ -4285,6 +4285,7 @@ class SignagePanel extends HTMLElement {
     // ---------------------------------------------------------- Benachrichtigungen
     const notify = this.notifySettings(s, mark, sec);
     const tagsEl = this.tagSettings(s, mark, sec);
+    const guestEl = this.guestSettings(s, mark, sec);
 
     // ---------------------------------------------------------- Papierkorb
     const trash = this.trashSettings(sec);
@@ -4299,7 +4300,7 @@ class SignagePanel extends HTMLElement {
 
     // ---------------------------------------------------------- tabs
     const TABS = [["general", "Allgemein", general], ["pres", "Präsentationen", pres], ["colors", "Farben", colors], ["tags", "Tags", tagsEl],
-      ["cams", "Kameras", cams], ["notify", "Benachrichtigungen", notify], ["exim", "Export / Import / Sicherung", exim], ["trash", "Papierkorb", trash], ["ha", "Home Assistant", ha]];
+      ["guest", "Gäste-Speisekarte", guestEl], ["cams", "Kameras", cams], ["notify", "Benachrichtigungen", notify], ["exim", "Export / Import / Sicherung", exim], ["trash", "Papierkorb", trash], ["ha", "Home Assistant", ha]];
     if (!TABS.some(([k]) => k === this.settingsTab)) this.settingsTab = "general";
     const body = h("div");
     const tabBar = h("div", { class: "subtabs" });
@@ -4315,6 +4316,50 @@ class SignagePanel extends HTMLElement {
     return h("div", { class: "card" },
       h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Einstellungen"), saveBtn),
       tabBar, body);
+  }
+
+  // ================================================================== Gäste-Speisekarte
+  // Öffentliche Seite für das Handy der Gäste. Nur mit geheimem Schlüssel erreichbar; die Restaurant-Website
+  // reicht sie per Proxy weiter (Anleitung: docs/gaeste-speisekarte.md), damit die HA-Adresse geheim bleibt.
+  guestSettings(s, mark, sec) {
+    const g = s.guest_menu = Object.assign({ enabled: false, key: "", exclude_cats: [], hide_tags: ["nicht auf Speisekarte"], images: true }, s.guest_menu || {});
+    const newKey = () => {
+      const b = crypto.getRandomValues(new Uint8Array(24));
+      return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    };
+    const linkBox = h("div");
+    const drawLink = () => {
+      linkBox.innerHTML = "";
+      if (!g.key) { linkBox.appendChild(h("p", { class: "muted" }, "Noch kein Schlüssel – beim Einschalten wird einer erzeugt.")); return; }
+      const url = `${location.origin}/signage-menu/${g.key}/`;
+      linkBox.append(
+        field("Geheime Adresse (nur für den Proxy der Website)", h("div", { class: "row", style: { gap: "6px", flexWrap: "nowrap" } },
+          h("input", { type: "text", readonly: true, value: url, class: "mono", style: { flex: "1", minWidth: "0" }, onfocus: (e) => e.target.select() }),
+          iconBtn(I.copy, "Kopieren", () => copyText(this.root, url)),
+          btn("Testen", () => window.open(url, "_blank", "noopener"))),
+          "Diese Adresse nicht an Gäste weitergeben und nicht als QR-Code drucken: Sie enthält die Home-Assistant-Adresse. Gäste bekommen die Adresse der Website, die per Proxy hierher weiterreicht."),
+        h("div", { class: "row", style: { marginTop: "6px" } },
+          btn("Neuen Schlüssel erzeugen", async () => {
+            if (!await confirmBox(this.root, "Neuen Schlüssel erzeugen? Die bisherige Adresse funktioniert danach nicht mehr – der Proxy der Website muss auf die neue Adresse umgestellt werden.")) return;
+            g.key = newKey(); drawLink(); mark();
+          })));
+    };
+    const cats = [...this.data.categories].sort((a, b) => ((a.type === "drink") - (b.type === "drink")) || (a.sort || 0) - (b.sort || 0));
+    const allTags = [...new Set(this.data.items.flatMap((i) => String(i.tags || "").split(/[,;]/).map((t) => t.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b, "de"));
+    const hideLow = () => new Set((g.hide_tags || []).map((t) => String(t).trim().toLowerCase()));
+    drawLink();
+    return h("div", null,
+      h("p", { class: "muted", style: { marginTop: 0 } }, "Speisekarte fürs Handy der Gäste (z. B. per QR-Code am Tisch): Speisen und Getränke mit Fotos, Tags, Allergenen und Preisen, Deutsch/Englisch, immer aktuell aus den Produktdaten. Es erscheint, was auch gedruckt würde: aktive Produkte, nicht „nur Fernseher“, in der Saison."),
+      h("div", { class: "multicheck", style: { flexDirection: "column", alignItems: "flex-start", gap: "8px" } },
+        check(g, "enabled", "Gäste-Speisekarte aktiv", { onChange: (on) => { if (on && !g.key) { g.key = newKey(); drawLink(); } mark(); } }),
+        check(g, "images", "Produktfotos zeigen", { onChange: mark })),
+      sec("Adresse"),
+      linkBox,
+      sec("Kategorien ausblenden"),
+      multiCheck(g.exclude_cats, cats.map((c) => [c.id, c.name + (c.type === "drink" ? " (Getränk)" : "")]), (v) => { g.exclude_cats = v; mark(); }),
+      sec("Produkte mit diesen Tags ausblenden"),
+      multiCheck(allTags.filter((t) => hideLow().has(t.toLowerCase())), allTags.map((t) => [t, t]), (v) => { g.hide_tags = v; mark(); }),
+      h("p", { class: "muted" }, "Diese Tags werden auch bei den übrigen Produkten nicht angezeigt (z. B. „nicht auf Speisekarte“)."));
   }
 
   // ================================================================== AI translation

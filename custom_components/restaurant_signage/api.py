@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 from . import media as media_util
 from . import live
 from . import printing
+from . import guest
 from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, VERSION, VIDEO_EXT
 from .core import Signage
 from .storage import new_id
@@ -45,7 +46,7 @@ def register_views(hass: HomeAssistant) -> None:
         DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
         ActionView, ExportView, ImportView, StatusView,
         PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView, PlayerRemoteView, PlayerNowView,
-        PlayerSocketView, PrintView,
+        PlayerSocketView, PrintView, *guest.VIEWS,
     ):
         hass.http.register_view(view())
 

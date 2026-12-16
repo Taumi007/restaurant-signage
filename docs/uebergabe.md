@@ -81,6 +81,9 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   leere Ordner in `pd__settings.folders`. Neue Dokumente landen im offenen Ordner.
 - b24: Tischaufsteller übernehmen den Tag-Namen (früherer Platzhalter „Text“ zählt als leer, Tag-Wechsel räumt
   alten Tag-Text weg); Option `bi` = zweisprachig (oben Ansichtssprache, darunter die andere, Größe `sfs`, Standard 24 pt).
+- Auf `wip/print-editor`, noch nicht veröffentlicht: Gäste-Speisekarte (`guest.py`, `frontend/guest.html`, Einstellungen →
+  Gäste-Speisekarte, Anleitung `docs/gaeste-speisekarte.md`, PHP-Proxy-Vorlage `docs/gaeste-speisekarte-proxy/`);
+  Druckkarten am Handy und in der Leseansicht nach Ordnern gruppiert.
 - Daten (12.–14.12.): Allergen-**Entwurf** für alle Produkte, Tags Schwein/Fisch/Meeresfrüchte mit Icons
   und Farben, Tippfehler/Italienisch korrigiert, Übersetzungen, Layout „Klassisch - Offene Weine (Foto links)“,
   „hausgemachtes Brot“ bei Burgern entfernt.

@@ -143,6 +143,14 @@ die PC-Oberfläche bleibt unverändert. Öffnet man die PC-Oberfläche am Handy,
 Layout-Editor, Präsentationen, Druckkarten und Einstellungen gibt es nur am PC. Beim Hochladen zeigt ein Fenster den
 Fortschritt in Prozent (abbrechbar) – auf beiden Oberflächen.
 
+### Gäste-Speisekarte fürs Handy
+
+Speisekarte für die Gäste (z. B. per QR-Code am Tisch): Speisen und Getränke mit Fotos, Tags, Allergenen und
+Preisen, Deutsch/Englisch, Suche und Tag-Filter – live aus den Produktdaten. Einschalten unter Einstellungen →
+Gäste-Speisekarte. Die Seite ist nur mit einem geheimen Schlüssel erreichbar und wird über die Restaurant-Website
+weitergereicht (Proxy), damit die Home-Assistant-Adresse geheim bleibt: Anleitung und PHP-Vorlage in
+[docs/gaeste-speisekarte.md](docs/gaeste-speisekarte.md).
+
 ### Benachrichtigungen
 
 Einstellungen → Benachrichtigungen. Oben die **Empfänger**: Benachrichtigungsdienste wie `notify.mobile_app_<handy>`

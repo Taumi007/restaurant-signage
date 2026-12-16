@@ -1,0 +1,6 @@
+# Gäste-Speisekarte: alle Aufrufe in diesem Ordner an index.php weiterreichen
+RewriteEngine On
+# Zwischenspeicher nicht direkt abrufbar
+RewriteRule ^cache/ - [F,L]
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteRule ^(.*)$ index.php?p=$1 [QSA,L]
