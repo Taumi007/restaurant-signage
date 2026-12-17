@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b25** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b26** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -85,6 +85,8 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   Gäste-Speisekarte, Anleitung `docs/gaeste-speisekarte.md`, PHP-Proxy-Vorlage `docs/gaeste-speisekarte-proxy/`);
   mit Aktionspreisen wie auf den Fernsehern, Logo und „Heute geöffnet“; Druckkarten am Handy und in der Leseansicht
   nach Ordnern gruppiert; Ablegen im Ordnerraster des Druckeditors nur noch einmal verbunden.
+- b26: Aufräumen, Runde 1: unbenutzte Variablen/Importe entfernt (ruff, eslint sauber), `lsGet`/`lsSet`/`fmtDate`
+  zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - Daten (12.–14.12.): Allergen-**Entwurf** für alle Produkte, Tags Schwein/Fisch/Meeresfrüchte mit Icons
   und Farben, Tippfehler/Italienisch korrigiert, Übersetzungen, Layout „Klassisch - Offene Weine (Foto links)“,
   „hausgemachtes Brot“ bei Burgern entfernt.
