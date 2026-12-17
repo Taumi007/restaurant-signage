@@ -1,568 +1,17 @@
 // Restaurant Signage – Druckkarten-Editor (Speisekarten, Flyer, Aushänge).
 // Eigenes HA-Panel ohne Seitenleisten-Eintrag, läuft in einem iframe (embed_iframe) -> eigenes Dokument:
 // globale Styles, @page und window.print() betreffen nur die Karte. Daten live über restaurant_signage/subscribe.
-import { loadFonts, renderToCanvas, englishItemFields, categoryFields } from "./render.js";
-import { buildPdf, mediaTypeLabel, sourceLabel, SIDES_DE, COLOR_DE, stateReasons, STATE_DE } from "./print-direct.js";
+import { englishItemFields, categoryFields, renderToCanvas, loadFonts } from "./render.js";
+import { buildPdf, mediaTypeLabel, sourceLabel, COLOR_DE, SIDES_DE } from "./print-direct.js";
 import { qrSvg, qrPayload, qrLabel, qrSuggestions, QR_FIELDS } from "./qr.js";
-import { priceEntryAt, formatNumber, formatPrice, PRICE_FROM } from "./prices.js";
-import { tagList, tagKey, tagStyle, tagIconSvg, usedTags, tagItems } from "./tags.js";
+import { formatPrice, PRICE_FROM } from "./prices.js";
+import { usedTags, tagKey, tagItems, tagStyle, tagIconSvg, tagList } from "./tags.js";
+import { CSS, SYMBOLS, MARKUP } from "./print-ui.js";
+import { RO, S, RO_KEY, today, DATA, mediaUrl, wNum, WN, doc, TX_PROPS, STY, TXS, clone, st, PRESETS, newId, PB, numberIds, itemsOf, firstLogo, r5, SID, curFmt, DEF_TPL, scaleTpl, TPL_OVR, TPL_KEYS, pending, saveUi, hist, DOCS, payload, SRV_KEYS, esc, active, tr, T, norm, priceAt, fp, TX, ORIGINAL_URL, oSel, HALF, oChk, colorOf, ffCss, fillVars, colorCss, missingEn, changedAt, fmtDate, VAR_BTNS, TPL_TYPES, dsFields, tagxFields, ROLES, oAttr, API, swatch, fmtN, bindOpts, insVar, fmtName, HIST, thumbUrl, CB, srvKeys, dropNulls, VIEW_ID } from "./print-model.js";
+import { LISTS, layById, descOf, nameTags, priceTable, txtCss, renderTent, hlv, fontCss, hlTags, hlPrice, tileBase, TILES, tileMm, PREVIEW_DPI, printLays, imOf, blkStyle, layout, alignCols, wrapDesc, drawVLines, GSEL, TYPES, tentTexts, TXT_T, ptFields, docTags, tentTag } from "./print-blocks.js";
+import { num, isLight, PXMM, findEl, syncZoom, elIcon, SECS, LAY, applyLayout, tidy, hexRow, delBtn, catOptions, tentPanel, itemOptions, boxSec, hlOpts, imBlock, colorPick, DIRECT_DEFAULT, DIRECT_KEYS, FALLBACK, SUPKEY, LABEL, fontList, docFileName, fitsPrinter, printerState, boxFields, setPath, rgbOf, parseColor, tplNorm, sameV, TPL_LABEL, tplVal, insertAt, EL_FMT, BLK_ANY, pickFmt, ciCmp, normF, fLabel, docInfo, futureDates, fParent, setDocFolder, fName, docsIn, fopen, FOPEN_KEY, thumb } from "./print-tools.js";
 
-const MEDIA_URL = "/restaurant_signage_media";
-const API = "/api/restaurant_signage";
-const ORIGINAL_URL = "/restaurant_signage_original";
 const MM = 96 / 25.4;
-
-const CSS = `
-*{box-sizing:border-box}
-html,body{margin:0;height:100%}
-:root{
-  --ui-bg:#111111; --ui-panel:#1c1c1c; --ui-panel2:#262626; --ui-line:#383838; --ui-ink:#e1e1e1; --ui-muted:#9e9e9e;
-  --ui-accent:#03a9f4; --ui-accent-ink:#fff; --ui-warn:#ffa726; --ui-err:#ef5350; --ui-sel:color-mix(in srgb,var(--ui-accent) 22%,var(--ui-panel)); --desk:#0b0b0b;
-  --ui-selb:color-mix(in srgb,var(--ui-accent) 55%,var(--ui-panel)); --ui-faint:#6b6b6b; --ui-chk1:#2c2c2c; --ui-chk2:#242424;
-}
-:root[data-theme="light"]{
-  --ui-bg:#f5f5f5; --ui-panel:#ffffff; --ui-panel2:#f0f0f0; --ui-line:#dcdcdc; --ui-ink:#212121; --ui-muted:#6f6f6f;
-  --ui-faint:#a5a5a5; --desk:#d9d9d9; --ui-chk1:#e6e6e6; --ui-chk2:#f4f4f4;
-}
-body{background:var(--ui-bg);color:var(--ui-ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-restaurant-signage-print{display:block;height:100vh}
-button,select,input,textarea{font:inherit;color:inherit}
-svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-svg.i.s{width:15px;height:15px}
-.app{display:grid;grid-template-rows:auto 1fr;height:100vh}
-.app[hidden],.home[hidden]{display:none}
-.top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px 16px;padding:8px 14px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}
-.top > .grp:last-child{justify-content:flex-end}
-.top h1{font-size:16px;font-weight:700;margin:0;display:flex;align-items:center;gap:8px;min-width:0}
-.top h1 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.top h1 small{font-weight:400;font-size:12.5px;color:var(--ui-muted);white-space:nowrap}
-/* Startseite */
-.home{display:grid;grid-template-rows:auto 1fr;height:100vh}
-.home .top{display:flex}
-.hmain{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:0;overflow:hidden}
-@media (max-width:760px){.hmain{grid-template-columns:1fr}.hnav{display:none}}
-.hnav{overflow:auto;background:var(--ui-panel);border-right:1px solid var(--ui-line);padding:10px 8px 30px}
-.hnav .nh{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ui-muted);padding:6px 8px 6px;font-weight:700}
-.hf{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:8px;cursor:pointer;border:2px dashed transparent;font-size:13.5px;user-select:none}
-.hf:hover{background:var(--ui-panel2)}
-.hf.on{background:var(--ui-sel);color:var(--ui-ink);font-weight:600}
-.hf.over,.fcard.over{border-color:var(--ui-accent);background:color-mix(in srgb,var(--ui-accent) 14%,transparent)}
-.hf .fn{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.25}
-.hf .cnt{font-size:11.5px;color:var(--ui-muted)}
-.hf .chv{display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;border-radius:4px;transition:transform .15s;flex:none;transform:rotate(-90deg)}
-.hf .chv:hover{background:var(--ui-line)}.hf .chv.open{transform:none}.hf .chv.none{visibility:hidden}
-.hf .chv svg{width:14px;height:14px}
-.hf svg.fo{width:17px;height:17px;flex:none;color:#e0b44c}
-.hhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px}
-.hhead h2{margin:0;font-size:18px;flex:1;min-width:160px;display:flex;align-items:center;gap:8px}
-.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:13px;color:var(--ui-muted);width:100%;margin-bottom:-4px}
-.crumbs a{cursor:pointer;color:var(--ui-muted);text-decoration:none;padding:1px 4px;border-radius:5px;border:2px dashed transparent}
-.crumbs a:hover{color:var(--ui-ink);background:var(--ui-panel2)}.crumbs a.over{border-color:var(--ui-accent)}
-.hhead input[type=search]{width:240px;padding:6px 10px;border-radius:9px;border:1px solid var(--ui-line);background:var(--ui-panel2)}
-.fcard{border:2px dashed transparent;outline:1px solid var(--ui-line);background:var(--ui-panel);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px;cursor:pointer;min-height:64px}
-.fcard:hover{outline-color:var(--ui-accent)}
-.fcard svg{width:30px;height:30px;color:#e0b44c;flex:none}
-.fcard b{display:block;overflow-wrap:anywhere}.fcard span{font-size:12px;color:var(--ui-muted)}
-.dcard[draggable=true]{cursor:grab}
-.dcard .fpath{display:block;font-size:11.5px;color:var(--ui-accent);margin-top:2px}
-.hbody{overflow:auto;padding:18px 18px 40px}
-.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
-.dcard{border:1px solid var(--ui-line);background:var(--ui-panel);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
-.dcard:hover{border-color:var(--ui-accent)}
-.dcard .th{height:170px;background:var(--desk);display:flex;align-items:center;justify-content:center;cursor:pointer;border:0;width:100%;padding:12px}
-.dcard .pg{background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.35);display:grid;gap:6%;padding:7% 6%;max-height:100%;max-width:100%}
-.dcard .pg i{display:block;background:repeating-linear-gradient(#c9c9c9 0 2px,transparent 2px 9px);opacity:.8}
-.dcard .inf{padding:9px 12px 4px;cursor:pointer}
-.dcard .inf b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dcard .inf span{font-size:12px;color:var(--ui-muted)}
-.dcard .act{display:flex;gap:2px;padding:4px 8px 8px}
-.hempty{color:var(--ui-muted);padding:40px;text-align:center;grid-column:1/-1}
-/* Statusleiste, Seitenleisten einklappen/Breite */
-.sbar{display:flex;align-items:center;gap:12px;padding:3px 10px;min-height:34px;background:var(--ui-panel);border-top:1px solid var(--ui-line);font-size:12.5px;color:var(--ui-muted)}
-.sbar .tg{display:flex;align-items:center;gap:2px}
-.sbar input[type=range]{width:90px;margin:0 2px}
-#deskNote{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow:hidden;white-space:nowrap}
-#deskNote.flash{color:var(--ui-accent)}
-.side{position:relative}
-.rsz{position:absolute;top:0;bottom:0;width:7px;cursor:col-resize;z-index:4}
-.side.l .rsz{right:-4px}.side.r .rsz{left:-4px}
-.rsz:hover,.rsz.drag{background:color-mix(in srgb,var(--ui-accent) 45%,transparent)}
-.side.cl > *:not(.strip){display:none!important}
-.side .strip{display:none}
-.side.cl .strip{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0}
-.strip .vt{writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ui-muted);cursor:pointer}
-.tabs .tb{margin-left:auto;align-self:center}
-.dpop{min-width:250px}
-/* Infos als Tooltip, einklappbare Abschnitte, Produktauswahl */
-.ii{display:inline-flex;color:var(--ui-muted);cursor:help;vertical-align:-2px;margin-left:6px}
-.ii:hover{color:var(--ui-accent)}
-.ii svg.i{width:14px;height:14px}
-.tipf > span:first-child,.tipf > label > span:first-child,.tipf.chk{text-decoration:underline dotted color-mix(in srgb,var(--ui-muted) 70%,transparent);text-underline-offset:3px}
-[data-tip]{cursor:help}
-[data-tip] input,[data-tip] select,[data-tip] textarea{cursor:auto}
-.tip{position:fixed;z-index:120;max-width:320px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:8px;padding:7px 10px;font-size:12.5px;line-height:1.45;color:var(--ui-ink);box-shadow:0 8px 24px rgba(0,0,0,.45);pointer-events:none;white-space:pre-line;display:none}
-details.sec{margin:14px 0 4px}
-details.sec > summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;margin-bottom:6px}
-details.sec > summary::-webkit-details-marker{display:none}
-details.sec > summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--ui-muted);border-bottom:2px solid var(--ui-muted);transform:rotate(-45deg);transition:transform .15s;flex:none;margin-right:2px}
-details.sec[open] > summary::before{transform:rotate(45deg)}
-details.sec > summary h4{margin:0!important;display:flex;align-items:center}
-.psum{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--ui-line);border-radius:8px;padding:5px 6px 5px 10px}
-.pdl .plist{max-height:min(60vh,520px)}
-.dpop .dh{font-size:11.5px;color:var(--ui-muted);padding:6px 9px 2px;text-transform:uppercase;letter-spacing:.05em}
-.dpop button.on{color:var(--ui-accent);font-weight:700}
-.dpop .dcal{padding:6px 9px 4px}
-.dpop .dcal input{width:100%}
-.grp{display:flex;align-items:center;gap:7px}
-.lbl{color:var(--ui-muted);font-size:12.5px}
-.seg{display:inline-flex;background:var(--ui-panel2);border:1px solid var(--ui-line);border-radius:9px;padding:2px}
-.seg button{border:0;background:none;padding:4px 10px;border-radius:7px;cursor:pointer;display:flex;align-items:center;gap:6px;color:var(--ui-muted)}
-.seg button.on{background:var(--ui-accent);color:var(--ui-accent-ink);font-weight:700}
-.btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--ui-line);background:var(--ui-panel2);padding:5px 11px;border-radius:9px;cursor:pointer;white-space:nowrap}
-.btn:hover{border-color:var(--ui-accent)}
-.btn:disabled{opacity:.4;cursor:default;border-color:var(--ui-line)}
-.btn.sm{padding:3px 8px;font-size:12.5px}
-.btn.primary{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent);font-weight:700}
-.chip{border:1px solid var(--ui-line);background:none;border-radius:99px;padding:3px 10px;cursor:pointer;font-size:12.5px;color:var(--ui-muted)}
-.chip.on{border-color:var(--ui-accent);color:var(--ui-accent)}
-input[type=date],input[type=number],select,input[type=text],textarea{background:var(--ui-panel2);border:1px solid var(--ui-line);border-radius:8px;padding:5px 8px;color-scheme:dark;width:100%}
-input[type=number]{padding:4px 6px}
-input[type=date]{width:auto}
-input[type=range]{accent-color:var(--ui-accent);width:100%}
-input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px solid var(--ui-line);border-radius:8px;flex:none}
-.spacer{flex:1}
-.zoomval{font-size:12.5px;color:var(--ui-muted);min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
-.status{font-size:12px;color:var(--ui-muted);display:flex;align-items:center;gap:6px;white-space:nowrap}
-.status.live{color:var(--ui-accent)}
-.main{display:grid;grid-template-columns:var(--wl,290px) minmax(0,1fr) var(--wr,340px);min-height:0}
-.side{display:flex;flex-direction:column;background:var(--ui-panel);min-height:0}
-.side.l{border-right:1px solid var(--ui-line)}
-.side.r{border-left:1px solid var(--ui-line)}
-.side-h{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 10px 9px 12px;border-bottom:1px solid var(--ui-line)}
-.side-h b{font-size:12.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--ui-muted)}
-.scroll{overflow:auto;flex:1;min-height:0}
-.outline{padding:6px 6px 24px}
-.row{display:flex;align-items:center;gap:7px;padding:5px 8px;border-radius:8px;cursor:pointer;border:1px solid transparent;user-select:none}
-.row:hover{background:var(--ui-panel2)}
-.row.sel{background:var(--ui-sel);border-color:var(--ui-selb)}
-.row .grip{color:var(--ui-faint);cursor:grab}
-.row .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row .m{color:var(--ui-muted);font-size:12px;white-space:nowrap}
-.row.half{margin-left:16px}
-.row.sub{margin-left:22px;padding:3px 8px;font-size:13px;color:var(--ui-muted)}
-.row.sub.sel{color:var(--ui-ink)}
-.row.pb{margin-top:9px;padding:3px 8px;color:var(--ui-muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
-.row.pb.pg{color:var(--ui-ink);font-weight:700}
-.row.pb .line{flex:1;border-top:1px dashed var(--ui-line)}
-.row.pb.err{color:var(--ui-err)}
-.row.drop-before{box-shadow:0 -2px 0 var(--ui-accent)}
-.cnt{font-size:11px;border-radius:6px;padding:0 5px;white-space:nowrap;color:var(--ui-muted);font-variant-numeric:tabular-nums;border:1px solid transparent}
-.cnt.warn{background:var(--ui-warn);color:#1b1b1b;font-weight:700}
-.cnt.err{background:var(--ui-err);color:#fff;font-weight:700}
-.badge{font-size:11px;border-radius:6px;padding:0 6px;border:1px solid currentColor;white-space:nowrap;font-weight:400;text-transform:none;letter-spacing:0}
-.badge.warn{color:var(--ui-warn)} .badge.err{color:var(--ui-err)} .badge.info{color:var(--ui-accent)}
-.tabs{display:flex;gap:4px;padding:8px 10px 0;border-bottom:1px solid var(--ui-line)}
-.tabs button{border:0;background:none;padding:7px 12px;border-bottom:2px solid transparent;cursor:pointer;color:var(--ui-muted)}
-.tabs button.on{color:var(--ui-ink);border-color:var(--ui-accent);font-weight:700}
-.insp{padding:12px 14px 30px}
-.insp h3{margin:2px 0 12px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--ui-muted);display:flex;align-items:center;gap:8px}
-.insp h4,.tpl-m h4{margin:18px 0 8px;font-size:12.5px;color:var(--ui-accent);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
-.f{display:grid;gap:4px;margin-bottom:10px}
-.f>span{font-size:12.5px;color:var(--ui-muted)}
-.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.f3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.f4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.chk{display:flex;align-items:center;gap:8px;margin:6px 0 10px;cursor:pointer}
-.chk input{accent-color:var(--ui-accent);width:16px;height:16px}
-.plist{max-height:230px;overflow:auto;border:1px solid var(--ui-line);border-radius:8px;padding:4px 8px}
-.plist label,.plist .pr{display:flex;gap:8px;align-items:center;padding:2px 0;font-size:13px}
-.plist input{accent-color:var(--ui-accent)}
-.plist small{color:var(--ui-muted);margin-left:auto;white-space:nowrap}
-.plist .gap{color:var(--ui-muted);font-style:italic}
-.plist .x{border:0;background:none;cursor:pointer;color:var(--ui-muted);padding:0 2px;display:flex}
-.plist .x:hover{color:var(--ui-err)}
-.hint{font-size:12.5px;color:var(--ui-muted);line-height:1.45;margin:6px 0 10px}
-.btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
-.imgprev{background:repeating-conic-gradient(var(--ui-chk1) 0 25%,var(--ui-chk2) 0 50%) 0 0/14px 14px;border:1px solid var(--ui-line);border-radius:8px;padding:8px;display:flex;justify-content:center;margin-bottom:8px;min-height:40px}
-.imgprev img{max-width:100%;max-height:70px}
-.sty{border:1px solid var(--ui-line);border-radius:9px;margin-bottom:6px;background:var(--ui-panel2)}
-.sty summary{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;list-style:none}
-.sty summary::-webkit-details-marker{display:none}
-.sty summary .sw{width:12px;height:12px;border-radius:3px;border:1px solid #0006;flex:none}
-.sty summary .v{margin-left:auto;color:var(--ui-muted);font-size:12.5px;font-variant-numeric:tabular-nums}
-.sty[open] summary{border-bottom:1px solid var(--ui-line)}
-.sty .in{padding:10px}
-.sizerow{display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center}
-.colrow{display:flex;gap:6px;align-items:center}
-.menu{position:fixed;z-index:50;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:10px;padding:5px;box-shadow:0 10px 30px #000a;min-width:260px}
-.menu button{display:flex;width:100%;align-items:center;gap:9px;border:0;background:none;padding:6px 9px;border-radius:7px;cursor:pointer;text-align:left}
-.menu button:hover{background:var(--ui-panel2)}
-.menu.ctx{min-width:230px}
-.menu button:disabled{opacity:.4;cursor:default;background:none}
-.menu .msep{height:1px;background:var(--ui-line);margin:4px 6px}
-.modal-back{position:fixed;inset:0;background:#000a;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
-.modal{background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:12px;width:min(820px,100%);max-height:90vh;display:flex;flex-direction:column}
-.modal .mh{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--ui-line)}
-.modal .mh b{flex:1}
-.modal .mb{overflow:auto;padding:12px 14px}
-.tpl{display:grid;grid-template-columns:var(--c1,270px) 12px var(--c2,380px) 12px minmax(0,1fr);min-height:min(620px,75vh)}
-.tsp{cursor:col-resize;position:relative;touch-action:none}
-.tsp::after{content:"";position:absolute;top:0;bottom:0;left:5px;width:2px;border-radius:2px;background:var(--ui-line)}
-.tsp:hover::after,.tsp.drag::after{background:var(--ui-accent)}
-.tpl-l{display:flex;flex-direction:column;gap:2px}
-.tpl-l .row{border:0;background:none;color:var(--ui-ink);text-align:left;width:100%;font:inherit}
-.tpl-l .row.on{background:var(--ui-sel)}
-.tpl-m{padding:0 10px;overflow:auto;max-height:75vh;min-width:0}
-.tpl-l{min-width:0;overflow:auto;max-height:75vh}
-.tpl-m h3{font-size:14px}
-.tpl-r{overflow:auto;max-height:75vh;min-width:0;background:var(--desk);border-radius:8px;padding:14px}
-.tpl-pv{width:max-content;margin:0 auto}
-.tpl-catf{max-width:360px;margin:0 auto 12px}
-.tpl-pv .page{box-shadow:0 4px 18px rgba(0,0,0,.4)}
-.ovr{border:1px solid var(--ui-line);border-radius:8px;padding:7px 10px;margin:6px 0}
-.ovr .chk{margin:4px 0 0}
-.modal .mf{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--ui-line)}
-.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
-.mgrid button{border:1px solid var(--ui-line);background:repeating-conic-gradient(var(--ui-chk1) 0 25%,var(--ui-chk2) 0 50%) 0 0/14px 14px;border-radius:9px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:5px;align-items:center}
-.mgrid button:hover{border-color:var(--ui-accent)}
-.mgrid img{width:100%;height:80px;object-fit:contain}
-.mgrid span{font-size:12px;color:var(--ui-ink);background:var(--ui-panel);border-radius:5px;padding:0 5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.loading{display:flex;align-items:center;justify-content:center;height:100vh;color:var(--ui-muted)}
-
-.center{display:flex;flex-direction:column;min-width:0;min-height:0}
-.ptools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}
-.ptools .tg{display:flex;align-items:center;gap:2px}
-.ptools .tg + .tg{padding-left:10px;border-left:1px solid var(--ui-line)}
-.ptools .spacer + .tg,.ptools .overwarn + .tg{border-left:0;padding-left:0}
-.tb[hidden]{display:none!important}
-.tb.overwarn{color:#1b1b1b;background:var(--ui-warn);font-weight:700}
-.tb.overwarn:hover:not(:disabled){background:var(--ui-warn);filter:brightness(1.1)}
-.tb{display:inline-flex;align-items:center;gap:6px;height:30px;min-width:30px;justify-content:center;border:1px solid transparent;background:none;border-radius:7px;cursor:pointer;color:var(--ui-ink);padding:0 6px}
-.tb.txt{padding:0 9px}
-.tb:hover:not(:disabled){background:var(--ui-panel2);border-color:var(--ui-line)}
-.tb.on{background:var(--ui-accent);color:var(--ui-accent-ink);border-color:var(--ui-accent)}
-.painting #pages .blk,.painting #pages .el,.painting #outline .row{cursor:copy}
-.tb:disabled{opacity:.35;cursor:default}
-
-.legend{display:none;align-items:center;gap:3px}
-.legend.on{display:inline-flex}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-left:5px}
-.legend .lm,.gl .m{background:rgba(255,155,40,.38)}
-.legend .lp,.gl .p{background:rgba(70,200,120,.38)}
-.legend .lg,.gl .g{background:rgba(190,110,255,.32)}
-.legend .lc{border:1px dashed #4aa8ff}
-.gl{position:absolute;inset:0;pointer-events:none;z-index:6}
-.gl div{position:absolute}
-.gl .c{outline:1px dashed rgba(74,168,255,.75);outline-offset:-.5px}
-.gl .c.blkc{outline:1px solid rgba(74,168,255,.9)}
-.gl .c.hov{outline:2px solid #ff4fa3;outline-offset:-1px}
-.ginfo{position:fixed;z-index:80;display:none;pointer-events:none;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.45;color:var(--ui-ink);max-width:340px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
-.ginfo b{color:var(--ui-accent)}
-.ginfo .k{color:var(--ui-muted)}
-.desk{flex:1;overflow:auto;background:var(--desk);position:relative;overscroll-behavior:contain}
-.pages{display:flex;flex-direction:column;align-items:center;gap:22px;zoom:var(--z,0.75);width:max-content;min-width:100%;padding:60px 60px 80px 70px}
-/* Leseansicht (Handy) */
-.ro .main{grid-template-columns:minmax(0,1fr)}
-.ro .side,.ro .ptools,.ro .sbar,.ro .ginfo,.ro #directBtn,.ro #exportBtn{display:none!important}
-.ro .top{display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px}
-.ro .top > .grp:first-child{flex:1 1 100%;display:flex;align-items:center;gap:6px}
-.ro .top > .grp{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#roZoom{display:flex;gap:2px;flex:none}#roZoom[hidden]{display:none}
-.ro .top h1{flex:1;min-width:0}
-.ro .top h1 select{flex:1;min-width:0;max-width:100%;font-size:16px;font-weight:700;padding:5px 8px;border-radius:8px;border:1px solid var(--ui-line);background:var(--ui-panel2);color:var(--ui-ink)}
-.ro .seg button{padding:6px 10px}
-.ro .pages{padding:14px 14px 40px;gap:14px}
-.ro .page{box-shadow:0 1px 6px rgba(0,0,0,.35)}
-.ro .col.over{box-shadow:none}
-.ro .fold{display:none}
-.ro #pages .sel,.ro #pages .hov{outline:none!important;box-shadow:none!important}
-.pwrap{position:relative}
-.pnum{position:absolute;left:-40px;top:0;color:var(--ui-faint);font-size:13px;width:30px;text-align:right}
-
-.page{
-  --pbg:#fff; --ink:#231f20; --green:#005028; --muted:#5a5657; --rule:#cfcfcf; --gold:#f4b223;
-  background:var(--pbg);color:var(--ink);position:relative;overflow:hidden;
-  line-height:1.28;display:flex;flex-direction:column;box-shadow:0 6px 30px rgba(0,0,0,.45)
-}
-.desk.dark .page{--pbg:#1d2220; --ink:#ebe8e1; --green:#97d6ad; --muted:#b4bbb6; --rule:#3d4743; --gold:#f2c35e}
-.cols{flex:1;display:grid;min-height:0;padding:var(--mt) var(--mr) var(--mb) var(--ml);column-gap:var(--cg)}
-.col{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
-.col .body{flex:1;min-height:0;overflow:hidden}
-.col .foot{margin-top:auto;padding-top:3mm}
-.col.over{box-shadow:0 0 0 2px var(--ui-err)}
-.rules .col+.col::before{content:"";position:absolute;left:calc(var(--cg) / -2);top:0;bottom:0;border-left:.4pt solid var(--rule)}
-.fold{position:absolute;top:0;bottom:0;border-left:1px dashed #ff4fa399;z-index:4;pointer-events:none}
-.blk{position:relative;border-radius:1.2mm;margin:0 -1.2mm;padding:0 1.2mm;cursor:pointer}
-.blk:hover{outline:1px dashed color-mix(in srgb,var(--green) 55%,transparent)}
-.blk.sel{outline:1.5px solid var(--green)}
-.h2{letter-spacing:.01em;line-height:1.2}
-.h2 small{margin-left:2mm;text-transform:none}
-.h2i{line-height:1.25}
-.h3{font-weight:700;color:var(--green);margin:2mm 0 1mm}
-.dish{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
-.dish .p,.pt .p,.wine .p,.rec .p{text-align:right;font-variant-numeric:tabular-nums;min-width:var(--pw)}
-.dish .d{grid-column:1}
-.dish.flow .d{grid-column:1 / -1}
-.pt{display:grid;column-gap:4mm;align-items:baseline;margin-bottom:2mm}
-.pt:last-child{margin-bottom:0}
-.pt .hd{text-align:right}
-.pt .p{min-width:0}
-.page .pf{font-size:.78em;font-weight:400}
-.pt[data-vl]{position:relative}
-.pt > i.vl{position:absolute;width:0;border-left:var(--vlw) var(--vls) var(--vlc);pointer-events:none;transform:translateX(-50%)}
-.pt .u{text-align:right}
-.pt .nm.b{font-weight:700}
-.pt .ds{margin-left:1.6mm}
-.pt .ds.bl{display:block;margin-left:0}
-.tag{display:inline-block;font-size:.72em;color:var(--green);border:.25mm solid currentColor;border-radius:1mm;padding:0 .9mm;margin-left:1.6mm;line-height:1.35;vertical-align:.08em;text-transform:lowercase;font-weight:400;white-space:nowrap}
-.tgs{float:right;margin-left:2mm}.tgs .tag:first-child{margin-left:0}
-.tag .ti{width:1.1em;height:1.1em;vertical-align:-.18em;margin-right:.4mm}
-.wine{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
-.wine .o,.wine .l{grid-column:1}
-.wine .u{min-width:12mm;text-align:right}
-.wine.flow .o,.wine.flow .l{grid-column:1 / -1}
-.rec{display:grid;grid-template-columns:1fr auto;column-gap:8mm}
-.halves{display:grid;grid-template-columns:1fr 1fr;column-gap:8mm}
-.hl{display:flex;flex-direction:column;gap:var(--hgap,0mm)}
-.lay{display:grid;align-items:start}
-.lay .lt{position:relative;overflow:hidden;background:#8882;break-inside:avoid}
-.lay .lt img{display:block;width:100%;height:100%}
-.lay .lt.wait::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,#fff3 50%,transparent 70%) 0 0/200% 100%;animation:ltw 1.2s linear infinite}
-@keyframes ltw{to{background-position:-200% 0}}
-.rbusy{position:fixed;inset:0;z-index:100;background:#000a;display:flex;align-items:center;justify-content:center}
-.rbusy div{background:var(--ui-panel);color:var(--ui-ink);border-radius:10px;padding:18px 24px;min-width:280px;box-shadow:0 8px 30px #0008}
-.rbusy progress{width:100%;margin-top:10px}
-.hlr{position:relative;display:grid;grid-template-columns:var(--iw,50%) 1fr;background:var(--hbg);overflow:hidden;break-inside:avoid;color:#fff}
-.hlr.r{grid-template-columns:1fr var(--iw,50%)}
-.hlr .im{background:#0003 center/cover no-repeat;position:relative;min-height:100%}
-.hlr.r .im{order:2}
-.hlr .im::after{content:"";position:absolute;top:0;bottom:0;right:0;width:22%;background:linear-gradient(90deg,transparent,var(--hbg))}
-.hlr.r .im::after{right:auto;left:0;background:linear-gradient(270deg,transparent,var(--hbg))}
-.hlr.noimg{grid-template-columns:1fr}
-.hlr.t{grid-template-columns:1fr;grid-template-rows:var(--iw,50%) minmax(0,1fr)}
-.hlr.t .im::after{top:auto;left:0;width:auto;height:22%;background:linear-gradient(180deg,transparent,var(--hbg))}
-.hlr.t .tx{padding:3mm 6mm 5mm;align-items:center;text-align:center}
-.hlr.t .ln{margin-left:auto;margin-right:auto}
-.hlr .tx{display:flex;flex-direction:column;justify-content:center;padding:4mm 7mm 4mm 5mm;min-width:0}
-.hlr.r .tx{padding:4mm 5mm 4mm 7mm}
-.hlr .c{color:var(--hac);text-transform:uppercase;letter-spacing:.15em;font-size:var(--hfc)}
-.hlr .n{font-size:var(--hfs);line-height:1.08;margin:1.2mm 0 2.4mm}
-.hlr .ln{width:16mm;border-top:.7mm solid var(--hac);margin-bottom:2.6mm}
-.hlr .d{font-size:var(--hfd);line-height:1.35;color:#e9e2d8}
-.hlr .tg{display:flex;flex-wrap:wrap;gap:1.2mm;margin:0 0 2.6mm;font-size:var(--hft)}
-.hlr.t .tg{justify-content:center}
-.hlr .tg span{display:inline-flex;align-items:center;gap:.25em;background:#fff;color:var(--tc,#005028);border-radius:99px;padding:.18em .7em .14em;font-weight:700;line-height:1.1;white-space:nowrap}
-.hlr .tg .ti{width:1.15em;height:1.15em;flex:none}
-.hlr .p{color:var(--hac);font-size:var(--hfp);font-weight:800;padding-top:3mm;font-variant-numeric:tabular-nums}
-.hlr .ph{color:#fff8;font-size:9pt;display:flex;align-items:center;justify-content:center}
-.desk.dark .hlr{background:color-mix(in srgb,var(--hbg) 70%,#000)}
-.page .blk.im .dish,.page .blk.im .wine{padding:var(--it) 0 var(--ib)!important;margin:0!important}
-.page .blk.im .dish > :last-child,.page .blk.im .wine > :last-child{margin-bottom:0!important}
-.page .blk.im .dish .p{align-self:start}
-.page .blk.im .dish + .dish,.page .blk.im .wine + .wine{margin-top:var(--ig)!important}
-.page .blk.im .pt + .pt{margin-top:var(--ig)!important}
-.page .blk.im .pt{row-gap:calc(var(--it) + var(--ib) + var(--ig))!important;padding-top:var(--it)!important;margin-bottom:calc(var(--ib) + 1mm)!important}
-.empty{color:var(--muted);font-style:italic;font-size:8pt}
-.free{position:absolute;top:0;bottom:0;z-index:2}
-.free.sel{outline:1.5px dashed var(--green);outline-offset:-3px}
-.el{position:absolute;cursor:move;touch-action:none;white-space:pre-line;line-height:1.45}
-.page .note{white-space:pre-line}
-.page .tent{position:relative;margin:0 auto;box-sizing:border-box;border:.2mm solid #b5b5b5;display:flex;flex-direction:column}
-.page .tent.nocut{border-color:transparent}
-.page .tent .tp{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5mm;text-align:center;padding:3mm 6mm;overflow:hidden}
-.page .tent .tp.r{transform:rotate(180deg)}
-.page .tent .tt{line-height:1.05;display:flex;align-items:center;justify-content:center;gap:.25em;flex-wrap:wrap}
-.page .tent .tt.ta{opacity:.8}
-.page .tent .ts{line-height:1.15;color:var(--muted);white-space:pre-line}
-.page .tent .ic{display:inline-flex;line-height:1}.page .tent svg.tic{width:1em;height:1em}
-.page .tent .fm{position:absolute;top:50%;width:6mm;border-top:.25mm solid #9a9a9a}
-.page .tent .fm.l{left:-8mm}.page .tent .fm.r{right:-8mm}
-.page .tent .fl{position:absolute;left:0;right:0;top:50%;border-top:.2mm dashed #d0d0d0;pointer-events:none}
-@media print{.page .tent .fl{display:none}}
-.page .body.tents{display:flex;flex-direction:column;justify-content:space-evenly}
-#insp .ow > span:first-child::after,#insp .chk.ow::after{content:"eigener Wert";margin-left:6px;font-size:11px;color:var(--ui-warn);border:1px solid currentColor;border-radius:5px;padding:0 4px}
-.el img{display:block;width:100%;pointer-events:none}
-.el.free-r img{height:100%;object-fit:fill}
-.el .ph{border:.4mm dashed var(--muted);color:var(--muted);font-size:8pt;text-align:center;padding:4mm 1mm}
-.el.sel{outline:1px solid #39a0ff;outline-offset:.6mm}
-.el:not(.sel):hover{outline:1px dashed #39a0ff88;outline-offset:.6mm}
-.el .rz{position:absolute;right:-2.2mm;bottom:-2.2mm;width:3.2mm;height:3.2mm;background:#39a0ff;border:.4mm solid #fff;border-radius:50%;cursor:nwse-resize;display:none}
-.el.sel .rz{display:block}
-.guide{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #ff4fa3;display:none;z-index:3;pointer-events:none}
-.guide.h{left:0;right:0;top:auto;bottom:auto;height:0;width:auto;border-left:0;border-top:1px dashed #ff4fa3}
-.head{position:relative;flex:none;background:var(--hbg)}
-.desk.dark .head.light{background:color-mix(in srgb,var(--hbg) 55%,#000)}
-.el img.l-dark{display:none}.desk.dark .el img.l-dark{display:block}.desk.dark .el img.l-light{display:none}
-
-@media print{
-  html,body,restaurant-signage-print{background:#fff!important;height:auto}
-  .lay .lt{background:none!important}.lay .lt.wait::after{display:none}
-  .top,.side,.sbar,.home,.pnum,.rbusy,.guide,.rz,.fold,.menu,.modal-back,.ptools,.gl,.ginfo{display:none!important}
-  .app,.main{display:block;height:auto}
-  .desk{overflow:visible;background:#fff}
-  .pages{zoom:1!important;gap:0;display:block;padding:0}
-  .page{--pbg:#fff!important;--ink:#231f20!important;--green:#005028!important;--muted:#5a5657!important;--rule:#cfcfcf!important;--gold:#f4b223!important;
-        box-shadow:none;break-after:page;outline:none!important}
-  .pwrap:last-child .page{break-after:auto}
-  .head{background:var(--hbg)!important}
-  .el img.l-light{display:block!important}.el img.l-dark{display:none!important}
-  .el .ph{display:none}
-  .blk,.el,.free,.col{outline:none!important;box-shadow:none!important}
-  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-}
-.rasterize .pages{zoom:1!important}
-.rasterize .lay .lt{background:none!important}.rasterize .lay .lt.wait::after{display:none}
-.rasterize .page{--pbg:#fff!important;--ink:#231f20!important;--green:#005028!important;--muted:#5a5657!important;--rule:#cfcfcf!important;--gold:#f4b223!important;box-shadow:none!important;outline:none!important}
-.rasterize .head{background:var(--hbg)!important}
-.rasterize .el img.l-light{display:block!important}.rasterize .el img.l-dark{display:none!important}
-.rasterize .blk,.rasterize .el,.rasterize .free,.rasterize .col{outline:none!important;box-shadow:none!important}
-.rasterize .col.over{background:none!important}
-.pinfo{border:1px solid var(--ui-line);border-radius:8px;padding:8px 10px;margin:6px 0 10px;font-size:13px;line-height:1.45}
-.pinfo.warn{border-color:var(--ui-warn);background:color-mix(in oklab,var(--ui-warn) 12%,transparent)}
-.pinfo.err{border-color:var(--ui-err);background:color-mix(in oklab,var(--ui-err) 12%,transparent)}
-.pinfo b{display:block;margin-bottom:2px}
-@media (max-width:1100px){ .main{grid-template-columns:250px minmax(0,1fr) 300px} }
-@media (max-width:820px){ .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto} .side{max-height:40vh} }
-`;
-
-const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
-  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h7M8 11h7"/></symbol>
-  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
-  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/></symbol>
-  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
-  <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></symbol>
-  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
-  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
-  <symbol id="i-pl" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/></symbol>
-  <symbol id="i-pr" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M9 10l2 2-2 2"/></symbol>
-  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
-  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
-  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></symbol>
-  <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-break" viewBox="0 0 24 24"><path d="M4 12h3M10 12h4M17 12h3M6 4v4h12V4M6 20v-4h12v4"/></symbol>
-  <symbol id="i-colbreak" viewBox="0 0 24 24"><path d="M12 3v3M12 10v4M12 18v3M4 5h4v14H4M20 5h-4v14h4"/></symbol>
-  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
-  <symbol id="i-cover" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M8 8h8M9 12h6"/></symbol>
-  <symbol id="i-headr" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18"/></symbol>
-  <symbol id="i-dish" viewBox="0 0 24 24"><path d="M3 14h18M5 14a7 7 0 0 1 14 0M12 5v2M4 18h16"/></symbol>
-  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h10M4 12h10M4 18h10M18 6h2M18 12h2M18 18h2"/></symbol>
-  <symbol id="i-wine" viewBox="0 0 24 24"><path d="M8 3h8l-1 7a3 3 0 0 1-6 0zM12 13v7M8 21h8"/></symbol>
-  <symbol id="i-half" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/></symbol>
-  <symbol id="i-lay" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></symbol>
-  <symbol id="i-spot" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15l5-5 4 4M13 9h5M13 12h4M13 16h5"/></symbol>
-  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
-  <symbol id="i-tent" viewBox="0 0 24 24"><path d="M12 4L4 20M12 4l8 16M3 20h18"/><path d="M9 14h6"/></symbol>
-  <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></symbol>
-  <symbol id="i-head" viewBox="0 0 24 24"><path d="M6 4v16M18 4v16M6 12h12"/></symbol>
-  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
-  <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM16 16h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z"/></symbol>
-  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></symbol>
-  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
-  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
-  <symbol id="i-fplus" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10v6M9 13h6"/></symbol>
-  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
-  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/></symbol>
-  <symbol id="i-al" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></symbol>
-  <symbol id="i-ac" viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></symbol>
-  <symbol id="i-ar" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
-  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></symbol>
-  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
-  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
-  <symbol id="i-guides" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="2 2"/><rect x="7" y="7" width="10" height="10"/></symbol>
-  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
-  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
-  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></symbol>
-  <symbol id="i-brush" viewBox="0 0 24 24"><rect x="4" y="3" width="14" height="6" rx="1.5"/><path d="M18 6h2v5h-8v3"/><rect x="10.5" y="14" width="3" height="7" rx="1"/></symbol>
-  <symbol id="i-tpl" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
-  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
-</svg>`;
-
-const MARKUP = `<div class="home" id="home" hidden>
-  <header class="top">
-    <h1><svg class="i"><use href="#i-book"/></svg><span>Druckkarten</span></h1>
-    <div class="spacer"></div>
-    <button class="btn" id="hImport"><svg class="i s"><use href="#i-upload"/></svg>Importieren …</button>
-    <button class="btn" id="hExport"><svg class="i s"><use href="#i-download"/></svg>Exportieren …</button>
-    <button class="btn primary" id="hNew"><svg class="i s"><use href="#i-plus"/></svg>Neues Dokument</button>
-  </header>
-  <div class="hmain"><aside class="hnav" id="hnav"></aside><div class="hbody"><div class="hhead" id="hhead"></div><div class="dgrid" id="dgrid"></div></div></div>
-</div>
-<div class="app" id="app" hidden>
-  <header class="top">
-    <div class="grp" style="min-width:0">
-      <button class="tb" id="backBtn" title="Zur Dokumentliste"><svg class="i"><use href="#i-back"/></svg></button>
-      <h1 id="docTitle"></h1>
-    </div>
-    <div class="grp">
-      <div class="seg" id="modeSeg" title="Vorschau: dunkel zum Arbeiten – gedruckt wird immer schwarz auf weiß"><button data-v="dark"><svg class="i s"><use href="#i-moon"/></svg>Dunkel</button><button data-v="light"><svg class="i s"><use href="#i-sun"/></svg>Druck</button></div>
-      <div class="seg" id="langSeg"><button data-v="de">Deutsch</button><button data-v="en">English</button></div>
-    </div>
-    <div class="grp" id="roZoom" hidden><button class="tb" id="roOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><button class="tb txt" id="roFit" title="An Breite anpassen">Breite</button><button class="tb" id="roIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button></div>
-    <div class="grp">
-      <button class="btn" id="directBtn" title="Ohne Dialog direkt an den Drucker – nur die Anzahl Kopien wird abgefragt" style="display:none"><svg class="i"><use href="#i-print"/></svg>Direkt-Druck</button>
-      <button class="btn primary" id="exportBtn" title="Druckdialog öffnen – dort „Als PDF speichern“ wählen, Ränder: Keine"><svg class="i"><use href="#i-print"/></svg>Drucken / PDF</button>
-    </div>
-  </header>
-  <div class="main" id="main">
-    <aside class="side l" id="sideL">
-      <div class="strip"><button class="tb" data-side="l" title="Gliederung einblenden"><svg class="i s"><use href="#i-pl"/></svg></button><span class="vt" data-side="l">Gliederung</span></div>
-      <div class="side-h"><b>Gliederung</b>
-        <div class="grp"><button class="btn sm" id="addBlock" title="Block, Seiten- oder Spaltenumbruch nach der Auswahl einfügen"><svg class="i s"><use href="#i-plus"/></svg>Einfügen</button>
-        <button class="tb" data-side="l" title="Gliederung ausblenden"><svg class="i s"><use href="#i-pl"/></svg></button></div></div>
-      <div class="scroll"><div class="outline" id="outline"></div></div>
-      <div class="rsz" data-rsz="l" title="Breite ziehen"></div>
-    </aside>
-    <div class="center">
-      <div class="ptools" id="ptools">
-        <div class="tg"><button class="tb txt" id="dateBtn" title="Preise gültig am – geplante Preisänderungen vorab ansehen"><svg class="i s"><use href="#i-cal"/></svg><span></span><svg class="i s"><use href="#i-chev"/></svg></button></div>
-        <div class="tg"><button class="tb" id="undoBtn" title="Rückgängig (Strg/Cmd + Z)"><svg class="i s"><use href="#i-undo"/></svg></button><button class="tb" id="redoBtn" title="Wiederholen (Strg/Cmd + Umschalt + Z)"><svg class="i s"><use href="#i-redo"/></svg></button></div>
-        <div class="tg"><button class="tb" id="tbUp" title="Block nach oben"><svg class="i s"><use href="#i-up"/></svg></button><button class="tb" id="tbDown" title="Block nach unten"><svg class="i s"><use href="#i-down"/></svg></button><button class="tb" id="tbDup" title="Duplizieren"><svg class="i s"><use href="#i-copy"/></svg></button><button class="tb" id="tbDel" title="Entfernen (Entf)"><svg class="i s"><use href="#i-trash"/></svg></button></div>
-        <div class="tg"><button class="tb txt" id="tbFmt" title="Format übertragen: Format des ausgewählten Blocks oder Textes auf einen anderen übertragen (Klick = einmal, Doppelklick = mehrmals, Esc beendet)"><svg class="i s"><use href="#i-brush"/></svg>Format</button></div>
-        <div class="tg"><button class="tb txt" id="tbGuides" title="Abstände anzeigen: Außenabstand, Innenabstand und Zeilenabstand jedes Elements einfärben (wird nicht gedruckt) – Element mit der Maus zeigen für Details"><svg class="i s"><use href="#i-guides"/></svg>Abstände</button></div>
-        <div class="tg"><button class="tb txt" id="tbTpl" title="Vorlagen bearbeiten: so sehen neu eingefügte Blöcke in diesem Format aus"><svg class="i s"><use href="#i-tpl"/></svg>Vorlagen</button></div>
-        <div class="spacer"></div>
-        <button class="tb txt overwarn" id="overWarn" hidden><svg class="i s"><use href="#i-warn"/></svg><span></span></button>
-      </div>
-      <section class="desk" id="desk">
-        <div class="pages" id="pages"></div>
-      </section>
-      <div class="sbar">
-        <span class="status" id="status"></span>
-        <span id="deskNote"></span>
-        <div class="spacer"></div>
-        <div class="tg" title="Zoom: auch Strg/Cmd + Mausrad"><button class="tb" id="zoomOut" title="Verkleinern"><svg class="i s"><use href="#i-minus"/></svg></button><input type="range" id="zoom" min="0.05" max="3" step="0.05"><button class="tb" id="zoomIn" title="Vergrößern"><svg class="i s"><use href="#i-plus"/></svg></button><span class="zoomval" id="zoomVal"></span><button class="tb" id="fit" title="Breite einpassen"><svg class="i s"><use href="#i-fit"/></svg></button></div>
-      </div>
-    </div>
-    <div class="ginfo" id="ginfo"></div>
-    <aside class="side r" id="sideR">
-      <div class="strip"><button class="tb" data-side="r" title="Eigenschaften einblenden"><svg class="i s"><use href="#i-pr"/></svg></button><span class="vt" data-side="r">Eigenschaften</span></div>
-      <div class="tabs" id="tabs"><button data-v="sel">Auswahl</button><button data-v="doc">Dokument</button><button data-v="sty">Textstile</button><button class="tb" data-side="r" title="Eigenschaften ausblenden"><svg class="i s"><use href="#i-pr"/></svg></button></div>
-      <div class="scroll"><div class="insp" id="insp"></div></div>
-      <div class="rsz" data-rsz="r" title="Breite ziehen"></div>
-    </aside>
-  </div>
-</div>
-<input type="file" id="fileIn" accept="image/*" hidden>
-<style id="docstyle"></style>
-<style id="pagesize"></style>`;
-
-// Leseansicht (von „Signage Handy“): /restaurant-signage-print?view=<Dokument-ID> – kein Editor, nur ansehen,
-// Sprache und Hell/Dunkel wechseln. Die Adresse steht im übergeordneten Fenster (Panel läuft im iframe).
-const VIEW_ID = (() => {
-  for (const w of [window.parent, window]) {
-    try { const q = new URLSearchParams(w.location.search); if (q.has("view")) return q.get("view") || ""; } catch (e) { /* anderes Fenster */ }
-  }
-  return null;
-})();
-const RO = VIEW_ID !== null;
-const RO_KEY = "signage-print-view";
 
 class PrintEditor extends HTMLElement {
   set hass(hass) {
@@ -595,11 +44,7 @@ function startEditor(host, getHass) {
   const ws = (msg) => getHass().callWS(msg);
 
   /* ---------- Daten ---------- */
-  const DATA = { items: [], categories: [], media: [], fonts: [], settings: {}, layouts: [] };
   let byId = {}, catById = {}, mediaById = {};
-  let DOCS = {};
-  const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-  const S = { doc: null, lang: "de", date: today(), mode: "dark", zoom: 0.75, sel: null, el: null, tab: "sel", guides: false };
   try { Object.assign(S, JSON.parse(localStorage.getItem("signage-print-ui") || "{}")); } catch (e) { /* ignore */ }
   if (RO) {
     S.guides = false; S.tab = "sel";
@@ -614,103 +59,10 @@ function startEditor(host, getHass) {
     mediaById = Object.fromEntries(DATA.media.map((m) => [m.id, m]));
     buildFonts();
   }
-  // „Erscheint auf: nur Fernseher“ wird nie gedruckt; Saisonprodukte nur, wenn sie ausdrücklich ausgewählt sind (z. B. Aktionsflyer)
-  const active = (i) => i && i.active !== false && i.show_on !== "tv";
-  const seasonal = (i) => (i.seasons || []).some((r) => r && (r.from || r.to));
-  const itemsOf = (cat) => DATA.items.filter((i) => i.category === cat && active(i) && !seasonal(i)).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-  const tr = (o, k) => (S.lang === "en" && o && o[k + "_en"]) || (o && o[k]) || "";
-  const missingEn = (o, k) => S.lang === "en" && o && o[k] && !o[k + "_en"];
-  function priceAt(it) {
-    if (!it) return { p: null, p2: null };
-    const e = priceEntryAt(it, S.date);
-    return e ? { p: e.price, p2: e.price2 } : { p: it.price, p2: it.price2 };
-  }
-  const changedAt = (it) => { const t = today(); return (it.price_history || []).some((e) => e.valid_from > t && e.valid_from <= S.date); };
-  const fmt = (v) => formatNumber(v, DATA.settings);
-  // Preis mit „ab“/„from“, wenn am Produkt „Preis ab“ gesetzt ist
-  const fp = (it, v) => v == null || v === "" ? "" : (it && it.price_from ? `<span class="pf">${PRICE_FROM[S.lang] || PRICE_FROM.de}</span> ` : "") + fmt(v);
-  const fmtN = (v) => String(+(+v).toFixed(2)).replace(".", ",");
-  const fmtDate = (d) => d.split("-").reverse().join(".");
-  // Datenfelder in Texten: {stand} = Datum „Preise gültig am“, {heute} = Tag des Drucks
-  const MON_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const dateTxt = (iso) => { const [y, m, d] = iso.split("-"); return S.lang === "en" ? `${+d} ${MON_EN[+m - 1]} ${y}` : `${d}.${m}.${y}`; };
-  // Öffnungszeiten und Sondertage aus Signage → Einstellungen (wie im Layout-Editor) – ändern sich die Zeiten dort,
-  // ändert sich der gedruckte Text automatisch. Englisch, wenn die Vorschau auf English steht.
-  const DAYS = { de: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] };
-  const DSH = { de: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] };
-  const ivsOf = (x) => ((x.intervals || []).length ? x.intervals.filter((iv) => iv.open && iv.close) : x.open && x.close ? [{ open: x.open, close: x.close }] : []);
-  const joinAnd = (p, and) => (p.length < 3 ? p.join(` ${and} `) : p.slice(0, -1).join(", ") + ` ${and} ` + p.at(-1));
-  function hourVars() {
-    const set = DATA.settings || {}, L = S.lang === "en" ? "en" : "de", en = L === "en";
-    const and = en ? "and" : "und", to = en ? "to" : "bis", closed = en ? "Closed" : "Ruhetag";
-    const hours = set.opening_hours || {};
-    const sig = [0, 1, 2, 3, 4, 5, 6].map((d) => (hours[d] || hours[String(d)] || []).filter((iv) => iv.open && iv.close));
-    const key = (d) => JSON.stringify(sig[d].map((iv) => [iv.open, iv.close]));
-    const groups = [];
-    for (let d = 0; d < 7; d++) { if (groups.length && key(groups.at(-1).at(-1)) === key(d)) groups.at(-1).push(d); else groups.push([d]); }
-    const name = (g, short, amp) => { const n = short ? DSH[L] : DAYS[L]; return g.length === 1 ? n[g[0]] : g.length === 2 ? `${n[g[0]]}${short ? "/" : amp ? " & " : ` ${and} `}${n[g[1]]}` : `${n[g[0]]}${short ? "–" : ` ${to} `}${n[g.at(-1)]}`; };
-    const phrase = (ivs) => joinAnd(ivs.map((iv) => `${iv.open} ${to} ${iv.close}`), and);
-    const dot = (t) => String(t).replace(":", ".");
-    const openG = groups.filter((g) => sig[g[0]].length), shutG = groups.filter((g) => !sig[g[0]].length);
-    const manual = String(set.opening_hours_text || "").trim();
-    const out = {
-      opening_hours: manual || groups.map((g) => `${name(g)}:\n${sig[g[0]].length ? phrase(sig[g[0]]) : closed}`).join("\n"),
-      opening_hours_compact: manual || groups.map((g) => `${name(g, true)}: ${sig[g[0]].length ? sig[g[0]].map((iv) => `${iv.open}–${iv.close}`).join(", ") : closed}`).join("\n"),
-      // wie auf der Karte üblich: geöffnete Tage zuerst, Ruhetage am Ende
-      opening_hours_line: manual || [
-        ...openG.map((g) => `${name(g, false, true)} ${joinAnd(sig[g[0]].map((iv) => `${dot(iv.open)} – ${dot(iv.close)}${en ? "" : " Uhr"}`), and)}`),
-        ...shutG.map((g) => (en ? `Closed ${name(g, false, true)}` : `${name(g, false, true)} Ruhetag`)),
-      ].join("\n"),
-      restaurant: set.restaurant_name || "",
-    };
-    // Sondertage ab heute im Zeitfenster der Einstellungen (nur, wenn einer innerhalb der Vorlaufzeit liegt)
-    const lead = Number(set.special_days_lead ?? 7), win = Math.max(lead, Number(set.special_days_window ?? 21));
-    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
-    const day = (iso) => { const [y, m, d] = String(iso).split("-").map(Number); return new Date(y, m - 1, d); };
-    const days = (set.special_days || []).map((x) => ({ x, d: day(x.date) })).filter(({ d }) => !isNaN(d) && d >= t0 && (d - t0) / 864e5 <= win).sort((a, b) => a.d - b.d);
-    const show = days.some(({ d }) => (d - t0) / 864e5 <= lead);
-    const lbl = (d) => `${DSH[L][(d.getDay() + 6) % 7]}, ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
-    const hrs = (x) => { const ivs = x.closed ? [] : ivsOf(x); return ivs.length ? (en ? "open " : "geöffnet von ") + phrase(ivs) : en ? "closed" : "geschlossen"; };
-    out.special_days = show ? days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}`).join("\n") : "";
-    out.special_days_with_notes = show ? days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}${x.note ? " - " + x.note : ""}`).join("\n") : "";
-    return out;
-  }
-  const VARS = ["stand", "heute", "opening_hours_line", "opening_hours", "opening_hours_compact", "special_days", "special_days_with_notes", "restaurant"];
-  const fillVars = (t) => {
-    const str = String(t || "");
-    if (!str.includes("{")) return str;
-    let hv = null;
-    return str.replace(/\{([a-z_]+)\}/g, (m, k) => k === "stand" ? dateTxt(S.date) : k === "heute" ? dateTxt(today()) : VARS.includes(k) ? (hv = hv || hourVars())[k] : m);
-  };
-  const TX = (o) => fillVars(T(o));
-  const VAR_OPTS = [
-    ["stand", "Stand (Datum „Preise gültig am“)"], ["heute", "Heute (Tag des Drucks)"],
-    ["opening_hours_line", "Öffnungszeiten (eine Zeile je Tagesgruppe)"], ["opening_hours", "Öffnungszeiten (Tage, darunter Zeiten)"],
-    ["opening_hours_compact", "Öffnungszeiten (kompakt)"], ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Grund (Liste)"],
-    ["restaurant", "Restaurantname"],
-  ];
-  const VAR_BTNS = `<label class="f"><span>Datenfeld einfügen</span><select data-insvar><option value="">+ Datenfeld einfügen …</option>${VAR_OPTS.map(([k, n]) => `<option value="${k}">${n}  {${k}}</option>`).join("")}</select></label>
-    <p class="hint">Datenfelder werden beim Anzeigen und Drucken ersetzt. Öffnungszeiten und Sondertage kommen aus Signage → Einstellungen → Öffnungszeiten und ändern sich dort automatisch mit – auf English in englischer Sprache.</p>`;
-  // Datenfeld ans Textende setzen; mehrzeilige Felder (Öffnungszeiten, Sondertage) in eine eigene Zeile
-  function insVar(o, k) {
-    const v = `{${k}}`, nl = /^(opening|special)/.test(k);
-    o.text = o.text || { de: "", en: "" };
-    for (const l of ["de", "en"]) if (l === "de" || o.text.en) { const cur = (o.text[l] || "").replace(/\s*$/, ""); o.text[l] = cur ? cur + (nl ? "\n" : " ") + v : v; }
-  }
-  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const T = (o) => !o ? "" : (S.lang === "en" ? (o.en || o.de) : o.de) || "";
-  const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
-  const clone = (o) => JSON.parse(JSON.stringify(o));
-  const mediaUrl = (m) => m ? `${MEDIA_URL}/${m.optimized || m.original}` : "";
-  const thumbUrl = (m) => !m ? "" : m.optimized ? `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp` : mediaUrl(m);
   const imgSrc = (id) => mediaUrl(mediaById[id]);
 
   /* ---------- Schriften, Farben, Textstile ---------- */
-  const GENERIC = new Set(["sans-serif", "serif", "monospace", "system-ui"]);
-  const ffCss = (ff) => GENERIC.has(ff) ? ff : `'${ff.replace(/'/g, "")}', sans-serif`;
-  const wNum = (w) => { const v = String(w || "400").toLowerCase(); return v === "normal" ? "400" : v === "bold" ? "700" : v; };
   let FONTS = [], R = "sans-serif|400|normal", B = "sans-serif|700|normal";
-  const WN = { 100: "Thin", 200: "ExtraLight", 300: "Light", 400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold", 900: "Black", 950: "ExtraBlack" };
   function buildFonts() {
     const seen = new Set();
     FONTS = [];
@@ -726,29 +78,6 @@ function startEditor(host, getHass) {
     const base = fams.has("Frutiger LT Std") ? "Frutiger LT Std" : "sans-serif";
     R = `${base}|400|normal`; B = `${base}|700|normal`;
   }
-  const ROLES = { ink: ["Text", "#231f20", "#ebe8e1"], green: ["Akzent (Grün)", "#005028", "#97d6ad"], muted: ["Grau", "#5a5657", "#b4bbb6"], gold: ["Gold", "#f4b223", "#f2c35e"], white: ["Weiß", "#ffffff", "#ffffff"] };
-  const colorCss = (c, dark) => ROLES[c] ? (c === "white" ? "#fff" : `var(--${c})`) : dark ? `color-mix(in oklab, ${c} 45%, #fff)` : c;
-  const colorOf = (c) => ROLES[c] ? (c === "white" ? "#fff" : `var(--${c})`) : c;
-  const swatch = (c) => ROLES[c] ? ROLES[c][1] : c;
-  const STY = {
-    h: ["Kategorie-Überschriften", ".h2"],
-    info: ["Kategorie-Infotext", ".h2i"],
-    name: ["Gerichte & Weine: Namen", ".dish .n, .wine .n"],
-    item: ["Preislisten: Namen", ".pt .nm"],
-    desc: ["Beschreibungen", ".dish .d, .pt .ds"],
-    price: ["Preise", ".dish .p, .pt .p, .wine .p, .rec .p"],
-    unit: ["Größen / Spaltenköpfe", ".pt .hd, .pt .u, .wine .u, .h2 small"],
-    origin: ["Wein-Herkunft", ".wine .o"],
-    long: ["Wein-Langtext", ".wine .l"],
-    note: ["Hinweise & Empfehlungen", ".note, .rec .rt, .h3"],
-    tag: ["Tags (neben dem Namen)", ".tag"],
-  };
-  // Textstile für Textfelder (Titelseite, Rückseite, Kopfbereich): ein Textfeld wählt einen Stil und kann einzelne
-  // Werte (Größe, Schrift, Farbe, Laufweite, Zeilenhöhe, Großbuchstaben) selbst überschreiben
-  const TXS = {
-    tx_title: "Titel", tx_sub: "Untertitel", tx_body: "Fließtext", tx_hours: "Öffnungszeiten", tx_small: "Kleingedrucktes",
-  };
-  const TX_PROPS = [["fs", "size"], ["font", "font"], ["color", "color"], ["ls", "ls"], ["lh", "lh"], ["upper", "upper"]];
   // Standardwerte wie auf der Titelseite der Speisekarte A4, für andere Formate im Verhältnis der Beschreibungsgröße
   function txStyles(f = 1) {
     const z = (v) => Math.round(v * f * 10) / 10, t = (size, color = "ink", upper = false, ls = 0) => ({ size: z(size), font: R, color, ls, lh: 1.45, upper });
@@ -764,13 +93,13 @@ function startEditor(host, getHass) {
   }
   // Tags: etwas kleiner als der Name, mit Rahmen, kleingeschrieben (wie bisher fest eingestellt)
   const tagSty = (name) => ({ size: Math.round(name.size * 0.65 * 10) / 10, font: R, color: "green", before: 0, after: 0, upper: false, frame: true });
-  // fehlende Textstile (z. B. „Tags“ in älteren Dokumenten) aus den Standardwerten ergänzen
+  // fehlende Textstile (z. B. „Tags“ in älteren oder per API angelegten Dokumenten) aus den Standardwerten ergänzen
   function fillStyles(d) {
-    if (!d || !d.styles || d.kind === "settings") return;
+    if (!d || d.kind === "settings") return;
+    if (!d.styles || typeof d.styles !== "object") d.styles = {};
     const def = stylesOf(d.preset);
     for (const k of [...Object.keys(STY), ...Object.keys(TXS)]) if (!d.styles[k]) d.styles[k] = k === "tag" ? tagSty(d.styles.name || def.name) : clone(def[k]);
   }
-  const st = (size, font, color, before = 0, after = 0, upper = false) => ({ size, font, color, before, after, upper });
   function stylesFor(scale) {
     const s = (v) => Math.round(v * scale * 10) / 10;
     return withTag({
@@ -794,21 +123,6 @@ function startEditor(host, getHass) {
   const stylesOf = (pk) => { const o = PRESET_STY[pk] ? PRESET_STY[pk]() : stylesFor(PRESETS[pk]?.scale || 1); return Object.assign(o, txStyles(o.desc.size / 13)); };
 
   /* ---------- Dokumente ---------- */
-  const PRESETS = {
-    a4p: { n: "A4 hoch", w: 210, h: 297, cols: 1, margin: { t: 17, r: 18, b: 14, l: 20 }, scale: 1 },
-    a4l2: { n: "A4 quer, 2 Spalten", w: 297, h: 210, cols: 2, margin: { t: 14, r: 14, b: 12, l: 14 }, scale: .85, rules: true },
-    fly3: { n: "Flyer A4 quer, 3 Spalten (Wickelfalz)", w: 297, h: 210, cols: 3, colGap: 16, margin: { t: 10, r: 8, b: 8, l: 8 }, scale: .66, folds: true },
-    sk: { n: "Schaukasten A4 quer, 5 Spalten", w: 297, h: 210, cols: 5, colGap: 7, margin: { t: 5, r: 7, b: 4, l: 7 }, scale: .57, rules: true, lh: 1.16 },
-    a0sk: { n: "Schaukasten A0 quer, 5 Spalten", w: 1189, h: 841, cols: 5, colGap: 28, margin: { t: 20, r: 28, b: 16, l: 28 }, scale: 1, rules: true },
-    a3p: { n: "A3 hoch (Aushang)", w: 297, h: 420, cols: 2, margin: { t: 20, r: 20, b: 18, l: 20 }, scale: 1.2, rules: true },
-    a5p: { n: "Tischaufsteller A5 hoch", w: 148, h: 210, cols: 1, margin: { t: 14, r: 12, b: 12, l: 12 }, scale: .85 },
-    a6p: { n: "Tischaufsteller A6 hoch", w: 105, h: 148, cols: 1, margin: { t: 10, r: 9, b: 9, l: 9 }, scale: .7 },
-    dl: { n: "DL hoch (99 × 210 mm)", w: 99, h: 210, cols: 1, margin: { t: 12, r: 9, b: 10, l: 9 }, scale: .75 },
-    tent: { n: "Tischaufsteller-Karten 12 × 10 cm (2 je A4)", w: 210, h: 297, cols: 1, margin: { t: 10, r: 10, b: 10, l: 10 }, scale: 1 },
-    own: { n: "Eigenes Format …", w: 200, h: 200, cols: 1, margin: { t: 12, r: 12, b: 12, l: 12 }, scale: .8 },
-  };
-  const newId = (p) => p + Math.random().toString(36).slice(2, 9);
-  const PB = () => ({ t: "break", k: "page" }), CB = () => ({ t: "break", k: "col" });
   const txt = (x, y, w, de, en, o = {}) => ({ k: "text", x, y, w, text: { de, en }, fs: 9.5, font: R, color: "ink", align: "center", ...o });
   function mkDoc(name, pk, blocks) {
     const p = PRESETS[pk];
@@ -825,9 +139,6 @@ function startEditor(host, getHass) {
     numberIds(d);
     return d;
   }
-  function numberIds(d) { d.blocks.forEach((b) => { b.id = b.id || newId("b"); (b.els || []).forEach((e) => { e.id = e.id || newId("e"); }); }); }
-  const r5 = (v) => Math.round(v * 2) / 2;
-  const firstLogo = () => (DATA.media.find((m) => m.kind === "logo") || {}).id || "";
   // Startdokument: Titelseite + alle Kategorien (Speisen mit Beschreibung, Getränke als Preisliste)
   function defaultDoc(name = "Speisekarte", pk = "a4p") {
     if (pk === "tent") return tentDoc(name);
@@ -847,113 +158,8 @@ function startEditor(host, getHass) {
     numberIds(d);
     return d;
   }
-  const doc = () => DOCS[S.doc];
-  // Standardeinstellungen des Editors (Vorlagen für neue Blöcke) – als eigener Eintrag in print_docs gespeichert
-  const SID = "pd__settings";
   let SET = { id: SID, kind: "settings", templates: {} };
-  const TPL_TYPES = ["dishes", "list", "wine", "hl", "rec", "note", "head"];
-  // Darstellungs-Optionen eines Blocks (gleich für Seitenleiste, Vorlagen und Format übertragen).
-  // num = Zahl (leer = Standard), str = Auswahl/Text (leer = Standard), bool = Standard aus, on = Standard an
-  const OPTS = {
-    box: { "*": "num" }, im: { "*": "num" }, desc: "str", flow: "str", sub: "str", subPos: "str", bold: "bool", tagx: "list", tpos: "str", bottom: "bool", half: "str",
-    dpos: "str", ds: { size: "num", indent: "num", top: "num", lh: "num", color: "str", bold: "bool", italic: "bool", upper: "bool" },
-    sg: "num", sl: "num", hdB: "num", hdA: "num", hc: "str",
-    vl: { on: "on", mode: "str", color: "str", w: "num", style: "str", from: "str", ot: "num", ub: "num", dx: "num" },
-    mg: "on", ca: "on", cwMin: "num", cwMax: "num", cg: "num", sp: "num", dwrap: "on",
-    rh: "num", bg: "str", ac: "str", side: "str", iw: "num", fs: "num", fsC: "num", fsD: "num", fsP: "num", noCat: "bool", gap: "num",
-    tsty: "str", tfs: "num", tfont: "str", tcol: "str",
-  };
-  const TPL_KEYS = Object.keys(OPTS);
-  // Beim Überschreiben (Auf Standard, Vorlage auf alle, Format übertragen) bleibt die Breite immer, wie sie ist –
-  // halbe Spalten sind immer Absicht (Seitenaufteilung). Für neu eingefügte Blöcke gilt die Vorlage.
-  const TPL_KEEP = ["half"], TPL_OVR = TPL_KEYS.filter((k) => !TPL_KEEP.includes(k));
-  // Eingebaute Block-Vorlagen (gelten, solange keine eigene gespeichert ist; abgestimmt auf A4)
-  const DEF_TPL = {
-    dishes: { im: { g: 4.5 } },
-    list: { im: { g: 1 }, ds: { indent: 3, size: 12, top: 0, color: "muted", italic: true }, dpos: "inline", sg: 5, vl: { w: 1 } },
-    wine: { im: { g: 5 }, flow: "full" },
-    hl: { gap: 8.5, iw: 58 },
-    rec: { box: { mt: 5 } },
-    note: { box: { mt: 5 }, bottom: true },
-  };
-  const optType = (path) => path.split(".").reduce((t, k) => (t && typeof t === "object" ? t[k] || t["*"] : undefined), OPTS);
-  // Wert setzen; undefined = Eintrag entfernen, leere Unterobjekte (ds, vl, box, im) verschwinden mit
-  function setOpt(obj, path, v) {
-    const ks = path.split("."), last = ks.pop(), chain = [];
-    let o = obj;
-    for (const k of ks) { o[k] = { ...(o[k] || {}) }; chain.push([o, k]); o = o[k]; }
-    if (v === undefined) delete o[last]; else o[last] = v;
-    for (const [par, k] of chain.reverse()) if (!Object.keys(par[k]).length) delete par[k];
-  }
-  // Eingabefeld -> gespeicherter Wert (null = ungültige Eingabe, nichts ändern)
-  function optVal(type, inp) {
-    if (type === "bool") return inp.checked || undefined;
-    if (type === "on") return inp.checked ? undefined : false;
-    const raw = inp.value.trim();
-    if (type === "num") { const r = raw.replace(",", "."); return r === "" ? undefined : isNaN(+r) ? null : +r; }
-    return raw === "" ? undefined : raw;
-  }
-  // Liste (z. B. ausgeblendete Tags): ein Häkchen je Wert (value)
-  function listVal(obj, path, inp) {
-    const cur = new Set(path.split(".").reduce((o, k) => (o || {})[k], obj) || []);
-    if (inp.checked) cur.add(inp.value); else cur.delete(inp.value);
-    return cur.size ? [...cur] : undefined;
-  }
-  // Tags dieses Blocks ausblenden (nur im Dokument freigegebene)
-  function tagxFields(o, sc) {
-    const dt = doc().tags || [], ex = new Set((o.tagx || []).map(tagKey));
-    if (!dt.length) return `<p class="hint">Tags (z. B. scharf, vegan): unter „Dokument → Tags“ freigeben.</p>`;
-    return `<label class="f"><span>Position der Tags</span>${oSel(sc, "tpos", [["", "Wie im Dokument"], ["inline", "Direkt nach dem Namen"], ["right", "Rechtsbündig"]], o.tpos)}</label>
-      <div class="f"><span>Tags in diesem Block ausblenden</span><div class="btns" style="margin:2px 0 4px">${dt.map((k) =>
-      `<label class="chk" style="margin:0"><input type="checkbox" ${oAttr(sc, "tagx")} value="${esc(k)}"${ex.has(k) ? " checked" : ""}>${esc(k)}</label>`).join("")}</div></div>`;
-  }
-  // Felder mit data-o="scope:pfad" (bzw. data-ocol für die Farbwähler) an scopes[scope] binden.
-  // after(neuZeichnen): neu zeichnen nach Auswahlfeldern und Farbwahl (abhängige Felder), sonst nur Vorschau
-  function bindOpts(root, scopes, after) {
-    root.querySelectorAll("[data-o]").forEach((inp) => {
-      const [sc, path] = inp.dataset.o.split(":"), type = optType(path), re = inp.tagName === "SELECT";
-      inp.addEventListener(re || inp.type === "checkbox" ? "change" : "input", () => {
-        let v = type === "list" ? listVal(scopes[sc], path, inp) : optVal(type, inp);
-        if (v === null) return;
-        if (typeof v === "number" && inp.min !== "" && v < +inp.min) { v = +inp.min; inp.value = v; }
-        if (sc === "d" && path.startsWith("box.") && v === 0) v = undefined; // Dokument-Standard 0 = kein Eintrag
-        setOpt(scopes[sc], path, v);
-        after(re);
-      });
-    });
-    root.querySelectorAll("[data-ocol]").forEach((inp) => inp.addEventListener("change", () => {
-      const [sc, path] = inp.dataset.ocol.split(":");
-      setOpt(scopes[sc], path, inp.value);
-      after(true);
-    }));
-  }
-  const oAttr = (sc, k) => `data-o="${sc}:${k}"`;
-  const oSel = (sc, k, opts, v) => `<select ${oAttr(sc, k)}>${opts.map(([o, l]) => `<option value="${o}"${(v ?? "") === o ? " selected" : ""}>${l}</option>`).join("")}</select>`;
-  const oChk = (sc, k, label, on) => `<label class="chk"><input type="checkbox" ${oAttr(sc, k)}${on ? " checked" : ""}>${label}</label>`;
-  const HALF = [["", "Volle Breite"], ["L", "Halbe Breite – linke Spalte"], ["R", "Halbe Breite – rechte Spalte"]];
-  // Beschreibung in Preislisten (Block und Vorlage)
-  function dsFields(o, sc) {
-    const s = o.ds || {}, cv = s.color || "", custom = cv && !ROLES[cv], ph = doc().styles.desc;
-    const nf = (k, l, st, p, mn) => `<label class="f"><span>${l}</span><input type="number" step="${st}"${mn != null ? ` min="${mn}"` : ""} ${oAttr(sc, "ds." + k)} value="${s[k] ?? ""}" placeholder="${p}"></label>`;
-    return `<h4>Beschreibung</h4><label class="f"><span>Position</span>${oSel(sc, "dpos", [["", "Unter dem Produktnamen"], ["inline", "Neben dem Produktnamen"]], o.dpos)}</label>
-      ${o.dpos === "inline" ? oChk(sc, "dwrap", "Passt sie nicht in die Zeile: unter den Namen setzen", o.dwrap !== false) : ""}
-      <div class="f2">${nf("size", "Größe (pt)", 0.1, ph.size, 0)}${nf("indent", "Einzug links (mm)", 0.1, 0)}</div>
-      <div class="f2">${nf("top", "Abstand zum Namen (mm)", 0.1, 0)}${nf("lh", "Zeilenhöhe", 0.05, "wie Dokument", 0.8)}</div>
-      <div class="f"><span>Farbe</span><div class="colrow"><select ${oAttr(sc, "ds.color")}><option value="">Wie Textstil „Beschreibungen“</option>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${n}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-ocol="${sc}:ds.color" value="${swatch(cv || ph.color)}" title="Eigene Farbe wählen"></div></div>
-      <div class="btns" style="margin:4px 0 8px">${[["bold", "Fett"], ["italic", "Kursiv"], ["upper", "Großbuchstaben"]].map(([k, l]) => `<label class="chk" style="margin:0"><input type="checkbox" ${oAttr(sc, "ds." + k)}${s[k] ? " checked" : ""}>${l}</label>`).join("")}</div>`;
-  }
-  // Block-Vorlagen je Format: A4 hoch und quer teilen sich einen Satz (SET.templates, wie bisher),
-  // jedes andere Format hat einen eigenen (SET.fmtTpl[preset]). Eingebauter Standard: A4-Werte, umgerechnet.
-  const fmtGroup = (pk) => !pk || pk === "a4p" || pk === "a4l2" || !PRESETS[pk] ? "a4" : pk;
-  const fmtName = (g) => g === "a4" ? "A4 (hoch und quer)" : PRESETS[g].n;
-  const curFmt = () => fmtGroup(doc()?.preset);
   const tplStored = (g) => (g === "a4" ? SET.templates : (SET.fmtTpl || {})[g]) || {};
-  const SCALE_K = new Set(["im", "box", "size", "indent", "top", "sg", "gap", "rh"]);
-  function scaleTpl(o, f, scale = false) {
-    if (typeof o === "number") return scale ? Math.round(o * f * 10) / 10 : o;
-    if (!o || typeof o !== "object" || Array.isArray(o)) return clone(o);
-    return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, scaleTpl(v, f, scale || SCALE_K.has(k))]));
-  }
   const defTpl = (t, g = curFmt()) => DEF_TPL[t] && (g === "a4" ? clone(DEF_TPL[t]) : scaleTpl(DEF_TPL[t], tplFactor(g)));
   // Verhältnis der Textgrößen dieses Formats zu A4 (Beschreibung des Format-Textstils zu A4 13 pt)
   const tplFactor = (g) => stylesOf(g).desc.size / A4_STY().desc.size;
@@ -970,23 +176,6 @@ function startEditor(host, getHass) {
     return b;
   }
 
-  // ----- Speichern: Bedienzustand lokal, Dokumente in Home Assistant (verzögert)
-  const saveUi = () => { if (RO) { try { localStorage.setItem(RO_KEY, JSON.stringify({ lang: S.lang, mode: S.mode })); } catch (e) { /* ignore */ } return; } try {
-    localStorage.setItem("signage-print-ui", JSON.stringify({ lang: S.lang, date: S.date, keepDate: S.keepDate, mode: S.mode, zoom: S.zoom, doc: S.doc, tab: S.tab, guides: S.guides, hf: S.hf || "" }));
-  } catch (e) { /* ignore */ } };
-  const pending = new Set();
-  // Oberste Felder, die der Server je Dokument kennt: Der Server führt beim Speichern nur mitgeschickte Felder
-  // zusammen – ein lokal gelöschtes Feld (z. B. tagPos „Direkt nach dem Namen“) muss daher als null mitgehen,
-  // sonst kommt beim nächsten Öffnen der alte Wert zurück.
-  const SRV_KEYS = {};
-  const srvKeys = (o) => { SRV_KEYS[o.id] = new Set(Object.keys(o)); };
-  function payload(o) {
-    const p = { ...o };
-    for (const k of SRV_KEYS[o.id] || []) if (!(k in p) || p[k] === undefined) p[k] = null;
-    return p;
-  }
-  // null-Felder (gelöschte Werte) beim Laden entfernen, damit Standardwerte wieder greifen
-  const dropNulls = (o) => { for (const k of Object.keys(o)) if (o[k] === null) delete o[k]; return o; };
   let saveTimer = null, saveState = "ok";
   function saveSettings() { if (RO) return; pending.add(SID); setStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); }
   function save() {
@@ -1015,10 +204,7 @@ function startEditor(host, getHass) {
       setStatus("error", e.message);
     }
   }
-  // ----- Rückgängig / Wiederholen: Schnappschüsse je Dokument, nachdem eine Änderung zur Ruhe gekommen ist
-  const HIST = {};
   let histTimer = null, dragging = false;
-  const hist = (id = S.doc) => HIST[id] || (HIST[id] = { u: [JSON.stringify(DOCS[id])], r: [] });
   function checkpoint() {
     clearTimeout(histTimer); histTimer = null;
     if (dragging) { histTimer = setTimeout(checkpoint, 400); return; }
@@ -1056,36 +242,7 @@ function startEditor(host, getHass) {
   }
   window.addEventListener("beforeunload", (e) => { if (pending.size || saveState === "saving") { flush(); e.preventDefault(); e.returnValue = ""; } });
 
-  const TYPES = {
-    free: { n: "Freie Fläche (Logo, Texte, Bilder)", i: "i-cover" },
-    header: { n: "Kopfbereich über alle Spalten", i: "i-headr" },
-    dishes: { n: "Gerichte mit Beschreibung", i: "i-dish" },
-    list: { n: "Preisliste (Größen automatisch)", i: "i-list" },
-    wine: { n: "Wein mit Herkunft & Langtext", i: "i-wine" },
-    rec: { n: "Empfehlung mit Produktpreis", i: "i-star" },
-    hl: { n: "Highlight mit Produktfoto", i: "i-spot" },
-    lay: { n: "Signage-Layout (Druck-Layout)", i: "i-lay" },
-    note: { n: "Hinweistext", i: "i-note" },
-    tent: { n: "Tischaufsteller-Karte (gefaltet)", i: "i-tent" },
-    head: { n: "Zwischenüberschrift", i: "i-head" },
-    break: { n: "Umbruch", i: "i-break" },
-  };
-  const LISTS = ["dishes", "list", "wine"];
-
   /* ---------- Blöcke ---------- */
-  // Hinweise, Empfehlungen, Zwischenüberschriften: anderer Textstil (z. B. wie Gerichtenamen) und eigene Werte
-  const TXT_T = ["rec", "note", "head"];
-  function txtCss(b) {
-    if (!b.tsty && !b.tfs && !b.tfont && !b.tcol) return "";
-    const st = (b.tsty && doc().styles[b.tsty]) || {};
-    const size = b.tfs || st.size, font = b.tfont || st.font, color = b.tcol || st.color;
-    let css = "";
-    if (font) { const [ff, fw, fst] = font.split("|"); css += `font-family:${ffCss(ff)};font-weight:${fw};font-style:${fst};`; }
-    if (size) css += `font-size:${size}pt;`;
-    if (color) css += `color:${colorOf(color)};`;
-    if (b.tsty) css += `text-transform:${st.upper ? "uppercase" : "none"};letter-spacing:${st.ls || 0}em;`;
-    return ` style="${css}"`;
-  }
   function blockItems(b) {
     if (b.t === "hl" || b.t === "lay") return (b.ids || []).map((id) => byId[id]).filter((i) => i && active(i));
     let list = b.ids ? b.ids.map((id) => id === "|" ? { gap: true } : byId[id]).filter((i) => i && (i.gap || active(i))) : itemsOf(b.cat);
@@ -1140,259 +297,6 @@ function startEditor(host, getHass) {
     if (sub.length > 18 || b.subPos === "below") return [esc(tr(c, "name")), esc(sub)];
     return [/\d/.test(sub) ? `${esc(tr(c, "name"))}<small>${esc(sub)}</small>` : `${esc(tr(c, "name"))} – ${esc(sub)}`, ""];
   }
-  function itemName(b, it) {
-    let n = tr(it, "name");
-    if (b.strip) n = n.replace(new RegExp("^" + b.strip.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s+", "i"), "");
-    return n;
-  }
-  // ----- Tags (Kennzeichnungen neben dem Namen): im Dokument freigegeben (d.tags), im Block ausblendbar (b.tagx)
-  const docTags = () => new Set((doc().tags || []).map(tagKey));
-  const tagLabels = (t) => [t, tagStyle(DATA.settings, t).en || ""].filter(Boolean).map((x) => x.toLowerCase());
-  const tagText = (t) => (S.lang === "en" && tagStyle(DATA.settings, t).en) || t;
-  // Tags, die neben dem Namen stehen: freigegeben, nicht ausgeblendet und nicht schon im Namen enthalten
-  function shownTags(b, it) {
-    const allow = docTags(), ex = new Set((b.tagx || []).map(tagKey)), nm = tr(it, "name").toLowerCase(), seen = new Set();
-    return tagList(it.tags).filter((t) => {
-      const k = tagKey(t);
-      if (seen.has(k) || !allow.has(k) || ex.has(k) || tagLabels(t).some((l) => nm.includes(l))) return false;
-      seen.add(k); return true;
-    });
-  }
-  // Position der Tags: Block (tpos) > Dokument (tagPos); "right" = rechtsbündig in der Namensspalte
-  const tagRight = (b) => (b.tpos || doc().tagPos) === "right";
-  function tagsHtml(b, it) {
-    const h = shownTags(b, it).map((t) => {
-      const st = tagStyle(DATA.settings, t);
-      return `<span class="tag"${st.color ? ` style="color:${esc(st.color)}"` : ""}>${doc().tagIcons ? tagIconSvg(st) : ""}${esc(tagText(t))}</span>`;
-    }).join("");
-    return h && tagRight(b) ? `<span class="tgs">${h}</span>` : h;
-  }
-  // Name mit Tags: rechtsbündig stehen sie vorne (float), damit sie in der ersten Zeile rechts landen
-  const nameTags = (b, it) => { const t = tagsHtml(b, it); return tagRight(b) ? t + esc(itemName(b, it)) : esc(itemName(b, it)) + t; };
-  // Beschreibung, die nur einen freigegebenen Tag wiederholt (z. B. „Alkoholfrei“), entfällt
-  function descOf(b, it) {
-    if (b.desc === "no") return "";
-    const d = tr(it, "description"), allow = docTags();
-    return d && tagList(it.tags).some((t) => allow.has(tagKey(t)) && tagLabels(t).includes(d.trim().toLowerCase())) ? "" : d;
-  }
-  // Beschreibung in Preislisten: eigene Schrift je Block (leer = Textstil „Beschreibungen“)
-  function dsStyle(b) {
-    const o = b.ds || {}, st0 = [];
-    if (o.size) st0.push(`font-size:${o.size}pt`);
-    if (o.color) st0.push(`color:${colorOf(o.color)}`);
-    if (o.bold) st0.push("font-weight:700");
-    if (o.italic) st0.push("font-style:italic");
-    if (o.indent != null && o.indent !== "") st0.push(`margin-left:${o.indent}mm`);
-    if (o.top != null && o.top !== "" && b.dpos !== "inline") st0.push(`margin-top:${o.top}mm`);
-    if (o.lh) st0.push(`line-height:${o.lh}`);
-    if (o.upper) st0.push("text-transform:uppercase");
-    return st0.length ? ` style="${st0.join(";")}"` : "";
-  }
-  function nameCell(b, it) {
-    const tag = tagsHtml(b, it), d = descOf(b, it);
-    const o = b.ds || {}, dw = b.dpos === "inline" && b.dwrap !== false
-      ? ` data-dw="1" data-bi="${o.indent != null && o.indent !== "" ? +o.indent : 0}" data-bt="${o.top != null && o.top !== "" ? +o.top : ""}"` : "";
-    return `<span class="nm${b.bold ? " b" : ""}">${tagRight(b) ? tag + esc(itemName(b, it)) : esc(itemName(b, it)) + tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dw}${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
-  }
-  // Spaltenlinien der Preisliste: Standard an, nur zwischen Preisspalten, Akzentfarbe, 0,4 pt, vom Spaltenkopf bis zur letzten Zeile
-  const VL0 = { on: true, mode: "prices", color: "green", w: 0.4, style: "solid", from: "head", ot: 0, ub: 0 };
-  const HC0 = "green"; // Standardfarbe der Spaltenköpfe
-  const vlOf = (b) => ({ ...VL0, ...Object.fromEntries(Object.entries(b.vl || {}).filter(([, v]) => v !== "" && v != null)) });
-  // Felder „Tabellen & Spaltenlinien“ (sc = "b" Block, "t" Vorlage)
-  function ptFields(o, sc) {
-    const attr = (k) => oAttr(sc, k);
-    const v = vlOf(o), raw = o.vl || {}, cv = raw.color || "", custom = cv && !ROLES[cv], st = doc().styles.unit;
-    const hc = o.hc || "", hcCustom = hc && hc !== "style" && !ROLES[hc];
-    const n = (k, val, ph, step = 0.1, min) => `<input type="number" step="${step}"${min != null ? ` min="${min}"` : ""} ${attr(k)} value="${val ?? ""}" placeholder="${ph}">`;
-    return `<h4>Tabellen & Spaltenköpfe</h4>
-      <p class="hint" style="margin-top:0">Eine Tabelle = Gruppe mit eigenen Spaltenköpfen (z. B. 0,33 l | 0,5 l). Abstände in mm, leer = automatisch.</p>
-      <label class="chk"><input type="checkbox" ${attr("mg")}${o.mg !== false ? " checked" : ""}>Einzelgrößen in passende Spalte einordnen</label>
-      <p class="hint" style="margin-top:-6px">Produkte mit nur 0,3 l oder nur 0,5 l kommen in die Tabelle „0,3 l | 0,5 l“; andere Größen stehen separat darunter.</p>
-      <label class="chk"><input type="checkbox" ${attr("ca")}${o.ca !== false ? " checked" : ""}>Spaltenbreiten aller Tabellen angleichen</label>
-      <div class="f2"><label class="f"><span>Spaltenbreite min (mm)</span>${n("cwMin", o.cwMin, "auto", 0.1, 0)}</label><label class="f"><span>Spaltenbreite max (mm)</span>${n("cwMax", o.cwMax, "auto", 0.1, 0)}</label></div>
-      <div class="f2"><label class="f"><span>Spaltenabstand (mm)</span>${n("cg", o.cg, 4, 0.1, 0)}</label><label class="f"><span>Zwischenspalte Preise (pt)</span>${n("sp", o.sp, 10, 0.5, 0)}</label></div>
-      <p class="hint" style="margin-top:-4px">Zwischenspalte: zusätzliche leere Spalte zwischen den zwei Preisen bzw. Größe und Preis (0 = keine); die Linie steht in ihrer Mitte.</p>
-      <div class="f2"><label class="f"><span>Zwischen Tabellen (mm)</span>${n("sg", o.sg, "automatisch")}</label><label class="f"><span>Nach der letzten (mm)</span>${n("sl", o.sl, "automatisch")}</label></div>
-      <p class="hint" style="margin-top:-4px">Gemessen von der letzten Produktzeile bis zur nächsten Tabelle bzw. zum nächsten Inhalt.</p>
-      <div class="f2"><label class="f"><span>Köpfe: vor (mm)</span>${n("hdB", o.hdB, st.before || 0)}</label><label class="f"><span>Köpfe: nach (mm)</span>${n("hdA", o.hdA, st.after || 0)}</label></div>
-      <div class="f"><span>Farbe Spaltenköpfe</span><div class="colrow"><select ${attr("hc")}><option value="">Akzent (Standard)</option><option value="style"${hc === "style" ? " selected" : ""}>Wie Textstil</option>${Object.entries(ROLES).filter(([r]) => r !== HC0).map(([r, [nm]]) => `<option value="${r}"${r === hc ? " selected" : ""}>${nm}</option>`).join("")}${hcCustom ? `<option value="${esc(hc)}" selected>Eigene: ${esc(hc)}</option>` : ""}</select><input type="color" data-ocol="${sc}:hc" value="${swatch(hc && hc !== "style" ? hc : HC0)}" title="Eigene Farbe wählen"></div></div>
-      <h4>Linien zwischen den Spalten</h4>
-      <label class="chk"><input type="checkbox" ${attr("vl.on")}${v.on ? " checked" : ""}>Linie anzeigen</label>
-      <label class="f"><span>Wo</span><select ${attr("vl.mode")}><option value="prices"${v.mode !== "all" ? " selected" : ""}>Nur zwischen Preisspalten (zwei Größen)</option><option value="all"${v.mode === "all" ? " selected" : ""}>Zwischen allen Spalten</option></select></label>
-      <div class="f2"><label class="f"><span>Dicke (pt)</span>${n("vl.w", raw.w, VL0.w, 0.05, 0)}</label><label class="f"><span>Art</span><select ${attr("vl.style")}>${[["solid", "Durchgezogen"], ["dashed", "Gestrichelt"], ["dotted", "Gepunktet"]].map(([k, l]) => `<option value="${k}"${v.style === k ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
-      <label class="f"><span>Länge ab</span><select ${attr("vl.from")}><option value="head"${v.from !== "items" ? " selected" : ""}>Spaltenkopf</option><option value="items"${v.from === "items" ? " selected" : ""}>Erster Produktzeile (ohne Köpfe)</option></select></label>
-      <label class="f"><span>Versatz horizontal +/− (mm)</span>${n("vl.dx", raw.dx, 0)}</label>
-      <div class="f2"><label class="f"><span>Länge oben +/− (mm)</span>${n("vl.ot", raw.ot, 0)}</label><label class="f"><span>Länge unten +/− (mm)</span>${n("vl.ub", raw.ub, 0)}</label></div>
-      <p class="hint" style="margin-top:-4px">Positiv verlängert, negativ kürzt die Linie.</p>
-      <div class="f"><span>Farbe</span><div class="colrow"><select ${attr("vl.color")}><option value="">Akzent (Standard)</option>${Object.entries(ROLES).filter(([r]) => r !== VL0.color).map(([r, [nm]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${nm}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-ocol="${sc}:vl.color" value="${swatch(v.color)}" title="Eigene Farbe wählen"></div></div>`;
-  }
-  // Größe vergleichbar machen: Groß/klein egal, Leerzeichen egal, Komma = Punkt, "0,30" = "0,3", Liter/Ltr = l
-  const normU = (l) => String(l || "").toLowerCase().replace(/\s+/g, "").replace(/,/g, ".")
-    .replace(/^(\d+)\.(\d*?)0+(?=\D|$)/, (m, a, c) => c ? `${a}.${c}` : a).replace(/(liter|ltr\.?)$/, "l");
-  function priceTable(b, its) {
-    const segs = [[]];
-    its.forEach((i) => i.gap ? segs.push([]) : segs[segs.length - 1].push(i));
-    const parts = [];
-    const vl = vlOf(b), num0 = (v) => v !== undefined && v !== null && v !== "" && !isNaN(+v), merge = b.mg !== false;
-    const cwAttr = b.ca !== false || num0(b.cwMin) || num0(b.cwMax) ? ` data-cw="${esc(b.id || "")}" data-ca="${b.ca !== false ? 1 : 0}" data-mn="${num0(b.cwMin) ? +b.cwMin : ""}" data-mx="${num0(b.cwMax) ? +b.cwMax : ""}"` : "";
-    // one section ("Bereich"): cols = grid columns, pb = boundary index between two price columns (0 = none)
-    const sect = (cols, inner, pb, sp) => parts.push({ cols, inner, pb, sp });
-    // Zwischenspalte zwischen den Preisspalten (bzw. Größe und Preis), Breite in pt, 0 = keine
-    const spW = num0(b.sp) ? Math.max(0, +b.sp) : 10, SP = spW ? `<span class="sp"></span>` : "", c3 = spW ? `1fr auto ${spW}pt auto` : "1fr auto auto";
-    let out = "";
-    for (const seg of segs) {
-      // Tabellen mit zwei Größen (Spaltenköpfe), Größen tolerant verglichen ("0,3l" = "0,3 L" = "0,30 l")
-      const two = new Map(), rest = [];
-      for (const it of seg) {
-        const l1 = tr(it, "price_label"), l2 = it.price2 != null ? tr(it, "price2_label") : "";
-        if (!l2) continue;
-        const key = `${normU(l1)}|${normU(l2)}`;
-        if (!two.has(key)) two.set(key, { l1, l2, n1: normU(l1), n2: normU(l2), rows: [], cnt: 0 });
-        two.get(key).cnt++;
-      }
-      for (const it of seg) {
-        const l1 = tr(it, "price_label"), l2 = it.price2 != null ? tr(it, "price2_label") : "";
-        if (l2) { two.get(`${normU(l1)}|${normU(l2)}`).rows.push({ it, c: 0 }); continue; }
-        // Einzelgröße: in die passende Tabelle mit den meisten Zwei-Größen-Produkten (Gleichstand: die erste) –
-        // Spalte 1 oder 2, die andere Zelle bleibt leer. So bestimmt die Sortierung nur die Reihenfolge der Tabellen.
-        const n = normU(l1);
-        const g = merge && n ? [...two.values()].filter((x) => x.n1 === n || x.n2 === n).reduce((a, x) => (!a || x.cnt > a.cnt ? x : a), null) : null;
-        if (g) g.rows.push({ it, c: g.n1 === n ? 1 : 2 }); else rest.push(it);
-      }
-      const pc = (it, v) => `<span class="p">${fp(it, v)}</span>`;
-      for (const g of two.values()) {
-        sect(c3, `<span class="h0"></span><span class="hd">${esc(g.l1)}</span>${SP}<span class="hd">${esc(g.l2)}</span>` +
-          g.rows.map(({ it, c }) => { const p = priceAt(it); return nameCell(b, it) + (c === 0 ? pc(it, p.p) + SP + pc(it, p.p2) : c === 1 ? pc(it, p.p) + SP + pc(it, null) : pc(it, null) + SP + pc(it, p.p)); }).join(""), 2, spW ? 2 : 0);
-      }
-      if (rest.length) {
-        const g = rest;
-        const units = g.map((i) => tr(i, "price_label"));
-        // gleiche Größe überall → eigener Spaltenkopf; neben einer Zwei-Größen-Tabelle stehen Ausreißer mit Größe links vom Preis
-        const same = !two.size && units.every((u) => u && normU(u) === normU(units[0]));
-        if (same) {
-          sect("1fr auto", `<span class="h0"></span><span class="hd">${esc(units[0])}</span>` +
-            g.map((it) => nameCell(b, it) + `<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0);
-        } else if (units.some(Boolean)) {
-          sect(c3, g.map((it) => nameCell(b, it) + `<span class="u">${esc(tr(it, "price_label"))}</span>${SP}<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0, spW ? 2 : 0);
-        } else {
-          sect("1fr auto", g.map((it) => nameCell(b, it) + `<span class="p">${fp(it, priceAt(it).p)}</span>`).join(""), 0);
-        }
-      }
-    }
-    parts.forEach((x, i) => {
-      const st0 = [`grid-template-columns:${x.cols}`];
-      const last = i === parts.length - 1;
-      if (num0(b.sg)) { if (i) st0.push(`margin-top:${+b.sg}mm!important`, "padding-top:0!important"); else st0.push("margin-top:0!important"); if (!last) st0.push("margin-bottom:0!important"); }
-      if (last && num0(b.sl)) st0.push(`margin-bottom:${+b.sl}mm!important`);
-      const hc = b.hc || HC0;
-      if (hc !== "style") st0.push(`--hdc:${colorOf(hc)}`);
-      if (num0(b.hdB)) st0.push(`--hdb:${+b.hdB}mm`);
-      if (num0(b.hdA)) st0.push(`--hda:${+b.hdA}mm`);
-      if (num0(b.cg)) st0.push(`column-gap:${+b.cg}mm`);
-      let attrs = x.sp ? ` data-sp="${x.sp}"` : "";
-      if (vl.on && (vl.mode === "all" || x.pb)) {
-        st0.push(`--vlc:${colorOf(vl.color)}`, `--vlw:${+vl.w || 0.4}pt`, `--vls:${vl.style || "solid"}`);
-        attrs += ` data-vl="${vl.mode === "all" ? "all" : x.pb}" data-vf="${vl.from === "items" ? "items" : "head"}" data-vo="${+vl.ot || 0}" data-vu="${+vl.ub || 0}" data-dx="${+vl.dx || 0}"`;
-      }
-      out += `<div class="pt"${attrs}${cwAttr} style="${st0.join(";")}">${x.inner}</div>`;
-    });
-    return out;
-  }
-  // Spaltenbreiten der Tabellen eines Blocks angleichen (von rechts gezählt: Preis, Preis/Größe …) und auf min/max begrenzen
-  // „Neben dem Namen“: passt die Beschreibung nicht mehr in die Zeile (Umbruch), steht sie stattdessen unter dem Namen
-  function wrapDesc(scope) {
-    (scope || document.getElementById("pages")).querySelectorAll(".ds[data-dw]").forEach((ds) => {
-      const rs = ds.getClientRects();
-      if (rs.length < 2) return;
-      ds.classList.add("bl");
-      ds.style.marginLeft = `${+ds.dataset.bi || 0}mm`;
-      if (ds.dataset.bt !== "") ds.style.marginTop = `${+ds.dataset.bt}mm`;
-    });
-  }
-  function alignCols(scope) {
-    const MM = 96 / 25.4, by = new Map();
-    (scope || document.getElementById("pages")).querySelectorAll(".pt[data-cw]").forEach((pt) => {
-      if (!by.has(pt.dataset.cw)) by.set(pt.dataset.cw, []);
-      by.get(pt.dataset.cw).push(pt);
-    });
-    for (const pts of by.values()) {
-      const d0 = pts[0].dataset, al = d0.ca === "1", mn = +d0.mn || 0, mx = +d0.mx || 0;
-      const ws = pts.map((pt) => getComputedStyle(pt).gridTemplateColumns.split(" ").map(parseFloat).filter((v) => !isNaN(v)).slice(1));
-      const common = [];
-      for (const w of ws) w.forEach((x, i) => { const j = w.length - i; common[j] = Math.max(common[j] || 0, x); });
-      pts.forEach((pt, n) => {
-        const w = ws[n];
-        const spI = +pt.dataset.sp || 0;
-        const cols = w.map((x, i) => { if (spI && i === spI - 1) return `${x.toFixed(2)}px`; let v = al ? common[w.length - i] : x; if (mn) v = Math.max(v, mn * MM); if (mx) v = Math.min(v, mx * MM); return `${v.toFixed(2)}px`; });
-        pt.style.gridTemplateColumns = ["1fr", ...cols].join(" ");
-        pt.dataset.al = "1";
-      });
-    }
-  }
-  // Spaltenlinien: mittig zwischen dem sichtbaren Inhalt zweier Spalten (rechter Rand der linken, linker Rand der rechten),
-  // senkrecht vom Spaltenkopf (oder der ersten Produktzeile) bis zur letzten Zeile, plus Über-/Unterlänge in mm
-  function measurePt(pt) {
-    const cs = getComputedStyle(pt);
-    const tracks = cs.gridTemplateColumns.split(" ").map(parseFloat).filter((v) => !isNaN(v));
-    const gap = parseFloat(cs.columnGap) || 0, pl = parseFloat(cs.paddingLeft) || 0;
-    const starts = []; { let x = pl; tracks.forEach((w) => { starts.push(x); x += w + gap; }); }
-    const pr = pt.getBoundingClientRect(), sc = pr.width / (pt.offsetWidth || 1) || 1;
-    const bl = parseFloat(cs.borderLeftWidth) || 0;
-    const ink = tracks.map(() => ({ l: Infinity, r: -Infinity }));
-    let top = Infinity, top1 = Infinity, bot = -Infinity;
-    const rg = document.createRange();
-    for (const c of pt.children) {
-      if (c.tagName === "I" || c.classList.contains("sp")) continue;
-      const col = Math.max(0, starts.findIndex((x, i) => c.offsetLeft < (starts[i + 1] ?? Infinity) - 0.5));
-      const head = c.classList.contains("hd") || c.classList.contains("h0");
-      if (head) top = Math.min(top, c.offsetTop); else { top1 = Math.min(top1, c.offsetTop); bot = Math.max(bot, c.offsetTop + c.offsetHeight); }
-      if (!c.textContent.trim()) continue;
-      // nur Textknoten messen – Block-Elemente (z. B. Beschreibung darunter) wären sonst so breit wie die Spalte
-      const tw = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
-      for (let t = tw.nextNode(); t; t = tw.nextNode()) if (t.data.trim()) { rg.selectNodeContents(t); for (const r of rg.getClientRects()) {
-        if (!r.width) continue;
-        ink[col].l = Math.min(ink[col].l, (r.left - pr.left) / sc - bl);
-        ink[col].r = Math.max(ink[col].r, (r.right - pr.left) / sc - bl);
-      } }
-    }
-    return { tracks, starts, ink, top, top1, bot };
-  }
-  // Spaltenlinien: mittig zwischen dem sichtbaren Inhalt zweier Spalten (rechter Rand der linken, linker Rand der rechten).
-  // Bei angeglichenen Tabellen zählt der Inhalt aller Tabellen des Blocks – die Linie steht dann überall an derselben Stelle.
-  // Senkrecht vom Spaltenkopf (oder der ersten Produktzeile) bis zur letzten Zeile, plus Über-/Unterlänge in mm.
-  function drawVLines(scope) {
-    const MM = 96 / 25.4, root = scope || document.getElementById("pages");
-    root.querySelectorAll(".pt > i.vl").forEach((x) => x.remove());
-    const pts = [...root.querySelectorAll(".pt[data-vl], .pt[data-al]")];
-    const M = new Map(pts.map((pt) => [pt, measurePt(pt)]));
-    const agg = new Map(); // Block → Spalte (von rechts gezählt) → {l, r}
-    for (const [pt, m] of M) {
-      if (pt.dataset.al !== "1") continue;
-      if (!agg.has(pt.dataset.cw)) agg.set(pt.dataset.cw, []);
-      const A = agg.get(pt.dataset.cw), n = m.tracks.length;
-      m.ink.forEach((k, i) => { const j = n - 1 - i; A[j] = A[j] || { l: Infinity, r: -Infinity }; A[j].l = Math.min(A[j].l, k.l); A[j].r = Math.max(A[j].r, k.r); });
-    }
-    for (const [pt, m] of M) {
-      if (!pt.dataset.vl) continue;
-      const { tracks, starts, top, top1, bot } = m, n = tracks.length;
-      if (n < 2 || !isFinite(top1)) continue;
-      const A = pt.dataset.al === "1" ? agg.get(pt.dataset.cw) : null;
-      const ink = A ? tracks.map((_, i) => A[n - 1 - i]) : m.ink;
-      const y0 = (pt.dataset.vf === "items" || !isFinite(top) ? top1 : Math.min(top, top1)) - (+pt.dataset.vo || 0) * MM;
-      const y1 = bot + (+pt.dataset.vu || 0) * MM;
-      const mode = pt.dataset.vl, spI = +pt.dataset.sp || 0, dx = (+pt.dataset.dx || 0) * MM, xs = [];
-      for (let i = 0; i < n - 1; i++) {
-        if (spI && (i === spI - 1 || i === spI)) continue; // Grenzen an der Zwischenspalte: Linie steht in deren Mitte
-        if (!(mode === "all" || (!spI && +mode === i + 1))) continue;
-        const a = ink[i] && isFinite(ink[i].r) ? ink[i].r : starts[i] + tracks[i], z = ink[i + 1] && isFinite(ink[i + 1].l) ? ink[i + 1].l : starts[i + 1];
-        xs.push((a + z) / 2);
-      }
-      if (spI) xs.push(starts[spI] + tracks[spI] / 2);
-      let html = "";
-      for (const x of xs) html += `<i class="vl" style="left:${(x + dx).toFixed(2)}px;top:${y0.toFixed(2)}px;height:${Math.max(0, y1 - y0).toFixed(2)}px"></i>`;
-      pt.insertAdjacentHTML("beforeend", html);
-    }
-  }
 
   function renderBlock(b) {
     const its = blockItems(b);
@@ -1417,43 +321,6 @@ function startEditor(host, getHass) {
     if (b.t === "tent") return renderTent(b);
     return "";
   }
-  // Tischaufsteller-Karte: Bogen (Standard 12 × 10 cm) wird in der Mitte gefaltet und als Zelt aufgestellt.
-  // Beide Hälften gleich, die obere steht auf dem Kopf – die Oberkanten der Schrift zeigen zum Falz.
-  const TENT = { cw: 120, ch: 100, tfs: 40, sfs: 16, isz: 1 };
-  const tentTag = (b) => (b.ttag ? tagStyle(DATA.settings, b.ttag) : {});
-  // Text in einer Sprache: Freitext > Name des Tags (EN aus den Tag-Einstellungen) > deutscher Freitext > „Text“.
-  // „Text“ war früher der vorbelegte Freitext – mit Tag zählt er als leer, damit der Tag greift.
-  function tentText(b, lang) {
-    const st = tentTag(b), t = b.text || {}, own = (l) => { const v = String(t[l] || "").trim(); return v === "Text" && b.ttag ? "" : v; };
-    return fillVars(own(lang) || (lang === "en" ? own("de") : "") || (b.ttag ? (lang === "en" && st.en) || b.ttag : "") || "Text");
-  }
-  const tentSfs = (b) => +b.sfs || (b.bi ? 24 : TENT.sfs);
-  function tentTexts(b) {
-    const st = tentTag(b), other = S.lang === "en" ? "de" : "en";
-    const main = tentText(b, S.lang), alt = b.bi ? tentText(b, other) : "";
-    return { main, alt: alt === main ? "" : alt, sub: b.bi ? "" : TX(b.sub), st };
-  }
-  function renderTent(b) {
-    const { main, alt, sub, st } = tentTexts(b), v = (k) => +b[k] || TENT[k];
-    const col = b.tagcol && st.color ? st.color : colorOf(b.tcol || "green");
-    const nf = doc().styles.name.font.split("|"), df = doc().styles.desc.font.split("|");
-    const icon = b.icon && st.path ? `<span class="ic" style="font-size:${v("tfs") * v("isz")}pt">${tagIconSvg(st, "tic")}</span>` : "";
-    const half = (r) => `<div class="tp${r ? " r" : ""}"><div class="tt" style="font-family:${ffCss(nf[0])};font-weight:${nf[1]};font-style:${nf[2]};font-size:${v("tfs")}pt;color:${col}">${icon}<span>${esc(main)}</span></div>${alt ? `<div class="tt ta" style="font-family:${ffCss(nf[0])};font-weight:${nf[1]};font-style:${nf[2]};font-size:${tentSfs(b)}pt;color:${col}">${esc(alt)}</div>` : ""}${sub ? `<div class="ts" style="font-family:${ffCss(df[0])};font-weight:${df[1]};font-style:${df[2]};font-size:${tentSfs(b)}pt">${esc(sub)}</div>` : ""}</div>`;
-    return `<div class="tent${b.nocut ? " nocut" : ""}" style="width:${v("cw")}mm;height:${v("ch")}mm">${half(true)}${half(false)}<i class="fm l"></i><i class="fm r"></i><i class="fl"></i></div>`;
-  }
-  // Highlight: je Produkt ein Abschnitt mit großem Foto (wie Signage-Layout „Antonio (Foto links)“)
-  const HL = { rh: 80, bg: "#005028", ac: "#d9a441", side: "L", iw: 50, fs: 22, fsC: 9, fsD: 9.5, fsT: 8, fsP: 23, gap: 0 };
-  // Preis im Highlight immer mit Währung (Einstellungen, sonst €)
-  const hlPrice = (it, v) => { if (v == null || v === "") return ""; const s = DATA.settings || {}; const t = formatPrice(v, s.currency ? s : { ...s, currency: "€", currency_position: "after" }); return (it && it.price_from ? `<span class="pf">${PRICE_FROM[S.lang] || PRICE_FROM.de}</span> ` : "") + esc(t); };
-  // Tags im Highlight: alle Tags des Produkts als Pillen mit Symbol (außer im Block ausgeblendet)
-  const hlTags = (b, it) => { if (b.noTags) return ""; const ex = new Set((b.tagx || []).map(tagKey)), seen = new Set(); const h = tagList(it.tags).filter((t) => { const k = tagKey(t); if (seen.has(k) || ex.has(k)) return false; seen.add(k); return true; }).map((t) => { const st = tagStyle(DATA.settings, t); return `<span${st.color ? ` style="--tc:${esc(st.color)}"` : ""}>${tagIconSvg(st)}${esc(tagText(t))}</span>`; }).join(""); return h ? `<div class="tg" style="${fontCss("desc", 700)}">${h}</div>` : ""; };
-  const hlv = (b, k) => b[k] ?? HL[k];
-  function fontCss(sk, w) {
-    const st0 = doc().styles[sk];
-    if (!st0) return "";
-    const [ff, fw, fs] = st0.font.split("|");
-    return `font-family:${ffCss(ff)};font-weight:${w || fw};font-style:${fs};`;
-  }
   function renderHl(b) {
     const its = blockItems(b);
     if (!its.length) return `<div class="empty">Highlight: Produkt auswählen (Auswahl → Produkte)</div>`;
@@ -1467,12 +334,7 @@ function startEditor(host, getHass) {
     }).join("") + `</div>`;
   }
   /* ---------- Block „Signage-Layout“: Druck-Layouts aus dem Layout-Editor (1200 dpi) als Bild je Produkt ---------- */
-  const printLays = () => (DATA.layouts || []).filter((l) => l.purpose === "print");
-  const layById = (id) => id && (DATA.layouts || []).find((l) => l.id === id);
-  const PREVIEW_DPI = 150;
-  const TILES = new Map(); // Grundschlüssel → { ver, px, url } (Vorschau)
   let HI = null;           // beim Drucken: Grundschlüssel → URL in Druckauflösung
-  const tileBase = (l, it) => `${l.id}|${it.id}|${S.lang}|${S.date}`;
   const tileVer = () => String(dataVersion);
   function renderLay(b) {
     const L = layById(b.lay);
@@ -1506,11 +368,6 @@ function startEditor(host, getHass) {
       f.tag_list = f.tag_list.map((t) => ({ ...t, t: t.en || t.t }));
     }
     return f;
-  }
-  // Breite einer Kachel in mm (aus dem Seitenaufbau, unabhängig vom Zoom)
-  function tileMm(n) {
-    const pg = n.closest(".page");
-    return pg && pg.offsetWidth ? (n.offsetWidth / pg.offsetWidth) * doc().w : 100;
   }
   // rendert ein Layout in px Breite; zu große Leinwände (Speichergrenze des Browsers) werden schrittweise verkleinert
   async function renderTile(l, it, px, hi) {
@@ -1611,18 +468,6 @@ function startEditor(host, getHass) {
     return h;
   }
 
-  // Abstand je Produkt (gleichmäßig, egal ob mit oder ohne Beschreibung): Block > Dokument
-  const imOf = (b) => { if (!["dishes", "list", "wine"].includes(b.t)) return null; const v = b.im || doc().im; return v && (v.t != null || v.b != null || v.g != null) ? { t: +v.t || 0, b: +v.b || 0, g: +v.g || 0 } : null; };
-
-  // Außen-/Innenabstand je Block: Dokument-Standard (d.box), pro Block überschreibbar (b.box)
-  const BOX = [["mt", "Oben"], ["mr", "Rechts"], ["mb", "Unten"], ["ml", "Links"], ["pt", "Oben"], ["pr", "Rechts"], ["pb", "Unten"], ["pl", "Links"]];
-  const boxOf = (b) => { const d = doc().box || {}, o = (b && b.box) || {}; return Object.fromEntries(BOX.map(([k]) => [k, +(o[k] ?? d[k] ?? 0) || 0])); };
-  const blkStyle = (b) => {
-    const x = boxOf(b);
-    if (!BOX.some(([k]) => x[k])) return "";
-    const f = (v) => Math.round(v * 100) / 100;
-    return ` style="margin:${f(x.mt)}mm ${f(x.mr - 1.2)}mm ${f(x.mb)}mm ${f(x.ml - 1.2)}mm;padding:${f(x.pt)}mm ${f(x.pr + 1.2)}mm ${f(x.pb)}mm ${f(x.pl + 1.2)}mm"`;
-  };
   const blk = (b) => {
     const im = imOf(b);
     let st0 = blkStyle(b);
@@ -1662,17 +507,6 @@ function startEditor(host, getHass) {
   }
 
   /* ---------- Seitenaufbau: Seiten → Spalten → Blöcke ---------- */
-  function layout() {
-    const pages = [{ cols: [[]] }];
-    let header = null;
-    for (const b of doc().blocks) {
-      if (b.t === "header") { header = b; continue; }
-      const pg = pages[pages.length - 1];
-      if (b.t === "break") { if (b.k === "page") pages.push({ cols: [[]] }); else pg.cols.push([]); continue; }
-      pg.cols[pg.cols.length - 1].push(b);
-    }
-    return { pages, header };
-  }
   function docCss(d) {
     let css = "", dk = "";
     for (const [k, [, sel]] of Object.entries(STY)) {
@@ -1757,25 +591,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
 
   /* ---------- Abstände anzeigen (wie Formatierungszeichen, aber für das Layout) ---------- */
-  const GSEL = [
-    [".cols", "Satzspiegel", "Innenabstand = Seitenränder (Dokument → Seitenränder)"],
-    [".col .foot", "Fußbereich der Spalte", "Blöcke mit „unten“"],
-    [".blk", "Block", "Abstände im Block (Auswahl → Abstände) bzw. Standard (Dokument → Block-Abstände)"],
-    [".h2", "Kategorie-Überschrift", "Textstil „Kategorie-Überschriften“: Abstand vor/nach"],
-    [".h2i", "Kategorie-Infotext", "Textstil „Kategorie-Infotext“"],
-    [".hlr", "Highlight-Abschnitt", "Höhe je Produkt, Foto und Farben: Auswahl → Highlight"],
-    [".dish", "Gericht", "Textstil „Gerichte & Weine: Namen“: Abstand vor/nach"],
-    [".dish .d", "Beschreibung", "Textstil „Beschreibungen“"],
-    [".wine", "Wein", "Textstil „Gerichte & Weine: Namen“: Abstand vor/nach"],
-    [".wine .o", "Wein-Herkunft", "Textstil „Wein-Herkunft“"],
-    [".wine .l", "Wein-Langtext", "Textstil „Wein-Langtext“"],
-    [".pt", "Preisliste", "Textstil „Preislisten: Namen“: Abstand vor (oben, zwischen den Zeilen) und nach (zwischen den Zeilen, unten + 1 mm)"],
-    [".pt > span", "Preislisten-Zelle", "Zeilenabstand = Abstand vor + nach von „Preislisten: Namen“"],
-    [".note", "Hinweis", "Textstil „Hinweise & Empfehlungen“"],
-    [".rec", "Empfehlung", "Textstil „Hinweise & Empfehlungen“"],
-    [".h3", "Zwischenüberschrift", "fest: 2 mm vor, 1 mm nach"],
-  ];
-  const PXMM = 96 / 25.4;
   function drawGuides(scope) {
     (scope || document.getElementById("pages")).querySelectorAll(".gl").forEach((g) => g.remove());
     document.getElementById("ptools") && document.getElementById("tbGuides").classList.toggle("on", !!S.guides);
@@ -1839,7 +654,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
 
   /* ---------- Freie Elemente: ziehen, Größe ändern ---------- */
-  function findEl(bid, eid) { const b = doc().blocks.find((x) => x.id === bid); return [b, b && b.els && b.els.find((x) => x.id === eid)]; }
   function bindDrag(node) {
     node.addEventListener("pointerdown", (ev) => {
       ev.preventDefault(); ev.stopPropagation();
@@ -1913,11 +727,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     desk.scrollLeft = px * f - (cx - r.left); desk.scrollTop = py * f - (cy - r.top);
     saveUi();
   }
-  function syncZoom() {
-    document.getElementById("pages").style.setProperty("--z", S.zoom);
-    document.getElementById("zoom").value = S.zoom;
-    document.getElementById("zoomVal").textContent = Math.round(S.zoom * 100) + " %";
-  }
 
   /* ---------- Gliederung ---------- */
   function blockLabel(b) {
@@ -1932,7 +741,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const t = tmp.textContent || (b.ids ? "Eigene Auswahl" : "(Kategorie fehlt)");
     return b.range && !b.ids ? `${t} (${(b.range[0] || 0) + 1}–${Math.min(b.range[1] ?? 9999, itemsOf(b.cat).length)})` : t;
   }
-  const elIcon = (e) => e.k === "img" ? "i-img" : e.k === "qr" ? "i-qr" : "i-text";
   const elLabel = (e) => e.k === "qr" ? "QR: " + (qrLabel(e) || "leer") : e.k === "img" ? (mediaById[e.src] ? mediaById[e.src].name : "Bild") : (T(e.text) || e.text.de || "Text").split("\n")[0];
   function blockMeta(b) {
     const out = [];
@@ -1991,73 +799,13 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
 
   /* ---------- Rechte Seitenleiste ---------- */
-  const num = (k, v, step = 0.5, extra = "") => `<input type="number" step="${step}" data-k="${k}" value="${v ?? ""}" ${extra}>`;
   const fontSel = (k, v) => {
     const opts = FONTS.some(([f]) => f === v) ? FONTS : [[v, v.split("|")[0] + " (nicht installiert)"], ...FONTS];
     return `<select data-k="${k}">${opts.map(([f, n]) => `<option value="${esc(f)}"${f === v ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
   };
-  // Farbe exakt eingeben: Hex (#005028) oder RGB (0, 80, 40) – unabhängig vom Farbwähler des Systems
-  function parseColor(str) {
-    const t = String(str || "").trim();
-    let m = t.match(/^#?([0-9a-f]{6})$/i);
-    if (m) return "#" + m[1].toLowerCase();
-    m = t.match(/^#?([0-9a-f]{3})$/i);
-    if (m) return "#" + m[1].toLowerCase().split("").map((c) => c + c).join("");
-    m = t.match(/^(?:rgb\()?\s*(\d{1,3})\s*[,; ]\s*(\d{1,3})\s*[,; ]\s*(\d{1,3})\s*\)?$/i);
-    if (m && m.slice(1).every((x) => +x <= 255)) return "#" + m.slice(1).map((x) => (+x).toString(16).padStart(2, "0")).join("");
-    return null;
-  }
-  // nur helle Hintergründe werden in der dunklen Vorschau abgedunkelt (dunkle Farben bleiben farbecht)
-  const isLight = (hex) => { const c = parseColor(hex); if (!c) return false; const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45; };
-  const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
-  function hexRow(k, hex) {
-    const pal = (DATA.settings.palette || []).filter((p) => parseColor(p.color));
-    return `<div class="colrow" style="margin-top:6px"><input type="text" data-hex="${k}" value="${hex}" placeholder="#005028 oder 0, 80, 40" title="Hex oder RGB (sRGB) eingeben, Enter übernimmt" style="font-variant-numeric:tabular-nums"></div>
-      <div class="hint" style="margin:3px 0 0" data-rgb="${k}">RGB ${rgbOf(hex)}</div>
-      ${pal.length ? `<div class="btns" style="margin:6px 0 0">${pal.map((p) => `<button class="btn sm" data-sw="${k}" data-v="${parseColor(p.color)}" title="${esc(p.name || "")} ${parseColor(p.color)}"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${parseColor(p.color)}"></span>${esc(p.name || p.color)}</button>`).join("")}</div>` : ""}`;
-  }
-  function colorPick(k, v) {
-    const custom = !ROLES[v], hex = custom ? v : ROLES[v][1];
-    return `<div class="colrow"><select data-k="${k}" data-color>${Object.entries(ROLES).map(([r, [n]]) => `<option value="${r}"${r === v ? " selected" : ""}>${n}</option>`).join("")}<option value="custom"${custom ? " selected" : ""}>Eigene Farbe …</option></select>
-      <input type="color" data-k="${k}" value="${hex}" title="Eigene Farbe wählen"></div>${custom ? hexRow(k, hex) : ""}`;
-  }
   // Seitenleiste aufräumen: Erklärtexte werden Tooltips (am Feld beim Überfahren, allgemeine als Info-Symbol an
   // der Überschrift), Abschnitte (h4) werden einklappbar – der Zustand bleibt beim Wechsel zwischen Elementen.
-  const SECS = new Set(); try { JSON.parse(localStorage.getItem("signage-print-secs") || "[]").forEach((k) => SECS.add(k)); } catch (e) { /* egal */ }
-  const FIELDISH = ".f,.f2,.f3,.f4,.chk,.colrow,.plist";
-  function addIcon(h, txt) {
-    let ic = h.querySelector(":scope > .ii");
-    if (!ic) { ic = document.createElement("span"); ic.className = "ii"; ic.innerHTML = `<svg class="i s"><use href="#i-info"/></svg>`; h.appendChild(ic); }
-    ic.dataset.tip = ic.dataset.tip ? ic.dataset.tip + "\n\n" + txt : txt;
-  }
-  function tidy(root) {
-    root.querySelectorAll("p.hint:not(.keep)").forEach((p) => {
-      const txt = p.textContent.trim().replace(/\s+/g, " ");
-      if (!txt) return;
-      let t = p.previousElementSibling;
-      if (p.classList.contains("top")) t = root.querySelector("h3");
-      else if (t && t.matches(FIELDISH)) { t.dataset.tip = t.dataset.tip ? t.dataset.tip + "\n\n" + txt : txt; t.classList.add("tipf"); p.remove(); return; }
-      else { while (t && !/^H[34]$/.test(t.tagName)) t = t.previousElementSibling; }
-      if (!t) return; // keine passende Stelle: Text bleibt stehen
-      addIcon(t, txt); p.remove();
-    });
-    let cur = null;
-    for (const el of [...root.children]) {
-      if (el.tagName === "H4") {
-        const key = el.textContent.trim(), dt = document.createElement("details"), sm = document.createElement("summary");
-        dt.className = "sec"; dt.dataset.sec = key; dt.open = !SECS.has(key);
-        el.replaceWith(dt); sm.appendChild(el); dt.appendChild(sm); cur = dt;
-        dt.addEventListener("toggle", () => {
-          if (dt.open) SECS.delete(key); else SECS.add(key);
-          try { localStorage.setItem("signage-print-secs", JSON.stringify([...SECS])); } catch (e) { /* egal */ }
-        });
-        sm.addEventListener("click", (ev) => { if (ev.target.closest(".ii")) ev.preventDefault(); });
-        continue;
-      }
-      if (el.tagName === "H3" || el.classList.contains("endsec")) { cur = null; continue; }
-      if (cur) cur.appendChild(el);
-    }
-  }
+  try { JSON.parse(localStorage.getItem("signage-print-secs") || "[]").forEach((k) => SECS.add(k)); } catch (e) { /* egal */ }
   let tipEl = null, tipTimer = null, tipFor = null;
   function initTips() {
     tipEl = document.createElement("div"); tipEl.className = "tip"; host.appendChild(tipEl);
@@ -2095,16 +843,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     bindInputs(el);
     if (prodRefresh) prodRefresh();
     el.parentElement.scrollTop = sc;
-  }
-  const catOptions = (cur) => DATA.categories.slice().sort((a, c) => (a.sort ?? 0) - (c.sort ?? 0))
-    .map((c) => `<option value="${c.id}"${c.id === cur ? " selected" : ""}>${esc(c.name)}</option>`).join("");
-  function itemOptions(cur, placeholder) {
-    const cats = DATA.categories.slice().sort((a, c) => (a.sort ?? 0) - (c.sort ?? 0));
-    const groups = cats.map((c) => {
-      const its = DATA.items.filter((i) => i.category === c.id).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-      return its.length ? `<optgroup label="${esc(c.name)}">${its.map((i) => `<option value="${i.id}"${i.id === cur ? " selected" : ""}>${esc(i.name)}${i.show_on === "tv" ? " (nur Fernseher)" : !active(i) ? " (inaktiv)" : seasonal(i) ? " (Saison)" : ""}</option>`).join("")}</optgroup>` : "";
-    }).join("");
-    return (placeholder ? `<option value="">${placeholder}</option>` : "") + groups;
   }
   function selPanel() {
     const b = doc().blocks.find((x) => x.id === S.sel);
@@ -2164,36 +902,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       if (TPL_TYPES.includes(b.t)) h += `<h4>Vorlage</h4><div class="btns"><button class="btn sm" data-act="resetTpl" title="Darstellung (Abstände, Beschreibungen, Umbruch, Breite …) wie bei einem neu eingefügten Block; Kategorie, Produkte und Texte bleiben"><svg class="i s"><use href="#i-reset"/></svg>Auf Standard zurücksetzen</button><button class="btn sm" data-act="saveTpl" title="Darstellung dieses Blocks als Vorlage für neue Blöcke dieser Art speichern"><svg class="i s"><use href="#i-tpl"/></svg>Als Vorlage speichern</button></div>`;
     }
     return h + delBtn(true);
-  }
-  function tentPanel(b) {
-    const keys = new Map();
-    for (const u of usedTags(DATA.items)) keys.set(u.key, u.t);
-    for (const k of Object.keys((DATA.settings && DATA.settings.tag_styles) || {})) if (!keys.has(k)) keys.set(k, k);
-    const cur = b.ttag ? tagKey(b.ttag) : "", st = tentTag(b);
-    const opts = [["", "– kein Tag (nur Freitext) –"], ...[...keys].sort((a, c) => a[1].localeCompare(c[1], "de"))];
-    let h = `<label class="f"><span>Tag als Basis (optional)</span><select data-k="b.ttag">${opts.map(([k, n]) => `<option value="${esc(k ? keys.get(k) : "")}"${k === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
-    const ph = [tentText({ ...b, text: {} }, "de"), b.ttag ? tentText({ ...b, text: {} }, "en") : ""];
-    h += `<div class="f2"><label class="f"><span>Text DE</span><input type="text" data-k="b.text.de" placeholder="${esc(ph[0])}" value="${esc(b.text?.de || "")}"></label>
-      <label class="f"><span>Text EN</span><input type="text" data-k="b.text.en" placeholder="${esc(ph[1] || "wie DE")}" value="${esc(b.text?.en || "")}"></label></div>`;
-    if (b.ttag) h += `<p class="hint" style="margin-top:-4px">Leer = Name des Tags (Englisch aus den Tag-Einstellungen). Freitext überschreibt ihn (ohne englischen Freitext gilt der deutsche auch für EN).</p>`;
-    h += `<label class="chk"><input type="checkbox" data-k="b.bi"${b.bi ? " checked" : ""}>Zweisprachig: zweite Zeile in der anderen Sprache</label>`;
-    if (b.bi) h += `<p class="hint" style="margin-top:-4px">Ansicht Deutsch: oben DE, darunter EN. Ansicht Englisch: oben EN, darunter DE.</p>`;
-    else h += `<div class="f2"><label class="f"><span>Zweite Zeile DE</span><textarea rows="2" data-k="b.sub.de">${esc(b.sub?.de || "")}</textarea></label>
-      <label class="f"><span>Zweite Zeile EN</span><textarea rows="2" data-k="b.sub.en" placeholder="wie DE">${esc(b.sub?.en || "")}</textarea></label></div>`;
-    h += `<div class="f2"><label class="f"><span>Schrift Text (pt)</span>${num("b.tfs", b.tfs ?? TENT.tfs, 1)}</label><label class="f"><span>${b.bi ? "Zweite Sprache" : "Zweite Zeile"} (pt)</span>${num("b.sfs", tentSfs(b), 1)}</label></div>`;
-    h += `<label class="f"><span>Farbe</span>${colorPick("b.tcol", b.tcol || "green")}</label>`;
-    if (b.ttag && st.color) h += `<label class="chk"><input type="checkbox" data-k="b.tagcol"${b.tagcol ? " checked" : ""}>Farbe des Tags verwenden</label>`;
-    if (b.ttag && st.path) h += `<label class="chk"><input type="checkbox" data-k="b.icon"${b.icon ? " checked" : ""}>Symbol des Tags vor dem Text</label>`;
-    h += `<h4>Karte</h4><div class="f2"><label class="f"><span>Breite (mm)</span>${num("b.cw", b.cw ?? TENT.cw, 1)}</label><label class="f"><span>Höhe gesamt (mm)</span>${num("b.ch", b.ch ?? TENT.ch, 1)}</label></div>`;
-    h += `<label class="chk"><input type="checkbox" data-k="b.nocut"${b.nocut ? " checked" : ""}>Ohne Schnittlinie (z. B. bei vorgeschnittenem Papier)</label>`;
-    h += `<p class="hint">In der Mitte falten, Falz nach oben aufstellen. Die obere Hälfte steht auf dem Kopf, damit beide Seiten richtig lesbar sind. Die kurzen Striche links und rechts markieren den Falz; die gestrichelte Linie zeigt ihn nur in der Vorschau.</p>`;
-    return h;
-  }
-  function imBlock(scope, v, dflt) {
-    const ph = (k) => dflt[k] != null ? String(dflt[k]) : "Textstil";
-    const f = (k, n) => `<label class="f"><span>${n}</span><input type="number" step="0.1" min="0" data-o="${scope}:im.${k}" value="${v[k] ?? ""}" placeholder="${k === "g" && dflt[k] == null ? "0" : ph(k)}"></label>`;
-    return `<h4>Abstand je Produkt (mm)</h4><div class="f3">${f("t", "Vor")}${f("b", "Nach")}${f("g", "Zwischen")}</div>
-      <p class="hint" style="margin-top:-4px">„Vor“/„Nach“: fester Abstand über und unter jedem Produkt – gleich, ob es eine Beschreibung hat oder nicht. „Zwischen“: zusätzlicher leerer Bereich nur zwischen zwei Produkten (nicht vor dem ersten, nicht nach dem letzten). ${scope === "d" ? "Gilt für Gerichte, Preislisten und Weine; leer = Abstände aus den Textstilen." : "Leer = Standard aus „Dokument“ bzw. Textstile."}</p>`;
   }
   // Produktauswahl im Popup (Platz in der Seitenleiste sparen); in der Seitenleiste nur eine Zusammenfassung
   function psumHtml(b) {
@@ -2273,30 +981,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       <label class="f"><span>Schrift</span>${oSel(sc, "tfont", fonts, o.tfont)}</label>
       <p class="hint">Textstil z. B. „Gerichte & Weine: Namen“, damit eine Empfehlung wie ein Gericht aussieht. Größe, Schrift und Farbe überschreiben den Textstil nur für diesen Block (leer = wie Textstil). Der Preis einer Empfehlung kommt immer aus dem Textstil „Preise“.</p>`;
   }
-  // Block-Abstände; leere Felder zeigen grau den Dokument-Standard
-  function boxSec(sc, o, title) {
-    const dflt = doc().box || {};
-    return `<h4>${title}</h4>` + boxFields(sc, o.box || {}, Object.fromEntries(BOX.map(([k]) => [k, String(dflt[k] ?? 0)])));
-  }
-  // gemeinsame Felder für Block und Vorlage
-  function hlOpts(sc, o) {
-    const attr = (k) => oAttr(sc, k);
-    const v = (k) => o[k] ?? "";
-    const sel = (k, opts) => { const cv = String(o[k] ?? HL[k]) === "alt" ? "altL" : String(o[k] ?? HL[k]); return `<select ${attr(k)}>${opts.map(([x, l]) => `<option value="${x}"${cv === x ? " selected" : ""}>${l}</option>`).join("")}</select>`; };
-    const nm = (k, step) => `<input type="number" step="${step}" min="0" ${attr(k)} value="${v(k)}" placeholder="${HL[k]}">`;
-    const col = (k) => `<input type="text" ${attr(k)} value="${v(k)}" placeholder="${HL[k]}" style="font-variant-numeric:tabular-nums">`;
-    return `<div class="f2"><label class="f"><span>Foto</span>${sel("side", [["L", "Links"], ["R", "Rechts"], ["T", "Oben"], ["altL", "Abwechselnd – links zuerst"], ["altR", "Abwechselnd – rechts zuerst"]])}</label><label class="f"><span>Fotoanteil (%)</span>${nm("iw", 1)}</label></div>
-      <p class="hint">Anteil des Fotos an der Breite – bei „Foto oben“ an der Höhe je Produkt.</p>
-      <div class="f2"><label class="f"><span>Höhe je Produkt (mm)</span>${nm("rh", 1)}</label><label class="f"><span>Abstand dazwischen (mm)</span>${nm("gap", 0.5)}</label></div>
-      <div class="f2"><label class="f"><span>Hintergrund (Hex)</span>${col("bg")}</label><label class="f"><span>Akzent (Hex)</span>${col("ac")}</label></div>
-      <h4>Schriftgrößen (pt)</h4>
-      <div class="f4"><label class="f"><span>Kategorie</span>${nm("fsC", 0.5)}</label><label class="f"><span>Name</span>${nm("fs", 0.5)}</label><label class="f"><span>Beschreibung</span>${nm("fsD", 0.5)}</label><label class="f"><span>Preis</span>${nm("fsP", 0.5)}</label></div>
-      <div class="f4"><label class="f"><span>Tags</span>${nm("fsT", 0.5)}</label></div>
-      <p class="hint" style="margin-top:-4px">Schriftarten aus den Textstilen (Überschriften, Beschreibungen, Preise).</p>
-      <label class="chk"><input type="checkbox" ${attr("noCat")}${o.noCat ? " checked" : ""}>Kategoriezeile über dem Namen ausblenden</label>
-      <label class="chk"><input type="checkbox" ${attr("noTags")}${o.noTags ? " checked" : ""}>Tags ausblenden</label>`;
-  }
-  const delBtn = (dup) => `<div class="btns endsec" style="margin-top:12px">${dup ? `<button class="btn sm" data-act="dupBlock"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button>` : ""}<button class="btn sm" data-act="del"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
   function elPanel(b, e) {
     let h = `<h3><svg class="i"><use href="#${elIcon(e)}"/></svg>${e.k === "img" ? "Bild" : e.k === "qr" ? "QR-Code" : "Text"} <span style="text-transform:none;font-weight:400">in „${esc(blockLabel(b))}“</span></h3>`;
     h += `<div class="f3"><label class="f"><span>X (mm)</span>${num("e.x", e.x)}</label><label class="f"><span>Y (mm)</span>${num("e.y", e.y)}</label><label class="f"><span>Breite (mm)</span>${num("e.w", e.w)}</label></div>`;
@@ -2363,20 +1047,10 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     bk.querySelector("[data-close]").addEventListener("click", () => res(false));
     bk.addEventListener("click", (ev) => { if (ev.target === bk) res(false); });
   });
-  const DIRECT_DEFAULT = { copies: 1, sides: "one-sided", color: "color", media_type: "stationery", media_source: "auto" };
-  const DIRECT_KEYS = Object.keys(DIRECT_DEFAULT);
-  const FALLBACK = {
-    "media-type-supported": ["stationery", "stationery-lightweight", "stationery-heavyweight", "cardstock", "photographic-glossy", "photographic-semi-gloss", "photographic-matte", "labels", "envelope"],
-    "media-source-supported": ["auto", "tray-1", "tray-2", "manual"],
-    "sides-supported": ["one-sided", "two-sided-long-edge", "two-sided-short-edge"],
-    "print-color-mode-supported": ["color", "monochrome"],
-  };
   const gDirect = () => (SET.direct = SET.direct || {});
   const globalDirect = () => ({ ...DIRECT_DEFAULT, ...(gDirect().defaults || {}) });
   /** Wirksame Einstellungen eines Dokuments: global, einzelne Werte im Dokument überschrieben. */
   const directOpts = (d) => { const r = globalDirect(), o = d.direct || {}; for (const k of DIRECT_KEYS) if (o[k] !== undefined && o[k] !== "") r[k] = o[k]; return r; };
-  const ymd = () => today();
-  const docFileName = (d) => `${ymd()} ${d.name}${S.lang === "en" ? " (EN)" : ""}`.replace(/[\\/:*?"<>|]+/g, "-");
   async function apiAction(body) {
     const r = await getHass().fetchWithAuth(API + "/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -2391,24 +1065,12 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     return PRN;
   }
   const supList = (k) => ((PRN && PRN.printer && PRN.printer[k] && PRN.printer[k].length) ? PRN.printer[k] : FALLBACK[k]).filter((v) => typeof v === "string");
-  const LABEL = { media_type: mediaTypeLabel, media_source: sourceLabel, sides: (v) => SIDES_DE[v] || v, color: (v) => COLOR_DE[v] || v };
-  const SUPKEY = { media_type: "media-type-supported", media_source: "media-source-supported", sides: "sides-supported", color: "print-color-mode-supported" };
   function optSelect(attr, key, cur, inherit) {
     const list = supList(SUPKEY[key]);
     const vals = cur && !list.includes(cur) ? [cur, ...list] : list;
     return `<select ${attr}>${inherit !== undefined ? `<option value="">Standard (${esc(LABEL[key](inherit))})</option>` : ""}${vals.map((v) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(LABEL[key](v))}</option>`).join("")}</select>`;
   }
   /** Druckerzustand als Text + Hinweise. */
-  function printerState(info) {
-    if (!info) return { cls: "", html: "Drucker wird abgefragt …" };
-    if (info.error) return { cls: "err", html: `<b>Drucker nicht erreichbar</b>${esc(info.error)}` };
-    const p = info.printer || {}, rs = stateReasons(p["printer-state-reasons"]);
-    const errs = rs.filter((r) => r.level === "error"), warns = rs.filter((r) => r.level === "warning");
-    const name = p["printer-make-and-model"] || p["printer-name"] || "Drucker";
-    const st = STATE_DE[p["printer-state"]] || "";
-    const lines = [...errs, ...warns].map((r) => esc(r.text)).join(" · ");
-    return { cls: errs.length || p["printer-is-accepting-jobs"] === false ? "err" : warns.length ? "warn" : "", html: `<b>${esc(name)}${st ? ` – ${esc(st)}` : ""}</b>${lines || "Keine Störung gemeldet."}` };
-  }
   /** Was laut Drucker in einem Fach liegt (media-col-ready), sonst was wir zuletzt eingelegt haben. */
   function loadedPaper(source) {
     const ready = (PRN && PRN.printer && PRN.printer["media-col-ready"]) || [];
@@ -2416,8 +1078,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const ours = (gDirect().loaded || {})[source];
     return { printer: hit ? hit["media-type"] : "", ours: ours || globalDirect().media_type };
   }
-  // A4/Letter/Legal sind die größten Formate des Druckers
-  const fitsPrinter = (d) => Math.min(d.w, d.h) <= 216.5 && Math.max(d.w, d.h) <= 356.5;
 
   async function renderPdf(d, onProgress, shouldStop) {
     await flush();
@@ -2627,13 +1287,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     h += `<p class="hint top">Weitere Schriften in der Signage unter Einstellungen → Schriften hochladen.</p>`;
     h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-act="resetSty"><svg class="i s"><use href="#i-reset"/></svg>Alle Textstile auf Standard</button></div>`;
     return h;
-  }
-  function setPath(obj, path, v) {
-    const ks = path.split(".");
-    let o = obj;
-    for (const k of ks.slice(0, -1)) o = o[k] = o[k] || {};
-    const last = ks[ks.length - 1];
-    if (v === "" || v === false) delete o[last]; else o[last] = v;
   }
   function bindInputs(root) {
     const d = doc(), b = d.blocks.find((x) => x.id === S.sel), e = b && b.els && b.els.find((x) => x.id === S.el);
@@ -2906,15 +1559,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     form();
   }
 
-  // Vorlage auf alle Blöcke einer Art anwenden. Blöcke, die von der bisherigen Vorlage abweichen (manuell
-  // eingestellt, z. B. engere Abstände bei Pizza), werden nur nach ausdrücklicher Bestätigung je Einstellung geändert.
-  const TPL_LABEL = { box: "Block-Abstände", im: "Abstand je Produkt", desc: "Beschreibungen", flow: "Umbruch", sub: "Kategorie-Untertitel", subPos: "Untertitel-Position",
-    bold: "Namen fett", tagx: "Ausgeblendete Tags", tpos: "Position der Tags", bottom: "Am Ende ausrichten", half: "Breite", rh: "Höhe je Produkt", bg: "Hintergrund", ac: "Akzent",
-    side: "Foto-Seite", iw: "Fotobreite", fs: "Schriftgröße Name", fsC: "Schriftgröße Kategorie", fsD: "Schriftgröße Beschreibung", fsP: "Schriftgröße Preis", noCat: "Kategoriezeile ausblenden", gap: "Abstand dazwischen" };
-  const BOXN = { mt: "außen oben", mr: "außen rechts", mb: "außen unten", ml: "außen links", pt: "innen oben", pr: "innen rechts", pb: "innen unten", pl: "innen links", t: "vor", b: "nach", g: "zwischen" };
-  const tplVal = (v) => v === undefined || v === "" ? "Standard" : v === true ? "ja" : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? (Object.entries(v).map(([k, x]) => `${BOXN[k] || k} ${fmtN(x)}`).join(", ") || "Standard") : String(v).replace(".", ",");
-  const tplNorm = (v) => v === undefined || v === "" || v === false || (typeof v === "object" && v && !Object.keys(v).length) ? null : v;
-  const sameV = (a, b) => JSON.stringify(tplNorm(a)) === JSON.stringify(tplNorm(b));
   function applyTplAll(t, tpNew) {
     const tpOld = tplOf(t), bs = doc().blocks.filter((x) => x.t === t);
     const setK = (x, k) => { if (tplNorm(tpNew[k]) === null) delete x[k]; else x[k] = clone(tpNew[k]); };
@@ -3048,11 +1692,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
 
   /* ---------- Block hinzufügen ---------- */
-  function boxFields(scope, vals, ph) {
-    const inp = (k) => `<input type="number" step="0.1" data-o="${scope}:box.${k}" value="${vals[k] ?? ""}"${ph[k] !== undefined ? ` placeholder="${ph[k]}"` : ""}>`;
-    const row = (t, ks) => `<div class="hint" style="margin:6px 0 2px">${t}</div><div class="f4">${ks.map(([k, n]) => `<label class="f"><span>${n}</span>${inp(k)}</label>`).join("")}</div>`;
-    return row("Außenabstand (margin)", BOX.slice(0, 4)) + row("Innenabstand (padding)", BOX.slice(4));
-  }
   function addMenu(anchor) {
     document.querySelectorAll(".menu").forEach((m) => m.remove());
     const r = anchor.getBoundingClientRect();
@@ -3133,7 +1772,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const esc2 = (ev) => { if (ev.key === "Escape") { m.remove(); document.removeEventListener("pointerdown", off, true); document.removeEventListener("keydown", esc2, true); } };
     setTimeout(() => { document.addEventListener("pointerdown", off, true); document.addEventListener("keydown", esc2, true); }, 0);
   }
-  const insertAt = () => { const a = doc().blocks; return S.sel ? a.findIndex((x) => x.id === S.sel) + 1 : a.length; };
   const addB = (b) => { if (TPL_TYPES.includes(b.t)) { applyTpl(b); const tt = tplOf(b.t).text; if (tt && (tt.de || tt.en) && b.text) b.text = clone(tt); } b.id = newId("b"); (b.els || []).forEach((e) => { e.id = newId("e"); }); doc().blocks.splice(insertAt(), 0, b); S.sel = b.id; S.el = null; S.tab = "sel"; render(); };
 
   function dupBlock(b) {
@@ -3145,17 +1783,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (i < 0 || j < 0 || j >= a.length || a[i].t === "header" || a[j].t === "header") return;
     [a[i], a[j]] = [a[j], a[i]]; render();
   }
-  // ---------- Format übertragen ----------
-  // Text-Elemente: Schrift, Größe, Farbe, Laufweite, Ausrichtung, Großbuchstaben.
-  // Blöcke gleicher Art: alle Gestaltungs-Einstellungen (wie Vorlagen); andere Art: Abstände (Rahmen, Abstand je Produkt).
-  const EL_FMT = ["sty", "fs", "font", "color", "ls", "lh", "align", "upper"], BLK_ANY = ["box", "im"];
   let painter = null;
-  function pickFmt() {
-    const [b, e] = findEl(S.sel, S.el);
-    if (e) return e.k === "img" ? null : { kind: "el", data: Object.fromEntries(EL_FMT.map((k) => [k, clone(e[k])])) };
-    if (!b || ["break", "header"].includes(b.t)) return null;
-    return { kind: "blk", t: b.t, data: Object.fromEntries(TPL_KEYS.filter((k) => b[k] !== undefined).map((k) => [k, clone(b[k])])) };
-  }
   function syncFmt() {
     const n = document.getElementById("tbFmt");
     if (n) n.classList.toggle("on", !!painter);
@@ -3202,11 +1830,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
 
   /* ---------- Kopfleiste ---------- */
-  function futureDates(n = 3) {
-    const t = today(), set = new Set();
-    for (const it of DATA.items) for (const e of it.price_history || []) if (e.valid_from > t) set.add(e.valid_from);
-    return [...set].sort().slice(0, n);
-  }
   function syncTop() {
     document.querySelectorAll("#langSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.lang));
     document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.mode));
@@ -3229,7 +1852,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     } else document.getElementById("docTitle").innerHTML = `<span>${esc(d.name)}</span><small>${esc(docInfo(d))}</small>`;
     document.getElementById("directBtn").style.display = d.direct && d.direct.on ? "" : "none";
   }
-  const docInfo = (d) => `${PRESETS[d.preset]?.n || "Eigenes Format"} · ${d.w} × ${d.h} mm${d.cols > 1 ? ` · ${d.cols} Spalten` : ""}`;
   // Preise gültig am: Heute, die nächsten geplanten Preisänderungen und ein Kalender
   function datePop(anchor) {
     document.querySelectorAll(".menu").forEach((m) => m.remove());
@@ -3259,17 +1881,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (v === "edit") { render(false); requestAnimationFrame(() => { desk.scrollTop = 0; }); } else { flush(); renderHome(); }
   }
   const openDoc = (id) => { S.doc = id; S.tab = "sel"; saveUi(); showView("edit"); };
-  function thumb(d) {
-    const f = Math.min(150 / d.h, 200 / d.w);
-    return `<div class="pg" style="width:${Math.round(d.w * f)}px;height:${Math.round(d.h * f)}px;grid-template-columns:repeat(${d.cols},1fr)">${"<i></i>".repeat(d.cols)}</div>`;
-  }
   /* ---------- Ordner der Dokumente (wie Layouts/Präsentationen) ----------
      d.folder = "Speisekarten/Sommer"; leere Ordner bleiben in den Editor-Einstellungen (SET.folders) erhalten. */
-  const normF = (p) => String(p || "").split("/").map((x) => x.trim()).filter(Boolean).join("/");
-  const fParent = (p) => { const i = p.lastIndexOf("/"); return i < 0 ? "" : p.slice(0, i); };
-  const fName = (p) => p.slice(p.lastIndexOf("/") + 1);
-  const fLabel = (p) => normF(p).split("/").join(" › ");
-  const ciCmp = (a, b) => a.localeCompare(b, "de", { sensitivity: "base", numeric: true });
   function allFolders() {
     const set = new Set();
     const add = (p) => { const parts = normF(p).split("/").filter(Boolean); for (let i = 1; i <= parts.length; i++) set.add(parts.slice(0, i).join("/")); };
@@ -3278,9 +1891,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     return [...set].sort((a, b) => { const x = a.split("/"), y = b.split("/"); for (let i = 0; i < Math.min(x.length, y.length); i++) { const c = ciCmp(x[i], y[i]); if (c) return c; } return x.length - y.length; });
   }
   const subF = (parent) => allFolders().filter((p) => fParent(p) === parent);
-  const docsIn = (path, deep) => Object.values(DOCS).filter((d) => normF(d.folder) === path || (deep && (!path || normF(d.folder).startsWith(path + "/"))));
   function saveFolderList(list) { SET.folders = [...new Set(list.map(normF).filter(Boolean))].sort(ciCmp); saveSettings(); }
-  function setDocFolder(d, f) { f = normF(f); if (f) d.folder = f; else delete d.folder; pending.add(d.id); }
   function openFolder(p) { S.hf = normF(p); S.hq = ""; saveUi(); renderHome(); }
   function moveDoc(id, f) {
     const d = DOCS[id]; if (!d) return;
@@ -3362,8 +1973,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       e.preventDefault(); e.stopPropagation(); moveDoc(id, to);
     });
   }
-  const FOPEN_KEY = "signage-print-folders-open";
-  const fopen = (() => { try { return JSON.parse(localStorage.getItem(FOPEN_KEY) || "{}"); } catch (e) { return {}; } })();
   function renderNav() {
     const nav = document.getElementById("hnav"), cur = DOCS && S.hq ? null : normF(S.hf);
     let h = `<div class="nh">Ordner</div><div class="hf${cur === "" ? " on" : ""}" data-f=""><svg class="i s fo" style="color:var(--ui-muted)"><use href="#i-grid"/></svg><span class="fn">Alle Dokumente</span><span class="cnt">${Object.keys(DOCS).length}</span></div>`;
@@ -3462,16 +2071,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
 
   /* ---------- Seitenleisten: einklappen und Breite ziehen (gemerkt) ---------- */
-  const LAY = { wl: 290, wr: 340, cl: false, cr: false };
   try { Object.assign(LAY, JSON.parse(localStorage.getItem("signage-print-layout") || "{}")); } catch (e) { /* egal */ }
-  function applyLayout() {
-    const main = document.getElementById("main");
-    main.style.setProperty("--wl", LAY.cl ? "38px" : LAY.wl + "px");
-    main.style.setProperty("--wr", LAY.cr ? "38px" : LAY.wr + "px");
-    document.getElementById("sideL").classList.toggle("cl", LAY.cl);
-    document.getElementById("sideR").classList.toggle("cl", LAY.cr);
-    try { localStorage.setItem("signage-print-layout", JSON.stringify(LAY)); } catch (e) { /* egal */ }
-  }
   function initSides() {
     host.querySelectorAll("[data-side]").forEach((b) => { b.onclick = () => { const k = b.dataset.side === "l" ? "cl" : "cr"; LAY[k] = !LAY[k]; applyLayout(); }; });
     host.querySelectorAll("[data-rsz]").forEach((h) => h.addEventListener("pointerdown", (ev) => {
@@ -3540,7 +2140,6 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     }
     setStatus(saveState);
   }
-  const fontList = () => DATA.fonts.map((f) => ({ family: f.family, url: `${MEDIA_URL}/fonts/${f.file}`, weight: wNum(f.weight), style: f.style || "normal" }));
 
   // Dokumente aus der Zeit vor den Tags: bisher wurde nur „alkoholfrei“ gekennzeichnet (in Preislisten, außer in
   // überwiegend alkoholfreien Kategorien bzw. mit „Nie“) – das wird einmalig in Freigabe + Ausblenden übersetzt

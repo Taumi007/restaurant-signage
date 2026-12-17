@@ -40,8 +40,19 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Architektur-Notizen
 
-- Frontend: `frontend/panel.js` (Panel, Tabs, Dialoge), `ui.js` (Helfer, Icons `I.*`, CSS), `layout-editor.js`,
-  `print-editor.js`, `render.js`, `player.js`, `mobile.js`, `tags.js`. Keine Emojis, SVG-Icons verwenden.
+- Frontend: `frontend/panel.js` (Grundgerüst: Daten, Speichern, Navigation, Suche) mit den Bereichen in
+  `panel-*.js` (overview, items, media, folders, layouts, presentations, calendar, displays, settings; Klassen
+  `…Part`, per `mixin()` als Methoden von `SignagePanel` eingehängt, `this` = Panel) und `panel-shared.js`
+  (Konstanten, Allergene, Datum/Preis-Helfer). Neue Panel-Methode: in die passende `panel-*.js`; doppelte
+  Namen bricht `mixin()` beim Laden ab.
+- Druckeditor: `print-editor.js` (Editor-Zustand, Seitenleiste, Ereignisse), `print-ui.js` (CSS, Symbole, Markup),
+  `print-model.js` (Daten/Texte/Datenfelder, Textstile, Formate, Vorlagen, Speichern), `print-blocks.js` (Blöcke als
+  HTML, Seitenaufbau), `print-tools.js` (Seitenleisten-, Farb-, Druck-, Ordner-Helfer); Abhängigkeiten nur in
+  dieser Richtung (model ← blocks ← tools ← editor). Gemeinsame Objekte (`DATA`, `DOCS`, `S`) liegen in
+  `print-model.js`; Variablen, die neu zugewiesen werden (`SET`, `byId`, `FONTS` …), bleiben im Editor.
+- Weitere: `ui.js` (Helfer, Icons `I.*`, CSS, `lsGet`/`lsSet`/`fmtDate`), `layout-editor.js`, `render.js`,
+  `player.js`, `mobile.js`, `tags.js`. Dateien liegen flach in `frontend/` (live.py prüft nur diese Ebene).
+  Keine Emojis, SVG-Icons verwenden.
 - `live.py` liefert das Frontend „live“ (ohne Neustart) aus; Unterordner wie `vendor/` sind seit b17 erlaubt.
 - `engine.py`: `build_playlist`, `layout_candidates` (Layout-Auswahl: Foto, Hoch/Quer – seit b18 strikt,
   Kategorien, „Nicht für Kategorien“, Tags/Themen), `display_events` (Ausblenden anderer Events),
