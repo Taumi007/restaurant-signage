@@ -467,7 +467,7 @@ def convert(data: bytes, settings: dict[str, Any], w_mm: float | None = None, h_
         rep.warn(f"{rep.rgb_left} Farbangaben blieben RGB.")
     writer.add_metadata({"/Title": title or "Druckdatei", "/Producer": "Restaurant Signage (CMYK)",
                          "/Creator": "Restaurant Signage – Druckkarten-Editor"})
-    writer.compress_identical_objects(remove_identicals=True, remove_orphans=True)
+    writer.compress_identical_objects()  # Standard: Doppelte zusammenfassen, Verwaistes entfernen (pypdf 5–7)
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue(), rep.as_dict()
