@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b28** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b29** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b29: CMYK-Umwandlung läuft mit pypdf 7 (HA installiert die neueste Version).
 - b28: Druckerei-PDF: Knopf „Druckerei (CMYK)“ im Druckeditor, Umwandlung in
   `pdf_cmyk.py` (pypdf + numpy/Pillow, Endpunkt `POST /api/restaurant_signage/print/cmyk`, Bericht im Header
   `X-Signage-Report`); Palette hat optional `cmyk` ("C M Y K" in %). SVG-Upload (`media.sanitize_svg`,
