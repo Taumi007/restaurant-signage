@@ -310,7 +310,7 @@ export function renderTent(b) {
   return `<div class="tent${b.nocut ? " nocut" : ""}" style="width:${v("cw")}mm;height:${v("ch")}mm">${half(true)}${half(false)}<i class="fm l"></i><i class="fm r"></i><i class="fl"></i></div>`;
 }
 // Highlight: je Produkt ein Abschnitt mit großem Foto (wie Signage-Layout „Antonio (Foto links)“)
-export const HL = { rh: 80, bg: "#005028", ac: "#d9a441", side: "L", iw: 50, fs: 22, fsC: 9, fsD: 9.5, fsT: 8, fsP: 23, gap: 0 };
+export const HL = { rh: 80, bg: "#005737", ac: "#f9b304", side: "L", iw: 50, fs: 22, fsC: 9, fsD: 9.5, fsT: 8, fsP: 23, gap: 0 };
 // Preis im Highlight immer mit Währung (Einstellungen, sonst €)
 export const hlPrice = (it, v) => { if (v == null || v === "") return ""; const s = DATA.settings || {}; const t = formatPrice(v, s.currency ? s : { ...s, currency: "€", currency_position: "after" }); return (it && it.price_from ? `<span class="pf">${PRICE_FROM[S.lang] || PRICE_FROM.de}</span> ` : "") + esc(t); };
 // Tags im Highlight: alle Tags des Produkts als Pillen mit Symbol (außer im Block ausgeblendet)

@@ -112,7 +112,7 @@ const GENERIC = new Set(["sans-serif", "serif", "monospace", "system-ui"]);
 export const ffCss = (ff) => GENERIC.has(ff) ? ff : `'${ff.replace(/'/g, "")}', sans-serif`;
 export const wNum = (w) => { const v = String(w || "400").toLowerCase(); return v === "normal" ? "400" : v === "bold" ? "700" : v; };
 export const WN = { 100: "Thin", 200: "ExtraLight", 300: "Light", 400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold", 900: "Black", 950: "ExtraBlack" };
-export const ROLES = { ink: ["Text", "#231f20", "#ebe8e1"], green: ["Akzent (Grün)", "#005028", "#97d6ad"], muted: ["Grau", "#5a5657", "#b4bbb6"], gold: ["Gold", "#f4b223", "#f2c35e"], white: ["Weiß", "#ffffff", "#ffffff"] };
+export const ROLES = { ink: ["Text", "#1d1d1b", "#ebe8e1"], green: ["Akzent (Grün)", "#005737", "#97d6ad"], muted: ["Grau", "#5a5657", "#b4bbb6"], gold: ["Gold", "#f9b304", "#f2c35e"], white: ["Weiß", "#ffffff", "#ffffff"] };
 export const colorCss = (c, dark) => ROLES[c] ? (c === "white" ? "#fff" : `var(--${c})`) : dark ? `color-mix(in oklab, ${c} 45%, #fff)` : c;
 export const colorOf = (c) => ROLES[c] ? (c === "white" ? "#fff" : `var(--${c})`) : c;
 export const swatch = (c) => ROLES[c] ? ROLES[c][1] : c;

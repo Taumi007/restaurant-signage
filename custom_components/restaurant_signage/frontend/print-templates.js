@@ -16,7 +16,7 @@ export const PRINT_SIZES = [
 ];
 export const printSizeKey = (wmm, hmm) => `${mm(wmm)}x${mm(hmm)}`;
 
-const BG = "#005028", AC = "#d9a441", DESC = "#e9e2d8";
+const BG = "#005737", AC = "#f9b304", DESC = "#e9e2d8";
 let seq = 0;
 const lid = () => "p" + (++seq).toString(36) + Math.random().toString(36).slice(2, 6);
 

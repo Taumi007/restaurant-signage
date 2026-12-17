@@ -22,7 +22,7 @@ from typing import Any
 MM_PT = 72 / 25.4
 NEUTRAL_TOL = 0.04   # max-min eines RGB-Werts, bis zu dem er als Grau gilt (≈ 10/255)
 BLACK_SNAP = 0.15    # dunkle Grautöne (z. B. Text #231f20) werden 100 % K
-DEFAULT_CMYK = {"#000000": (0, 0, 0, 100), "#231f20": (0, 0, 0, 100)}
+DEFAULT_CMYK = {"#000000": (0, 0, 0, 100), "#231f20": (0, 0, 0, 100), "#1d1d1b": (0, 0, 0, 100)}
 
 
 def parse_cmyk(value: Any) -> tuple[float, float, float, float] | None:

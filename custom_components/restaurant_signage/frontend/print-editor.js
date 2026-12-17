@@ -1782,7 +1782,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       ["head", () => ({ t: "head", text: { de: "Zwischenüberschrift", en: "" } })],
       ["free", () => ({ t: "free", name: "Freie Fläche", els: [txt(10, 20, 60, "Text", "", { align: "left" })] })],
     ];
-    if (!doc().blocks.some((b) => b.t === "header")) opts.push(["header", () => ({ t: "header", h: 30, bg: "#005028", els: [txt(10, 8, 120, "Titel", "", { fs: 24, color: "white", align: "left", font: B })] })]);
+    if (!doc().blocks.some((b) => b.t === "header")) opts.push(["header", () => ({ t: "header", h: 30, bg: "#005737", els: [txt(10, 8, 120, "Titel", "", { fs: 24, color: "white", align: "left", font: B })] })]);
     m.innerHTML = opts.map(([t], i) => `<button data-i="${i}"><svg class="i s"><use href="#${TYPES[t].i}"/></svg>${TYPES[t].n}</button>`).join("")
       + `<div class="msep"></div><button data-br="page"><svg class="i s"><use href="#i-break"/></svg>Seitenumbruch</button>`
       + (doc().cols > 1 ? `<button data-br="col"><svg class="i s"><use href="#i-colbreak"/></svg>Spaltenumbruch</button>` : "");
