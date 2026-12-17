@@ -251,7 +251,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pages{display:flex;flex-direction:column;align-items:center;gap:22px;zoom:var(--z,0.75);width:max-content;min-width:100%;padding:60px 60px 80px 70px}
 /* Leseansicht (Handy) */
 .ro .main{grid-template-columns:minmax(0,1fr)}
-.ro .side,.ro .ptools,.ro .sbar,.ro .ginfo,.ro #directBtn,.ro #exportBtn{display:none!important}
+.ro .side,.ro .ptools,.ro .sbar,.ro .ginfo,.ro #directBtn,.ro #exportBtn,.ro #cmykBtn{display:none!important}
 .ro .top{display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px}
 .ro .top > .grp:first-child{flex:1 1 100%;display:flex;align-items:center;gap:6px}
 .ro .top > .grp{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -409,6 +409,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pinfo.warn{border-color:var(--ui-warn);background:color-mix(in oklab,var(--ui-warn) 12%,transparent)}
 .pinfo.err{border-color:var(--ui-err);background:color-mix(in oklab,var(--ui-err) 12%,transparent)}
 .pinfo b{display:block;margin-bottom:2px}
+.cmyk-drop{display:flex;align-items:center;gap:10px;justify-content:center;border:2px dashed var(--ui-line);border-radius:10px;padding:22px 14px;cursor:pointer;color:var(--ui-muted);margin-bottom:8px}
+.cmyk-drop.over,.cmyk-drop:hover{border-color:var(--ui-accent,currentColor);color:inherit}
 @media (max-width:1100px){ .main{grid-template-columns:250px minmax(0,1fr) 300px} }
 @media (max-width:820px){ .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto} .side{max-height:40vh} }
 `;
@@ -419,6 +421,7 @@ export const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-cmyk" viewBox="0 0 24 24"><circle cx="9" cy="9" r="5"/><circle cx="15" cy="9" r="5"/><circle cx="12" cy="15" r="5"/></symbol>
   <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
@@ -496,6 +499,7 @@ export const MARKUP = `<div class="home" id="home" hidden>
     <div class="grp">
       <button class="btn" id="directBtn" title="Ohne Dialog direkt an den Drucker – nur die Anzahl Kopien wird abgefragt" style="display:none"><svg class="i"><use href="#i-print"/></svg>Direkt-Druck</button>
       <button class="btn primary" id="exportBtn" title="Druckdialog öffnen – dort „Als PDF speichern“ wählen, Ränder: Keine"><svg class="i"><use href="#i-print"/></svg>Drucken / PDF</button>
+      <button class="btn" id="cmykBtn" title="PDF für die Druckerei: im Browser als PDF speichern, Home Assistant wandelt es nach CMYK um"><svg class="i"><use href="#i-cmyk"/></svg>Druckerei (CMYK)</button>
     </div>
   </header>
   <div class="main" id="main">

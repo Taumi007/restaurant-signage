@@ -46,7 +46,7 @@ def register_views(hass: HomeAssistant) -> None:
         DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
         ActionView, ExportView, ImportView, StatusView,
         PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView, PlayerRemoteView, PlayerNowView,
-        PlayerSocketView, PrintView, *guest.VIEWS,
+        PlayerSocketView, PrintView, PrintCmykView, *guest.VIEWS,
     ):
         hass.http.register_view(view())
 
@@ -859,3 +859,52 @@ class PrintView(HomeAssistantView):
         _LOGGER.info("Direktdruck „%s“ an %s: Auftrag %s, %s Kopie(n), %d kB", opts.get("job_name"), uri,
                      res.get("job_id"), opts.get("copies") or 1, len(pdf) // 1024)
         return self.json({"ok": True, **res, "uri": uri})
+
+
+class PrintCmykView(HomeAssistantView):
+    """PDF für die Druckerei: das im Browser gespeicherte RGB-PDF nach CMYK umwandeln (Vektoren bleiben)."""
+
+    url = f"{URL_API}/print/cmyk"
+    name = f"api:{DOMAIN}:print_cmyk"
+
+    async def post(self, request: web.Request) -> web.Response:
+        from urllib.parse import quote
+
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        reader = await request.multipart()
+        pdf, fields = b"", {}
+        while (part := await reader.next()) is not None:
+            if part.name == "pdf":
+                pdf = await part.read(decode=False)
+            else:
+                fields[part.name] = (await part.read(decode=True)).decode()
+        if not pdf.startswith(b"%PDF"):
+            return self.json_message("Das ist keine PDF-Datei.", HTTPStatus.BAD_REQUEST)
+
+        def num(k: str) -> float | None:
+            try:
+                return float(fields.get(k) or 0) or None
+            except ValueError:
+                return None
+
+        title = (fields.get("title") or "Druckdatei").strip()[:120]
+        try:
+            from . import pdf_cmyk
+
+            out, report = await hass.async_add_executor_job(
+                pdf_cmyk.convert, pdf, sig.data["settings"], num("w_mm"), num("h_mm"), title)
+        except ImportError:
+            return self.json_message("Für die Umwandlung fehlt das Paket „pypdf“ – Home Assistant neu starten.",
+                                     HTTPStatus.SERVICE_UNAVAILABLE)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("CMYK-Umwandlung fehlgeschlagen: %s", err, exc_info=True)
+            return self.json_message(f"Umwandlung fehlgeschlagen: {err}", HTTPStatus.UNPROCESSABLE_ENTITY)
+        _LOGGER.info("CMYK-PDF „%s“: %d Seite(n), %d kB -> %d kB", title, report["pages"], len(pdf) // 1024, len(out) // 1024)
+        name = f"{title} CMYK.pdf"
+        return web.Response(body=out, content_type="application/pdf", headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+            "X-Signage-Report": json.dumps(report),
+            "Cache-Control": "no-store",
+        })

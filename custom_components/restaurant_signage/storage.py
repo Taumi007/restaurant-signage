@@ -60,7 +60,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "image_max_long_edge": 3840,
     "image_quality": 82,
     "ticker_style": {"background": "#000000cc", "color": "#ffffff", "size": 64},
-    "palette": [],  # [{name, color}] global colour favourites
+    "palette": [],  # [{name, color, cmyk?}] global colour favourites (cmyk: "C M Y K" in % for print)
     "tag_styles": {},  # {tag (lower case): {color, icon (mdi:…), path (svg), en}} see frontend/tags.js
     "notify_targets": [],  # [{id, name, service}] notify service or notify entity
     "notify_rules": [],  # see notify.py

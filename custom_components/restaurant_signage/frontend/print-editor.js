@@ -1595,6 +1595,75 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     bk.querySelector("[data-ovnone]").onclick = () => bk.querySelectorAll("[data-ov]").forEach((c) => { c.checked = false; });
   }
 
+  /* ---------- Drucken / PDF über den Druckdialog des Browsers (Text und Vektoren bleiben erhalten) ---------- */
+  async function browserPrint() {
+    if (!(await confirmOverflow())) return false;
+    await flush();
+    if (document.fonts) await document.fonts.ready;
+    const hi = await hiResTiles();
+    if (hi === false) return false;
+    // Dateiname beim „Als PDF speichern“: Druckdatum + Dokumentname
+    const title = document.title;
+    document.title = docFileName(doc());
+    window.print();
+    document.title = title;
+    if (hi) restoreTiles();
+    return true;
+  }
+
+  /* ---------- PDF für die Druckerei: Browser-PDF (RGB) in Home Assistant nach CMYK umwandeln ---------- */
+  function cmykDlg() {
+    const d = doc();
+    const bk = dlg(`PDF für die Druckerei (CMYK): ${esc(d.name)}`, `
+      <p style="margin-top:0"><b>1.</b> Druckdialog öffnen und als PDF speichern:</p>
+      <ul class="hint" style="margin:-4px 0 8px;padding-left:20px">
+        <li>Ziel: <b>Als PDF speichern</b></li>
+        <li>Papierformat: ${d.w} × ${d.h} mm (wird vorgegeben) · Ränder: <b>Keine</b> · Skalierung: Standard / 100 %</li>
+        <li><b>Hintergrundgrafiken</b> einschalten</li>
+      </ul>
+      <button class="btn" data-step1><svg class="i"><use href="#i-print"/></svg>Druckdialog öffnen</button>
+      <p style="margin:16px 0 6px"><b>2.</b> Die gespeicherte PDF hier ablegen – Home Assistant wandelt sie nach CMYK um:</p>
+      <label class="cmyk-drop" data-drop><input type="file" accept="application/pdf,.pdf" hidden data-file>
+        <svg class="i"><use href="#i-cmyk"/></svg><span>PDF hierher ziehen oder <u>auswählen</u></span></label>
+      <div data-res></div>
+      <p class="hint">Schrift und Logos bleiben Vektoren. Das Format entspricht genau der sichtbaren Fläche (ohne Beschnitt und Schnittmarken). Hausfarben wie das Antonio-Grün werden mit den CMYK-Werten aus Einstellungen → Farbpalette umgerechnet, Schwarz wird reines K.</p>`, [["Schließen", ""]]);
+    bk.querySelector("[data-step1]").onclick = () => browserPrint();
+    const drop = bk.querySelector("[data-drop]"), inp = bk.querySelector("[data-file]"), res = bk.querySelector("[data-res]");
+    const take = (f) => { if (f) convertCmyk(d, f, res); };
+    inp.onchange = () => { take(inp.files[0]); inp.value = ""; };
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); });
+  }
+
+  async function convertCmyk(d, file, box) {
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { box.innerHTML = `<div class="pinfo err"><b>Keine PDF-Datei</b>Bitte die im Druckdialog gespeicherte PDF ablegen.</div>`; return; }
+    box.innerHTML = `<div class="pinfo">Wird umgewandelt …</div>`;
+    const base = file.name.replace(/\.pdf$/i, "") || docFileName(d);
+    const fd = new FormData();
+    fd.append("w_mm", String(d.w)); fd.append("h_mm", String(d.h)); fd.append("title", base);
+    fd.append("pdf", file, file.name);
+    let r, blob, rep = {};
+    try {
+      r = await getHass().fetchWithAuth(API + "/print/cmyk", { method: "POST", body: fd });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || "HTTP " + r.status); }
+      blob = await r.blob();
+      try { rep = JSON.parse(r.headers.get("X-Signage-Report") || "{}"); } catch { rep = {}; }
+    } catch (e) {
+      box.innerHTML = `<div class="pinfo err"><b>Umwandlung fehlgeschlagen</b>${esc(e.message || String(e))}</div>`;
+      return;
+    }
+    const name = base + " CMYK.pdf";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; host.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    const warn = [...(rep.warnings || [])];
+    if (rep.rgb_left) warn.push(`${rep.rgb_left} Stelle(n) konnten nicht umgewandelt werden und sind noch RGB.`);
+    const sz = rep.size_mm ? `${rep.size_mm[0]} × ${rep.size_mm[1]} mm` : "";
+    const facts = [rep.pages ? `${rep.pages} Seite(n)` : "", sz, `${rep.colors || 0} Farbangaben`, `${rep.images || 0} Bild(er)`, rep.shadings ? `${rep.shadings} Verläufe` : ""].filter(Boolean).join(" · ");
+    box.innerHTML = `<div class="pinfo ${warn.length ? "warn" : ""}"><b>Gespeichert: „${esc(name)}“</b>${esc(facts)} – alles in CMYK.${warn.length ? `<ul style="margin:6px 0 0;padding-left:18px">${warn.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
+  }
+
   /* ---------- Export / Import (Standardeinstellungen, optional Dokumente) ---------- */
   function download(name, obj) {
     const a = document.createElement("a");
@@ -2195,19 +2264,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     initSides();
     initTips();
     document.getElementById("directBtn").onclick = () => directPrint();
-    document.getElementById("exportBtn").onclick = async () => {
-      if (!(await confirmOverflow())) return;
-      await flush();
-      if (document.fonts) await document.fonts.ready;
-      const hi = await hiResTiles();
-      if (hi === false) return;
-      // Dateiname beim „Als PDF speichern“: Druckdatum + Dokumentname
-      const title = document.title;
-      document.title = docFileName(doc());
-      window.print();
-      document.title = title;
-      if (hi) restoreTiles();
-    };
+    document.getElementById("exportBtn").onclick = () => browserPrint();
+    document.getElementById("cmykBtn").onclick = () => cmykDlg();
     document.getElementById("addBlock").onclick = (ev) => addMenu(ev.currentTarget);
     document.getElementById("zoom").oninput = (e) => setZoom(+e.target.value);
     document.getElementById("fit").onclick = () => { setZoom((desk.clientWidth - 160) / (doc().w * MM)); desk.scrollLeft = 0; };
