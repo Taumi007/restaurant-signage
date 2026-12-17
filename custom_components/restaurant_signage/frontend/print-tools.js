@@ -15,7 +15,7 @@ export function syncZoom() {
 }
 export const elIcon = (e) => e.k === "img" ? "i-img" : e.k === "qr" ? "i-qr" : "i-text";
 export const num = (k, v, step = 0.5, extra = "") => `<input type="number" step="${step}" data-k="${k}" value="${v ?? ""}" ${extra}>`;
-// Farbe exakt eingeben: Hex (#005028) oder RGB (0, 80, 40) – unabhängig vom Farbwähler des Systems
+// Farbe exakt eingeben: Hex (#005737) oder RGB (0, 87, 55) – unabhängig vom Farbwähler des Systems
 export function parseColor(str) {
   const t = String(str || "").trim();
   let m = t.match(/^#?([0-9a-f]{6})$/i);

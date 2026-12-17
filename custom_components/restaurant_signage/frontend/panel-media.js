@@ -1,6 +1,6 @@
 // Restaurant Signage – Admin-Panel: Medien und Schriften.
 // Methoden von SignagePanel (panel.js), dort per mixin() eingehängt – `this` ist das Panel.
-import { h, modal, sel, fmtBytes, iconBtn, I, withMenu, text, btn, field, confirmBox, FONT_WEIGHTS, weightLabel } from "./ui.js";
+import { h, modal, sel, fmtBytes, FMT_FILTERS, fmtOk, isVector, iconBtn, I, withMenu, text, btn, field, confirmBox, FONT_WEIGHTS, weightLabel } from "./ui.js";
 import { loadFonts } from "./render.js";
 import { openPhotoEditor } from "./photo-editor.js";
 import { fmtDur, isVideoFile } from "./upload.js";
@@ -14,14 +14,17 @@ export class MediaPart {
       let dlg;
       const grid = h("div", { class: "media-grid" });
       const st = { kind: kind || "" };
+      const ofKind = (m) => (allowVideo || m.kind !== "video") && (!st.kind || (m.kind || "image") === st.kind);
+      // Vorauswahl Vektor, sobald es für diese Art SVG-Dateien gibt (Logos)
+      st.fmt = this.data.media.some((m) => ofKind(m) && isVector(m)) ? "vector" : "";
       const fill = () => {
         grid.innerHTML = "";
-        const list = this.data.media.filter((m) => (allowVideo || m.kind !== "video") && (!st.kind || (m.kind || "image") === st.kind)).slice().reverse();
+        const list = this.data.media.filter((m) => ofKind(m) && fmtOk(m, st.fmt)).slice().reverse();
         for (const m of list) {
           grid.appendChild(h("div", { class: "media-card", style: { cursor: "pointer" }, onclick: () => { dlg.close(); resolve(m); } },
             this.thumbImg(m), h("div", { class: "info" }, m.kind === "video" ? `${m.name} · Video ${fmtDur(m.duration)}` : m.name)));
         }
-        if (!list.length) grid.appendChild(h("p", { class: "muted" }, "Noch keine Dateien dieser Art."));
+        if (!list.length) grid.appendChild(h("p", { class: "muted" }, st.fmt ? "Keine Dateien dieser Art in diesem Format. Format auf „Alle“ stellen." : "Noch keine Dateien dieser Art."));
       };
       const drop = this.dropZone(async (files) => {
         const res = await this.upload(allowVideo ? files : files.filter((f) => !isVideoFile(f)), st.kind === "video" ? "image" : st.kind || "image");
@@ -30,7 +33,8 @@ export class MediaPart {
       }, true, allowVideo ? "image/*,video/*" : "image/*");
       dlg = modal(this.root, allowVideo ? "Bild oder Video auswählen" : "Bild auswählen", h("div", null,
         h("div", { class: "row", style: { marginBottom: "12px" } }, h("span", { class: "muted" }, "Art:"),
-          sel(st, "kind", [["", "Alle"], ...MEDIA_KINDS, ...(allowVideo ? [["video", "Videos"]] : [])], { onChange: fill })),
+          sel(st, "kind", [["", "Alle"], ...MEDIA_KINDS, ...(allowVideo ? [["video", "Videos"]] : [])], { onChange: fill }),
+          h("span", { class: "muted" }, "Format:"), sel(st, "fmt", FMT_FILTERS, { onChange: fill })),
         drop, h("div", { style: { height: "12px" } }), grid), [["Abbrechen", (c) => { c(); resolve(null); }]], { wide: true });
       fill();
     });

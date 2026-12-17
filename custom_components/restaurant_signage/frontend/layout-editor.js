@@ -1,5 +1,5 @@
 // Layer based layout editor.
-import { FONT_WEIGHTS, h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty } from "./ui.js";
+import { FONT_WEIGHTS, h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty, FMT_FILTERS, fmtOk, isVector } from "./ui.js";
 import { renderLayout, renderToCanvas, FIELDS, loadFonts, categoryFields } from "./render.js";
 import { usedTags } from "./tags.js";
 import { PRINT_SIZES, PRINT_DPI, printSizeKey, mm, toMm } from "./print-templates.js";
@@ -89,6 +89,8 @@ const EDITOR_CSS = `
 `;
 
 export function layoutEditor(app, original, { onSave, onClose }) {
+  // Format-Filter für feste Dateien: Vorauswahl Vektor (SVG-Logos bleiben auf jedem Fernseher scharf)
+  const fileFmt = { fmt: app.data.media.some(isVector) ? "vector" : "" };
   const lay = clone(original);
   lay.layers = lay.layers || [];
   lay.applies_to = lay.applies_to || { types: [], categories: [] };
@@ -787,8 +789,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   }
 
   // ---------------------------------------------------------------- right pane
-  function mediaOptions(kindFilter) {
-    const list = app.data.media.filter((m) => m.kind !== "video" && (!kindFilter || kindFilter.includes(m.kind || "image")));
+  function mediaOptions(kindFilter, fmt = "", keep = "") {
+    const list = app.data.media.filter((m) => m.kind !== "video" && (!kindFilter || kindFilter.includes(m.kind || "image")) && (fmtOk(m, fmt) || m.id === keep));
     return [["", "– keins –"], ...list.map((m) => [m.id, m.name])];
   }
   const kf = (label, key, input) => { const f = field(label, input); f.dataset.k = key; return f; };
@@ -1046,7 +1048,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   function imageTab(l) {
     return [
       field("Quelle", sel(l, "source", [["item", "Produktfoto (aus Datenbank)"], ["media", "Feste Datei (Logo, Grafik)"]], { onChange: () => { onCh(); renderProps(); } })),
-      (l.source === "media") ? field("Datei", sel(l, "media_id", mediaOptions(), { onChange: () => { if (lockRatio(l)) applyOriginalRatio(l); else onCh(); } })) : null,
+      (l.source === "media") ? field("Format", sel(fileFmt, "fmt", FMT_FILTERS, { onChange: () => renderProps() })) : null,
+      (l.source === "media") ? field("Datei", sel(l, "media_id", mediaOptions(null, fileFmt.fmt, l.media_id), { onChange: () => { if (lockRatio(l)) applyOriginalRatio(l); else onCh(); } })) : null,
       h("div", { class: "row", style: { gap: "8px", margin: "2px 0 8px", flexWrap: "wrap" } },
         check(l, "free_ratio", "Seitenverhältnis sperren", { invert: true, onChange: (free) => { if (!free) applyOriginalRatio(l); else onCh(); renderProps(); } }),
         h("button", { class: "btn small", title: l.source === "media" ? "Höhe an das Seitenverhältnis der Datei anpassen" : "Höhe an das Seitenverhältnis des Vorschau-Produktfotos anpassen",

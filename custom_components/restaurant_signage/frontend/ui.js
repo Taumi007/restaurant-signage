@@ -68,6 +68,11 @@ export function weightLabel(w) {
   return (FONT_WEIGHTS.find(([k]) => k === n) || [n, n])[1];
 }
 
+// Medien-Format: Vektor (SVG, bleibt scharf und im Druck Vektor) oder Pixel (JPG/PNG/WebP)
+export const isVector = (m) => !!m && /\.svg$/i.test(m.optimized || m.original || m.filename || "");
+export const FMT_FILTERS = [["vector", "Vektor (SVG)"], ["pixel", "Pixel"], ["", "Alle"]];
+export const fmtOk = (m, f) => !f || (f === "vector") === isVector(m);
+
 export function sel(obj, key, options, opts = {}) {
   const el = h("select", {
     onchange: (e) => { obj[key] = e.target.value; opts.onChange && opts.onChange(obj[key]); },

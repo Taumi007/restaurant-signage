@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b30** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b30** (b31 vorbereitet, noch nicht freigegeben) (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,10 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b31: Medienauswahl mit Format-Filter „Vektor (SVG) | Pixel | Alle“ (Panel, Layout-Editor bei festen Dateien,
+  Druckeditor); Vorauswahl Vektor, sobald SVG-Dateien vorhanden sind. Gäste-Speisekarte in Hausfarben
+  (#005737 / #f9b304). Daten (17.12.): TV- und Drucklayouts auf SVG-Logos und Hausfarben umgestellt,
+  alte Logo-PNGs im Papierkorb.
 - b30: Farbrollen im Druckeditor auf die Logo-Farben (Grün #005737, Gold #f9b304, Text #1d1d1b), Highlight-Akzent = Hausgold.
 - b29: CMYK-Umwandlung läuft mit pypdf 7 (HA installiert die neueste Version).
 - b28: Druckerei-PDF: Knopf „Druckerei (CMYK)“ im Druckeditor, Umwandlung in
@@ -112,7 +116,6 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Offen
 
-- CMYK-Werte für Antonio-Grün und Gold (Druckerei/Hausfarben) in der Palette eintragen.
 - Allergen-Entwurf vom Koch prüfen lassen, erst danach in Druckkarten drucken.
 - Neues Layout „Offene Weine“ in der Vorschau ansehen (Abstände nur rechnerisch gesetzt).
 - Rückfragen Speisekarte: siehe „Offene Punkte“ in [speisekarte-regeln.md](speisekarte-regeln.md),

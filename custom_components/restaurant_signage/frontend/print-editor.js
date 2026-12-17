@@ -1719,26 +1719,40 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     dlg("Import: Produkte fehlen", `<p style="margin-top:0">In diesem System fehlen Produkte oder Kategorien, die in den importierten Dokumenten verwendet werden. Die Blöcke sind in der Gliederung rot markiert.</p><ul>${rows.join("")}</ul>${warn ? `<p class="hint">Zusätzlich ${warn} Block/Blöcke mit abgewählten oder inaktiven Produkten (orange).</p>` : ""}`, [["OK", "primary"]]);
   }
 
+  // Format-Filter der Medienauswahl: Vorauswahl Vektor (SVG bleibt im PDF Vektor, Hausfarben werden exakt CMYK)
+  const PICK_FMT = [["vector", "Vektor (SVG)"], ["pixel", "Pixel"], ["", "Alle"]];
+  const isVec = (m) => /\.svg$/i.test(m.optimized || m.original || "");
   function pickMedia(cb) {
     const order = { logo: 0, poster: 1, image: 2, background: 3 };
-    const list = DATA.media.filter((m) => m.optimized || m.original).sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || String(a.name).localeCompare(String(b.name)));
+    const all = DATA.media.filter((m) => m.optimized || m.original).sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || String(a.name).localeCompare(String(b.name)));
     const back = document.createElement("div");
     back.className = "modal-back";
     const kinds = { logo: "Logos & Grafiken", poster: "Plakate", image: "Produktfotos", background: "Hintergründe" };
-    let html = `<div class="modal"><div class="mh"><b>Bild aus der Medienbibliothek</b>
-      <button class="btn sm" data-up><svg class="i s"><use href="#i-upload"/></svg>Hochladen …</button><button class="btn sm" data-close><svg class="i s"><use href="#i-x"/></svg></button></div><div class="mb">`;
-    for (const k of Object.keys(kinds)) {
-      const ms = list.filter((m) => m.kind === k);
-      if (!ms.length) continue;
-      html += `<h4 style="margin:6px 0 8px;color:var(--ui-accent);font-size:12.5px;text-transform:uppercase">${kinds[k]}</h4><div class="mgrid">${ms.map((m) =>
-        `<button data-mid="${m.id}" title="${esc(m.name)}"><img loading="lazy" src="${thumbUrl(m)}" alt=""><span>${esc(m.name)}</span></button>`).join("")}</div>`;
-    }
-    if (!list.length) html += `<p class="hint">Die Medienbibliothek ist leer. Logo mit „Hochladen …“ hinzufügen.</p>`;
-    back.innerHTML = html + `</div></div>`;
+    let fmt = all.some(isVec) ? "vector" : "";
+    back.innerHTML = `<div class="modal"><div class="mh"><b>Bild aus der Medienbibliothek</b>
+      <span class="seg" data-fmt>${PICK_FMT.map(([k, l]) => `<button data-f="${k}">${l}</button>`).join("")}</span>
+      <button class="btn sm" data-up><svg class="i s"><use href="#i-upload"/></svg>Hochladen …</button><button class="btn sm" data-close><svg class="i s"><use href="#i-x"/></svg></button></div><div class="mb"></div></div>`;
     const close = () => back.remove();
+    const fill = () => {
+      back.querySelectorAll("[data-f]").forEach((bt) => bt.classList.toggle("on", bt.dataset.f === fmt));
+      const list = all.filter((m) => !fmt || (fmt === "vector") === isVec(m));
+      let html = "";
+      for (const k of Object.keys(kinds)) {
+        const ms = list.filter((m) => m.kind === k);
+        if (!ms.length) continue;
+        html += `<h4 style="margin:6px 0 8px;color:var(--ui-accent);font-size:12.5px;text-transform:uppercase">${kinds[k]}</h4><div class="mgrid">${ms.map((m) =>
+          `<button data-mid="${m.id}" title="${esc(m.name)}"><img loading="lazy" src="${thumbUrl(m)}" alt=""><span>${esc(m.name)}</span></button>`).join("")}</div>`;
+      }
+      if (!all.length) html += `<p class="hint">Die Medienbibliothek ist leer. Logo mit „Hochladen …“ hinzufügen.</p>`;
+      else if (!list.length) html += `<p class="hint">Keine Bilder in diesem Format. Oben auf „Alle“ stellen.</p>`;
+      const mb = back.querySelector(".mb");
+      mb.innerHTML = html;
+      mb.querySelectorAll("[data-mid]").forEach((bt) => { bt.onclick = () => { close(); cb(bt.dataset.mid); }; });
+    };
+    back.querySelectorAll("[data-f]").forEach((bt) => { bt.onclick = () => { fmt = bt.dataset.f; fill(); }; });
+    fill();
     back.addEventListener("click", (ev) => { if (ev.target === back) close(); });
     back.querySelector("[data-close]").onclick = close;
-    back.querySelectorAll("[data-mid]").forEach((bt) => { bt.onclick = () => { close(); cb(bt.dataset.mid); }; });
     back.querySelector("[data-up]").onclick = () => {
       const fi = document.getElementById("fileIn");
       fi.onchange = async () => {

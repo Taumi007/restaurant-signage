@@ -623,7 +623,7 @@ export class SettingsPart {
             field("Bei Klick öffnen (URL/Pfad)", text(o, "url", { placeholder: "/restaurant-signage" })),
             field("Bild (URL)", text(o, "image", { placeholder: "/local/… oder /api/…" })),
             field("Icon (Android, mdi:…)", text(o, "icon", { placeholder: "mdi:television" })),
-            field("Farbe (Android)", text(o, "color", { placeholder: "#005028" })),
+            field("Farbe (Android)", text(o, "color", { placeholder: "#005737" })),
             field("Automatisch entfernen nach (s)", num(o, "timeout", { min: 0, onChange: mark }))),
           h("div", { class: "multicheck", style: { margin: "8px 0" } },
             check(o, "sticky", "Bleibt nach Antippen bestehen (sticky)", { onChange: mark }),
