@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import uuid
 from typing import Any
 
@@ -135,6 +136,8 @@ def ensure_thumbs(media_dir: str, optimized_files: list[str]) -> int:
         src = os.path.join(media_dir, name)
         if os.path.splitext(name)[1].lower() in VIDEO_EXT:  # Video: Vorschau aus dem Standbild
             src = os.path.join(media_dir, poster_name(name))
+        if os.path.splitext(name)[1].lower() == ".svg":  # Vektorgrafik: dient selbst als Vorschau
+            continue
         if not os.path.isfile(src) or os.path.isfile(os.path.join(media_dir, THUMB_DIR, thumb_name(name))):
             continue
         try:
@@ -200,3 +203,84 @@ def remove_orphans(media_dir: str, keep: set[str]) -> int:
             except OSError:
                 continue
     return removed
+
+
+# ---------------------------------------------------------------- SVG (Vektor-Logos)
+SVG_NS = "http://www.w3.org/2000/svg"
+XLINK_NS = "http://www.w3.org/1999/xlink"
+# Elemente, die Code ausführen, fremde Inhalte nachladen oder sich bewegen – fliegen raus
+_SVG_DROP = {"script", "foreignobject", "iframe", "object", "embed", "audio", "video", "animate", "set",
+             "animatetransform", "animatemotion", "handler", "listener", "metadata"}
+_URL_RE = re.compile(r"url\(\s*(['\"]?)(?!#)[^)]*\)", re.I)
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+def _svg_len(value: str | None) -> float:
+    m = re.match(r"\s*([0-9.]+)\s*(px|pt|mm|cm|in)?\s*$", value or "")
+    if not m:
+        return 0.0
+    f = {"pt": 4 / 3, "mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96.0}.get(m.group(2) or "", 1.0)
+    return float(m.group(1)) * f
+
+
+def sanitize_svg(content: bytes) -> tuple[bytes, int, int]:
+    """SVG prüfen und entschärfen: ohne Skripte, Ereignisse, externe Verweise und DOCTYPE/Entities.
+
+    Gibt (bereinigte Datei, Breite, Höhe in px) zurück; ValueError bei ungültigen Dateien.
+    """
+    import xml.etree.ElementTree as ET
+
+    text = content.decode("utf-8-sig", errors="strict") if content[:3] != b"\xff\xfe" else content.decode("utf-16")
+    if "<!ENTITY" in text.upper():
+        raise ValueError("SVG mit Entity-Definitionen wird nicht angenommen – bitte als einfache SVG (SVG 1.1) speichern")
+    text = re.sub(r"<!DOCTYPE[^>]*>", "", text, flags=re.I)
+    text = re.sub(r"<\?xml[^>]*\?>", "", text, count=1).strip()
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as err:
+        raise ValueError(f"Keine gültige SVG-Datei ({err})") from err
+    if _local(root.tag) != "svg":
+        raise ValueError("Keine SVG-Datei")
+
+    def clean(el) -> None:
+        for child in list(el):
+            if _local(child.tag) in _SVG_DROP or not isinstance(child.tag, str):
+                el.remove(child)
+                continue
+            clean(child)
+        for key in list(el.attrib):
+            name, val = _local(key), el.attrib[key]
+            low = re.sub(r"\s+", "", val).lower()
+            if name.startswith("on") or "javascript:" in low or "vbscript:" in low:
+                del el.attrib[key]
+            elif name == "href" and not (val.startswith("#") or low.startswith("data:image/png")
+                                         or low.startswith("data:image/jpeg") or low.startswith("data:image/webp")):
+                del el.attrib[key]
+            elif name == "style" or _URL_RE.search(val):
+                el.attrib[key] = _URL_RE.sub("none", val)
+        if _local(el.tag) == "style" and el.text:
+            el.text = _URL_RE.sub("none", re.sub(r"@import[^;]*;?", "", el.text, flags=re.I))
+
+    clean(root)
+    w, h = _svg_len(root.get("width")), _svg_len(root.get("height"))
+    vb = [float(v) for v in re.split(r"[\s,]+", (root.get("viewBox") or "").strip()) if v] if root.get("viewBox") else []
+    if len(vb) == 4 and vb[2] > 0 and vb[3] > 0:
+        if not w and not h:
+            w, h = vb[2], vb[3]
+        elif not h:
+            h = w * vb[3] / vb[2]
+        elif not w:
+            w = h * vb[2] / vb[3]
+    elif w and h:
+        root.set("viewBox", f"0 0 {w:g} {h:g}")  # damit sich das Logo frei skalieren lässt
+    if not w or not h:
+        raise ValueError("SVG ohne Größe (width/height oder viewBox fehlt)")
+    root.set("width", f"{w:g}")
+    root.set("height", f"{h:g}")
+    ET.register_namespace("", SVG_NS)
+    ET.register_namespace("xlink", XLINK_NS)
+    out = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    return out, round(w), round(h)

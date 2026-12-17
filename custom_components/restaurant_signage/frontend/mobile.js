@@ -86,7 +86,7 @@ class SignageMobile extends HTMLElement {
   mediaById(id) { return id ? this.data.media.find((m) => m.id === id) : null; }
   mediaUrl(m) { return !m ? "" : m.kind === "video" ? (m.poster ? `${MEDIA_URL}/${m.poster}` : "") : `${MEDIA_URL}/${m.optimized || m.original}`; }
   videoUrl(m) { return m && m.kind === "video" ? `${MEDIA_URL}/${m.optimized}` : ""; }
-  thumbUrl(m) { return !m ? "" : !m.optimized ? this.mediaUrl(m) : `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp`; }
+  thumbUrl(m) { return !m ? "" : !m.optimized || /\.svg$/i.test(m.optimized) ? this.mediaUrl(m) : `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp`; }
   thumb(m, cls = "th") {
     if (!m) return h("div", { class: cls + " empty" }, icon(I.image));
     const full = this.mediaUrl(m);

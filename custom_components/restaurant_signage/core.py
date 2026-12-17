@@ -127,6 +127,16 @@ class Signage:
             return
         if obj.get("optimized") and os.path.isfile(os.path.join(self.media_dir, obj["optimized"])):
             return
+        if str(obj.get("original")).lower().endswith(".svg"):  # Vektorgrafik: einfach zurückkopieren
+            import shutil
+
+            await self.hass.async_add_executor_job(
+                shutil.copyfile, os.path.join(self.original_dir, obj["original"]), os.path.join(self.media_dir, obj["original"]))
+            entry = self.store.get("media", obj.get("id"))
+            if entry is not None:
+                entry["optimized"] = obj["original"]
+                self.store.save()
+            return
         settings = self.data["settings"]
         try:
             res = await self.hass.async_add_executor_job(
@@ -281,6 +291,8 @@ class Signage:
         from .storage import new_id
 
         ext = os.path.splitext(filename)[1].lower() or ".png"
+        if ext == ".svg":
+            return await self._async_add_svg(content, filename, name, kind, tags, save)
         original = f"{new_id()}{ext}"
         orig_path = os.path.join(self.original_dir, original)
         await self.hass.async_add_executor_job(media_util.write_file, orig_path, content)
@@ -299,6 +311,28 @@ class Signage:
             "orig_width": orig_w, "orig_height": orig_h, "orig_bytes": len(content),
             "optimized": res["file"], "width": res["width"], "height": res["height"],
             "bytes": res["bytes"], "edit": {}, "tags": tags,
+        }, save=save)
+
+    async def _async_add_svg(
+        self, content: bytes, filename: str, name: str, kind: str, tags: str, save: bool
+    ) -> dict[str, Any]:
+        """Vektorgrafik (Logo): bereinigt speichern, bleibt Vektor (kein WebP, kein Vorschaubild)."""
+        from . import media as media_util
+        from .storage import new_id
+
+        clean, w, h = await self.hass.async_add_executor_job(media_util.sanitize_svg, content)
+        file = f"{new_id()}.svg"
+
+        def write() -> None:
+            media_util.write_file(os.path.join(self.original_dir, file), clean)
+            media_util.write_file(os.path.join(self.media_dir, file), clean)
+
+        await self.hass.async_add_executor_job(write)
+        return self.store.upsert("media", {
+            "name": name, "kind": kind, "filename": filename, "original": file,
+            "orig_width": w, "orig_height": h, "orig_bytes": len(content),
+            "optimized": file, "width": w, "height": h, "bytes": len(clean),
+            "edit": {}, "tags": tags, "vector": True,
         }, save=save)
 
     async def async_add_video(

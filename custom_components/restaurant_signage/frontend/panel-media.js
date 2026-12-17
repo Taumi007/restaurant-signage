@@ -38,7 +38,7 @@ export class MediaPart {
 
   dropZone(onFiles, multiple = true, accept = "image/*") {
     const input = h("input", { type: "file", accept, multiple, style: { display: "none" }, onchange: () => { onFiles([...input.files]); input.value = ""; } });
-    const z = h("div", { class: "drop", onclick: () => input.click() }, "Dateien hierher ziehen oder klicken zum Hochladen (JPG, PNG, WebP … werden automatisch optimiert)", input);
+    const z = h("div", { class: "drop", onclick: () => input.click() }, "Dateien hierher ziehen oder klicken zum Hochladen (JPG, PNG, WebP … werden automatisch optimiert; Logos als SVG bleiben Vektorgrafik)", input);
     z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("over"); });
     z.addEventListener("dragleave", () => z.classList.remove("over"));
     z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("over"); onFiles([...e.dataTransfer.files]); });
@@ -113,10 +113,11 @@ export class MediaPart {
       onchange: () => { uploadTo([...fileInput.files], folder); fileInput.value = ""; } });
 
     const isVid = (m) => m.kind === "video";
+    const isSvg = (m) => /\.svg$/i.test(m.optimized || "");
     const dlUrl = (m) => isVid(m) ? this.videoUrl(m) : `${ORIGINAL_URL}/${m.original}`;
-    const openM = async (m) => { if (isVid(m)) this.playVideo(m); else if (await openPhotoEditor(this, m)) this.refresh(); };
+    const openM = async (m) => { if (isVid(m)) this.playVideo(m); else if (isSvg(m)) window.open(this.mediaUrl(m), "_blank"); else if (await openPhotoEditor(this, m)) this.refresh(); };
     const actions = (m, used) => h("span", { class: "macts" },
-      isVid(m) ? iconBtn(VIDEO_ICON, "Abspielen", () => this.playVideo(m)) : iconBtn(I.edit, "Zuschneiden / bearbeiten", () => openM(m)),
+      isVid(m) ? iconBtn(VIDEO_ICON, "Abspielen", () => this.playVideo(m)) : isSvg(m) ? null : iconBtn(I.edit, "Zuschneiden / bearbeiten", () => openM(m)),
       iconBtn("M3 17.25V21h18v-2H5.5l-2.5-1.75M14 3l7 7-9 9H5v-7l9-9z", isVid(m) ? "Umbenennen" : "Umbenennen / Ordner", () => this.editMediaMeta(m)),
       h("a", { href: dlUrl(m), download: m.filename || m.original || m.optimized, target: "_blank", class: "iconbtn", title: "Original herunterladen" }, iconSvg(I.download)),
       iconBtn(I.del, "Löschen", () => this.remove("media", m.id, m.name + (used ? " (wird verwendet!)" : "")), "danger"));

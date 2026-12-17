@@ -74,7 +74,7 @@ class SignagePanel extends HTMLElement {
   // small preview (max. 480 px, created by the server); falls back to the full image if missing
   thumbUrl(m) {
     if (!m) return "";
-    if (!m.optimized) return this.mediaUrl(m);
+    if (!m.optimized || /\.svg$/i.test(m.optimized)) return this.mediaUrl(m);
     return `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp`;
   }
   thumbImg(m, attrs = {}) {

@@ -41,6 +41,8 @@ BLANK = "blank"
 CAMERA_PREFIX = "camera:"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+# Vektorgrafiken (Logos): werden geprüft und unverändert als Vektor gespeichert, ohne WebP/Vorschaubild
+VECTOR_EXT = {".svg"}
 FONT_EXT = {".ttf", ".otf", ".woff", ".woff2"}
 # Videos werden unverändert gespeichert (MP4 mit H.264 läuft auf allen Fernsehern)
 VIDEO_EXT = {".mp4", ".m4v", ".webm", ".mov"}

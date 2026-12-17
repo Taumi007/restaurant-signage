@@ -23,7 +23,7 @@ from . import media as media_util
 from . import live
 from . import printing
 from . import guest
-from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS, FONT_EXT, IMAGE_EXT, URL_API, URL_PLAYER, VERSION, VIDEO_EXT
+from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS, FONT_EXT, IMAGE_EXT, URL_API, VECTOR_EXT, URL_PLAYER, VERSION, VIDEO_EXT
 from .core import Signage
 from .storage import new_id
 
@@ -201,7 +201,7 @@ class UploadView(HomeAssistantView):
             })
             return self.json(font)
 
-        if ext not in IMAGE_EXT:
+        if ext not in IMAGE_EXT and ext not in VECTOR_EXT:
             return self.json_message(f"Dateityp {ext} nicht unterstützt", HTTPStatus.BAD_REQUEST)
 
         try:
@@ -228,6 +228,9 @@ class ProcessView(HomeAssistantView):
             return self.json_message("not found", HTTPStatus.NOT_FOUND)
         if entry.get("kind") == "video":
             return self.json_message("Videos können nicht bearbeitet werden", HTTPStatus.BAD_REQUEST)
+        if str(entry.get("optimized")).lower().endswith(".svg"):
+            return self.json_message("Vektorgrafiken (SVG) werden nicht zugeschnitten – bitte im Grafikprogramm anpassen",
+                                     HTTPStatus.BAD_REQUEST)
         opts = await request.json()
         settings = sig.data["settings"]
         src = os.path.join(sig.original_dir, entry["original"])

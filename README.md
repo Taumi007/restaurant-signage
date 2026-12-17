@@ -282,6 +282,16 @@ wenige KB. Neue oder geänderte Fotos kommen bei der nächsten Sicherung dazu.
 * Dunkle Vorschau zum Arbeiten; gedruckt wird immer schwarz auf weiß. „Drucken / PDF“ öffnet den Druckdialog
   (für eine PDF „Als PDF speichern“, Ränder „Keine“).
   Der vorgeschlagene Dateiname besteht aus Druckdatum und Dokumentname, z. B. „2026-12-11 Speisekarte A4“.
+* **Druckerei (CMYK)**: PDF für die Druckerei in zwei Schritten – zuerst wie gewohnt über den Druckdialog
+  „Als PDF speichern“ (Ränder „Keine“, Hintergrundgrafiken an), dann die gespeicherte PDF im Dialog ablegen.
+  Home Assistant wandelt alle Farben, Verläufe und Fotos nach CMYK um und gibt „… CMYK.pdf“ zurück; Schrift und
+  SVG-Logos bleiben Vektoren. Das Format ist genau die sichtbare Fläche (ohne Beschnitt, ohne Schnittmarken).
+  Schwarz und Grautöne werden reines K, Hausfarben nehmen den Wert aus *Einstellungen → Farben → Favoriten*
+  (Feld „CMYK für Druck“, z. B. `100 20 90 55`), alle übrigen Farben werden rechnerisch umgerechnet (ohne
+  ICC-Profil). Benötigt das Python-Paket `pypdf` (wird von Home Assistant automatisch installiert).
+* **Logos als Vektorgrafik**: SVG-Dateien lassen sich in die Medien hochladen. Sie werden beim Hochladen geprüft
+  (Skripte, Ereignisse und externe Verweise werden entfernt), bleiben als Vektor erhalten und werden im Druck
+  verlustfrei skaliert. Zuschneiden ist bei SVG nicht möglich – dafür das Grafikprogramm verwenden.
 * **Direkt-Druck** (per IPP über Home Assistant, ohne Druckdialog): pro Dokument unter *Dokument → Direkt-Druck*
   freischalten – dann erscheint oben der Knopf „Direkt-Druck“. Beim Drücken wird nur die **Anzahl Kopien** abgefragt
   (Vorschlag pro Dokument einstellbar); daneben Druckerstatus (z. B. „Toner fast leer“, „Papierstau“) und die

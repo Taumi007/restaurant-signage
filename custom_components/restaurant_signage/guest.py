@@ -110,8 +110,10 @@ def build_menu(data: dict[str, Any], now: datetime) -> dict[str, Any]:
         if not g.get("images") or not m or m.get("kind") == "video" or not m.get("optimized"):
             return None
         name = str(m["optimized"])
-        thumb = re.sub(r"\.[^.]+$", "", name) + ".webp"
         images[name] = name
+        if name.lower().endswith(".svg"):  # Vektorgrafik: dient selbst als Vorschau
+            return {"full": "img/" + name, "thumb": "img/" + name}
+        thumb = re.sub(r"\.[^.]+$", "", name) + ".webp"
         images["t_" + thumb] = os.path.join("thumbs", thumb)
         return {"full": "img/" + name, "thumb": "img/t_" + thumb}
 
@@ -263,7 +265,10 @@ class GuestImageView(HomeAssistantView):
         path = os.path.join(sig.media_dir, rel) if rel else None
         if not path or not await request.app["hass"].async_add_executor_job(os.path.isfile, path):
             return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
-        return web.FileResponse(path, headers={**_HEADERS, "Cache-Control": "public, max-age=86400"})
+        headers = {**_HEADERS, "Cache-Control": "public, max-age=86400"}
+        if name.lower().endswith(".svg"):  # SVG direkt geöffnet: nichts ausführen, nichts nachladen
+            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+        return web.FileResponse(path, headers=headers)
 
 
 VIEWS = (GuestPageView, GuestDataView, GuestImageView)

@@ -107,7 +107,7 @@ export const T = (o) => !o ? "" : (S.lang === "en" ? (o.en || o.de) : o.de) || "
 export const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
 export const clone = (o) => JSON.parse(JSON.stringify(o));
 export const mediaUrl = (m) => m ? `${MEDIA_URL}/${m.optimized || m.original}` : "";
-export const thumbUrl = (m) => !m ? "" : m.optimized ? `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp` : mediaUrl(m);
+export const thumbUrl = (m) => !m ? "" : m.optimized && !/\.svg$/i.test(m.optimized) ? `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp` : mediaUrl(m);
 const GENERIC = new Set(["sans-serif", "serif", "monospace", "system-ui"]);
 export const ffCss = (ff) => GENERIC.has(ff) ? ff : `'${ff.replace(/'/g, "")}', sans-serif`;
 export const wNum = (w) => { const v = String(w || "400").toLowerCase(); return v === "normal" ? "400" : v === "bold" ? "700" : v; };

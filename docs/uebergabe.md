@@ -100,12 +100,17 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- (WIP, noch nicht veröffentlicht) Druckerei-PDF: Knopf „Druckerei (CMYK)“ im Druckeditor, Umwandlung in
+  `pdf_cmyk.py` (pypdf + numpy/Pillow, Endpunkt `POST /api/restaurant_signage/print/cmyk`, Bericht im Header
+  `X-Signage-Report`); Palette hat optional `cmyk` ("C M Y K" in %). SVG-Upload (`media.sanitize_svg`,
+  `core._async_add_svg`): Original = optimiert = bereinigte SVG, kein Vorschaubild, `vector: true`.
 - Daten (12.–14.12.): Allergen-**Entwurf** für alle Produkte, Tags Schwein/Fisch/Meeresfrüchte mit Icons
   und Farben, Tippfehler/Italienisch korrigiert, Übersetzungen, Layout „Klassisch - Offene Weine (Foto links)“,
   „hausgemachtes Brot“ bei Burgern entfernt.
 
 ## Offen
 
+- CMYK-Werte für Antonio-Grün und Gold (Druckerei/Hausfarben) in der Palette eintragen.
 - Allergen-Entwurf vom Koch prüfen lassen, erst danach in Druckkarten drucken.
 - Neues Layout „Offene Weine“ in der Vorschau ansehen (Abstände nur rechnerisch gesetzt).
 - Rückfragen Speisekarte: siehe „Offene Punkte“ in [speisekarte-regeln.md](speisekarte-regeln.md),
