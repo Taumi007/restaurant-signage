@@ -7,9 +7,10 @@ import { qrSvg, qrPayload, qrLabel, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { formatPrice, PRICE_FROM } from "./prices.js";
 import { usedTags, tagKey, tagItems, tagStyle, tagIconSvg, tagList } from "./tags.js";
 import { CSS, SYMBOLS, MARKUP } from "./print-ui.js";
-import { RO, S, RO_KEY, today, DATA, mediaUrl, wNum, WN, doc, TX_PROPS, STY, TXS, clone, st, PRESETS, newId, PB, numberIds, itemsOf, firstLogo, r5, SID, curFmt, DEF_TPL, scaleTpl, TPL_OVR, TPL_KEYS, pending, saveUi, hist, DOCS, payload, SRV_KEYS, esc, active, tr, T, norm, priceAt, fp, TX, ORIGINAL_URL, oSel, HALF, oChk, colorOf, ffCss, fillVars, colorCss, missingEn, changedAt, fmtDate, VAR_BTNS, TPL_TYPES, dsFields, tagxFields, ROLES, oAttr, API, swatch, fmtN, bindOpts, insVar, fmtName, HIST, thumbUrl, CB, srvKeys, dropNulls, VIEW_ID } from "./print-model.js";
+import { RO, S, RO_KEY, today, DATA, mediaUrl, wNum, WN, doc, TX_PROPS, STY, TXS, clone, st, PRESETS, newId, PB, numberIds, itemsOf, firstLogo, r5, SID, curFmt, DEF_TPL, scaleTpl, TPL_OVR, TPL_KEYS, pending, saveUi, hist, DOCS, payload, SRV_KEYS, esc, active, tr, T, norm, priceAt, fp, TX, oSel, HALF, oChk, colorOf, ffCss, fillVars, colorCss, missingEn, changedAt, fmtDate, VAR_BTNS, TPL_TYPES, dsFields, tagxFields, ROLES, oAttr, swatch, fmtN, bindOpts, insVar, fmtName, HIST, thumbUrl, CB, srvKeys, dropNulls, VIEW_ID } from "./print-model.js";
 import { LISTS, layById, descOf, nameTags, priceTable, txtCss, renderTent, hlv, fontCss, hlTags, hlPrice, tileBase, TILES, tileMm, PREVIEW_DPI, printLays, imOf, blkStyle, layout, alignCols, wrapDesc, drawVLines, GSEL, TYPES, tentTexts, TXT_T, ptFields, docTags, tentTag } from "./print-blocks.js";
 import { num, isLight, PXMM, findEl, syncZoom, elIcon, SECS, LAY, applyLayout, tidy, hexRow, delBtn, catOptions, tentPanel, itemOptions, boxSec, hlOpts, imBlock, colorPick, DIRECT_DEFAULT, DIRECT_KEYS, FALLBACK, SUPKEY, LABEL, fontList, docFileName, fitsPrinter, printerState, boxFields, setPath, rgbOf, parseColor, tplNorm, sameV, TPL_LABEL, tplVal, insertAt, EL_FMT, BLK_ANY, pickFmt, ciCmp, normF, fLabel, docInfo, futureDates, fParent, setDocFolder, fName, docsIn, fopen, FOPEN_KEY, thumb } from "./print-tools.js";
+import { API, ORIGINAL_URL } from "./urls.js";
 
 const MM = 96 / 25.4;
 

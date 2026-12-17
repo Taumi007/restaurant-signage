@@ -2,8 +2,9 @@
 // Ohne eigenen Zustand außer den gemeinsamen Objekten (DATA, DOCS, S …); der Editor selbst steht in print-editor.js.
 import { mediaTypeLabel, sourceLabel, SIDES_DE, COLOR_DE, stateReasons, STATE_DE } from "./print-direct.js";
 import { usedTags, tagKey } from "./tags.js";
-import { doc, S, DATA, esc, ROLES, active, seasonal, oAttr, today, fmtN, clone, TPL_KEYS, PRESETS, DOCS, pending, MEDIA_URL, wNum } from "./print-model.js";
+import { doc, S, DATA, esc, ROLES, active, seasonal, oAttr, today, fmtN, clone, TPL_KEYS, PRESETS, DOCS, pending, wNum } from "./print-model.js";
 import { tentTag, tentText, TENT, tentSfs, BOX, HL } from "./print-blocks.js";
+import { MEDIA_URL } from "./urls.js";
 
 export const PXMM = 96 / 25.4;
 export function findEl(bid, eid) { const b = doc().blocks.find((x) => x.id === bid); return [b, b && b.els && b.els.find((x) => x.id === eid)]; }
@@ -41,8 +42,8 @@ export function colorPick(k, v) {
 }
 // aufgeklappte Abschnitte der Seitenleiste (gemerkt im Browser)
 export const SECS = new Set();
-export const FIELDISH = ".f,.f2,.f3,.f4,.chk,.colrow,.plist";
-export function addIcon(h, txt) {
+const FIELDISH = ".f,.f2,.f3,.f4,.chk,.colrow,.plist";
+function addIcon(h, txt) {
   let ic = h.querySelector(":scope > .ii");
   if (!ic) { ic = document.createElement("span"); ic.className = "ii"; ic.innerHTML = `<svg class="i s"><use href="#i-info"/></svg>`; h.appendChild(ic); }
   ic.dataset.tip = ic.dataset.tip ? ic.dataset.tip + "\n\n" + txt : txt;
@@ -147,7 +148,7 @@ export const FALLBACK = {
   "sides-supported": ["one-sided", "two-sided-long-edge", "two-sided-short-edge"],
   "print-color-mode-supported": ["color", "monochrome"],
 };
-export const ymd = () => today();
+const ymd = () => today();
 export const docFileName = (d) => `${ymd()} ${d.name}${S.lang === "en" ? " (EN)" : ""}`.replace(/[\\/:*?"<>|]+/g, "-");
 export const LABEL = { media_type: mediaTypeLabel, media_source: sourceLabel, sides: (v) => SIDES_DE[v] || v, color: (v) => COLOR_DE[v] || v };
 export const SUPKEY = { media_type: "media-type-supported", media_source: "media-source-supported", sides: "sides-supported", color: "print-color-mode-supported" };
@@ -175,7 +176,7 @@ export function setPath(obj, path, v) {
 export const TPL_LABEL = { box: "Block-Abstände", im: "Abstand je Produkt", desc: "Beschreibungen", flow: "Umbruch", sub: "Kategorie-Untertitel", subPos: "Untertitel-Position",
   bold: "Namen fett", tagx: "Ausgeblendete Tags", tpos: "Position der Tags", bottom: "Am Ende ausrichten", half: "Breite", rh: "Höhe je Produkt", bg: "Hintergrund", ac: "Akzent",
   side: "Foto-Seite", iw: "Fotobreite", fs: "Schriftgröße Name", fsC: "Schriftgröße Kategorie", fsD: "Schriftgröße Beschreibung", fsP: "Schriftgröße Preis", noCat: "Kategoriezeile ausblenden", gap: "Abstand dazwischen" };
-export const BOXN = { mt: "außen oben", mr: "außen rechts", mb: "außen unten", ml: "außen links", pt: "innen oben", pr: "innen rechts", pb: "innen unten", pl: "innen links", t: "vor", b: "nach", g: "zwischen" };
+const BOXN = { mt: "außen oben", mr: "außen rechts", mb: "außen unten", ml: "außen links", pt: "innen oben", pr: "innen rechts", pb: "innen unten", pl: "innen links", t: "vor", b: "nach", g: "zwischen" };
 export const tplVal = (v) => v === undefined || v === "" ? "Standard" : v === true ? "ja" : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? (Object.entries(v).map(([k, x]) => `${BOXN[k] || k} ${fmtN(x)}`).join(", ") || "Standard") : String(v).replace(".", ",");
 export const tplNorm = (v) => v === undefined || v === "" || v === false || (typeof v === "object" && v && !Object.keys(v).length) ? null : v;
 export const sameV = (a, b) => JSON.stringify(tplNorm(a)) === JSON.stringify(tplNorm(b));

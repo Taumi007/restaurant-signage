@@ -1,7 +1,7 @@
 // Hochladen von Bildern/Videos mit Fortschrittsanzeige (PC-Oberfläche und Smartphone-Seite).
 import { h } from "./ui.js";
+import { API } from "./urls.js";
 
-const API = "/api/restaurant_signage";
 export const VIDEO_RE = /\.(mp4|m4v|webm|mov)$/i;
 export const isVideoFile = (f) => VIDEO_RE.test(f.name || "") || String(f.type || "").startsWith("video/");
 export const fmtDur = (s) => { s = Math.round(+s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };

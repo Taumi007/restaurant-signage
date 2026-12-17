@@ -4,8 +4,8 @@ import { h, clone, iconBtn, I, withMenu, ii, lsGet, lsSet, icoBtn, btn, sel, mod
 import { renderLayout } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
 import { printTemplates, toMm } from "./print-templates.js";
-import { ORIGINAL_URL } from "./photo-editor.js";
-import { iconSvg, MEDIA_URL } from "./panel-shared.js";
+import { iconSvg } from "./panel-shared.js";
+import { MEDIA_URL, ORIGINAL_URL } from "./urls.js";
 
 export class LayoutsPart {
   tab_layouts() {

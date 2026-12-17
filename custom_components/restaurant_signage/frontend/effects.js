@@ -30,9 +30,6 @@ export const EFFECT_PRESETS = {
 };
 export const EFFECT_DEFAULTS = { effect: "snow", ...EFFECT_PRESETS.snow };
 
-// effects whose "density" means "per minute" instead of "per Full-HD area"
-export const EFFECT_RATE = new Set(["balloons", "fireworks", "bunny", "eggs", "chick"]);
-
 // effects that can take position/size/shape from another layer (e.g. shine over a price badge)
 export const EFFECT_TARGETABLE = new Set(["shine", "steam", "sparkle"]);
 

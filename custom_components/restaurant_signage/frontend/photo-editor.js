@@ -1,7 +1,6 @@
 // Basic photo editor: crop / rotate / flip / brightness / contrast / saturation.
 import { h, field, num, sel, check, modal, fmtBytes } from "./ui.js";
-
-export const ORIGINAL_URL = "/restaurant_signage_original";
+import { ORIGINAL_URL } from "./urls.js";
 
 function aspectPresets(data) {
   const list = [

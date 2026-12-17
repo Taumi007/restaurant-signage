@@ -40,7 +40,6 @@ class Signage:
 
         self.hub = PlayerHub(self)
         self.remote.on_send = self.hub.send_soon
-        self.remote.route = self.hub.remote_target
         self.reload_groups: dict[str, int] = {}
         self.reload_displays: dict[str, int] = {}
         # ticker messages: "*" = all TVs, otherwise per group id (a group message wins over "*")

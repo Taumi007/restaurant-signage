@@ -2,10 +2,8 @@
 // Ohne eigenen Zustand außer den gemeinsamen Objekten (DATA, DOCS, S …); der Editor selbst steht in print-editor.js.
 import { priceEntryAt, formatNumber, PRICE_FROM } from "./prices.js";
 import { tagKey } from "./tags.js";
+import { MEDIA_URL } from "./urls.js";
 
-export const MEDIA_URL = "/restaurant_signage_media";
-export const API = "/api/restaurant_signage";
-export const ORIGINAL_URL = "/restaurant_signage_original";
 // Leseansicht (von „Signage Handy“): /restaurant-signage-print?view=<Dokument-ID> – kein Editor, nur ansehen,
 // Sprache und Hell/Dunkel wechseln. Die Adresse steht im übergeordneten Fenster (Panel läuft im iframe).
 export const VIEW_ID = (() => {
@@ -33,21 +31,21 @@ export function priceAt(it) {
   return e ? { p: e.price, p2: e.price2 } : { p: it.price, p2: it.price2 };
 }
 export const changedAt = (it) => { const t = today(); return (it.price_history || []).some((e) => e.valid_from > t && e.valid_from <= S.date); };
-export const fmt = (v) => formatNumber(v, DATA.settings);
+const fmt = (v) => formatNumber(v, DATA.settings);
 // Preis mit „ab“/„from“, wenn am Produkt „Preis ab“ gesetzt ist
 export const fp = (it, v) => v == null || v === "" ? "" : (it && it.price_from ? `<span class="pf">${PRICE_FROM[S.lang] || PRICE_FROM.de}</span> ` : "") + fmt(v);
 export const fmtN = (v) => String(+(+v).toFixed(2)).replace(".", ",");
 export const fmtDate = (d) => d.split("-").reverse().join(".");
 // Datenfelder in Texten: {stand} = Datum „Preise gültig am“, {heute} = Tag des Drucks
-export const MON_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const dateTxt = (iso) => { const [y, m, d] = iso.split("-"); return S.lang === "en" ? `${+d} ${MON_EN[+m - 1]} ${y}` : `${d}.${m}.${y}`; };
+const MON_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dateTxt = (iso) => { const [y, m, d] = iso.split("-"); return S.lang === "en" ? `${+d} ${MON_EN[+m - 1]} ${y}` : `${d}.${m}.${y}`; };
 // Öffnungszeiten und Sondertage aus Signage → Einstellungen (wie im Layout-Editor) – ändern sich die Zeiten dort,
 // ändert sich der gedruckte Text automatisch. Englisch, wenn die Vorschau auf English steht.
-export const DAYS = { de: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] };
-export const DSH = { de: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] };
-export const ivsOf = (x) => ((x.intervals || []).length ? x.intervals.filter((iv) => iv.open && iv.close) : x.open && x.close ? [{ open: x.open, close: x.close }] : []);
-export const joinAnd = (p, and) => (p.length < 3 ? p.join(` ${and} `) : p.slice(0, -1).join(", ") + ` ${and} ` + p.at(-1));
-export function hourVars() {
+const DAYS = { de: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"], en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] };
+const DSH = { de: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] };
+const ivsOf = (x) => ((x.intervals || []).length ? x.intervals.filter((iv) => iv.open && iv.close) : x.open && x.close ? [{ open: x.open, close: x.close }] : []);
+const joinAnd = (p, and) => (p.length < 3 ? p.join(` ${and} `) : p.slice(0, -1).join(", ") + ` ${and} ` + p.at(-1));
+function hourVars() {
   const set = DATA.settings || {}, L = S.lang === "en" ? "en" : "de", en = L === "en";
   const and = en ? "and" : "und", to = en ? "to" : "bis", closed = en ? "Closed" : "Ruhetag";
   const hours = set.opening_hours || {};
@@ -82,7 +80,7 @@ export function hourVars() {
   out.special_days_with_notes = show ? days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}${x.note ? " - " + x.note : ""}`).join("\n") : "";
   return out;
 }
-export const VARS = ["stand", "heute", "opening_hours_line", "opening_hours", "opening_hours_compact", "special_days", "special_days_with_notes", "restaurant"];
+const VARS = ["stand", "heute", "opening_hours_line", "opening_hours", "opening_hours_compact", "special_days", "special_days_with_notes", "restaurant"];
 export const fillVars = (t) => {
   const str = String(t || "");
   if (!str.includes("{")) return str;
@@ -90,7 +88,7 @@ export const fillVars = (t) => {
   return str.replace(/\{([a-z_]+)\}/g, (m, k) => k === "stand" ? dateTxt(S.date) : k === "heute" ? dateTxt(today()) : VARS.includes(k) ? (hv = hv || hourVars())[k] : m);
 };
 export const TX = (o) => fillVars(T(o));
-export const VAR_OPTS = [
+const VAR_OPTS = [
   ["stand", "Stand (Datum „Preise gültig am“)"], ["heute", "Heute (Tag des Drucks)"],
   ["opening_hours_line", "Öffnungszeiten (eine Zeile je Tagesgruppe)"], ["opening_hours", "Öffnungszeiten (Tage, darunter Zeiten)"],
   ["opening_hours_compact", "Öffnungszeiten (kompakt)"], ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Grund (Liste)"],
@@ -110,7 +108,7 @@ export const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
 export const clone = (o) => JSON.parse(JSON.stringify(o));
 export const mediaUrl = (m) => m ? `${MEDIA_URL}/${m.optimized || m.original}` : "";
 export const thumbUrl = (m) => !m ? "" : m.optimized ? `${MEDIA_URL}/thumbs/${m.optimized.replace(/\.[^.]+$/, "")}.webp` : mediaUrl(m);
-export const GENERIC = new Set(["sans-serif", "serif", "monospace", "system-ui"]);
+const GENERIC = new Set(["sans-serif", "serif", "monospace", "system-ui"]);
 export const ffCss = (ff) => GENERIC.has(ff) ? ff : `'${ff.replace(/'/g, "")}', sans-serif`;
 export const wNum = (w) => { const v = String(w || "400").toLowerCase(); return v === "normal" ? "400" : v === "bold" ? "700" : v; };
 export const WN = { 100: "Thin", 200: "ExtraLight", 300: "Light", 400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold", 900: "Black", 950: "ExtraBlack" };
@@ -162,7 +160,7 @@ export const SID = "pd__settings";
 export const TPL_TYPES = ["dishes", "list", "wine", "hl", "rec", "note", "head"];
 // Darstellungs-Optionen eines Blocks (gleich für Seitenleiste, Vorlagen und Format übertragen).
 // num = Zahl (leer = Standard), str = Auswahl/Text (leer = Standard), bool = Standard aus, on = Standard an
-export const OPTS = {
+const OPTS = {
   box: { "*": "num" }, im: { "*": "num" }, desc: "str", flow: "str", sub: "str", subPos: "str", bold: "bool", tagx: "list", tpos: "str", bottom: "bool", half: "str",
   dpos: "str", ds: { size: "num", indent: "num", top: "num", lh: "num", color: "str", bold: "bool", italic: "bool", upper: "bool" },
   sg: "num", sl: "num", hdB: "num", hdA: "num", hc: "str",
@@ -184,9 +182,9 @@ export const DEF_TPL = {
   rec: { box: { mt: 5 } },
   note: { box: { mt: 5 }, bottom: true },
 };
-export const optType = (path) => path.split(".").reduce((t, k) => (t && typeof t === "object" ? t[k] || t["*"] : undefined), OPTS);
+const optType = (path) => path.split(".").reduce((t, k) => (t && typeof t === "object" ? t[k] || t["*"] : undefined), OPTS);
 // Wert setzen; undefined = Eintrag entfernen, leere Unterobjekte (ds, vl, box, im) verschwinden mit
-export function setOpt(obj, path, v) {
+function setOpt(obj, path, v) {
   const ks = path.split("."), last = ks.pop(), chain = [];
   let o = obj;
   for (const k of ks) { o[k] = { ...(o[k] || {}) }; chain.push([o, k]); o = o[k]; }
@@ -194,7 +192,7 @@ export function setOpt(obj, path, v) {
   for (const [par, k] of chain.reverse()) if (!Object.keys(par[k]).length) delete par[k];
 }
 // Eingabefeld -> gespeicherter Wert (null = ungültige Eingabe, nichts ändern)
-export function optVal(type, inp) {
+function optVal(type, inp) {
   if (type === "bool") return inp.checked || undefined;
   if (type === "on") return inp.checked ? undefined : false;
   const raw = inp.value.trim();
@@ -202,7 +200,7 @@ export function optVal(type, inp) {
   return raw === "" ? undefined : raw;
 }
 // Liste (z. B. ausgeblendete Tags): ein Häkchen je Wert (value)
-export function listVal(obj, path, inp) {
+function listVal(obj, path, inp) {
   const cur = new Set(path.split(".").reduce((o, k) => (o || {})[k], obj) || []);
   if (inp.checked) cur.add(inp.value); else cur.delete(inp.value);
   return cur.size ? [...cur] : undefined;
@@ -252,10 +250,10 @@ export function dsFields(o, sc) {
 }
 // Block-Vorlagen je Format: A4 hoch und quer teilen sich einen Satz (SET.templates, wie bisher),
 // jedes andere Format hat einen eigenen (SET.fmtTpl[preset]). Eingebauter Standard: A4-Werte, umgerechnet.
-export const fmtGroup = (pk) => !pk || pk === "a4p" || pk === "a4l2" || !PRESETS[pk] ? "a4" : pk;
+const fmtGroup = (pk) => !pk || pk === "a4p" || pk === "a4l2" || !PRESETS[pk] ? "a4" : pk;
 export const fmtName = (g) => g === "a4" ? "A4 (hoch und quer)" : PRESETS[g].n;
 export const curFmt = () => fmtGroup(doc()?.preset);
-export const SCALE_K = new Set(["im", "box", "size", "indent", "top", "sg", "gap", "rh"]);
+const SCALE_K = new Set(["im", "box", "size", "indent", "top", "sg", "gap", "rh"]);
 export function scaleTpl(o, f, scale = false) {
   if (typeof o === "number") return scale ? Math.round(o * f * 10) / 10 : o;
   if (!o || typeof o !== "object" || Array.isArray(o)) return clone(o);

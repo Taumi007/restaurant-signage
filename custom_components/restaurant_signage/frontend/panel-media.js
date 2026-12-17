@@ -2,9 +2,10 @@
 // Methoden von SignagePanel (panel.js), dort per mixin() eingehängt – `this` ist das Panel.
 import { h, modal, sel, fmtBytes, iconBtn, I, withMenu, text, btn, field, confirmBox, FONT_WEIGHTS, weightLabel } from "./ui.js";
 import { loadFonts } from "./render.js";
-import { ORIGINAL_URL, openPhotoEditor } from "./photo-editor.js";
+import { openPhotoEditor } from "./photo-editor.js";
 import { fmtDur, isVideoFile } from "./upload.js";
-import { MEDIA_KINDS, iconSvg, MEDIA_URL } from "./panel-shared.js";
+import { MEDIA_KINDS, iconSvg } from "./panel-shared.js";
+import { MEDIA_URL, ORIGINAL_URL } from "./urls.js";
 
 export class MediaPart {
   // ================================================================== MEDIA

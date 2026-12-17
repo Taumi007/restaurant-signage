@@ -21,8 +21,6 @@ class Remote:
         self._state: dict[str, dict[str, Any]] = {}
         # set by the hub: deliver over the player socket when open (returns the number of sockets reached)
         self.on_send = None
-        # synchronised groups: next / prev of any member goes to the group leader
-        self.route = None
 
     def _st(self, display_id: str) -> dict[str, Any]:
         st = self._state.get(display_id)

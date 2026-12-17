@@ -91,7 +91,6 @@ export function check(obj, key, label, opts = {}) {
 // ---------------------------------------------------------------- colour palette (global favourites)
 let PALETTE = [];
 export function setPalette(list) { PALETTE = Array.isArray(list) ? list.filter((p) => p && p.color) : []; }
-export function getPalette() { return PALETTE; }
 
 /**
  * Small popover with the palette swatches, "Weitere Farben…" (native picker) and optionally "Keine".

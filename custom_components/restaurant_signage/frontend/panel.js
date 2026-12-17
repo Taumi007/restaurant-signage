@@ -6,7 +6,7 @@ import { englishItemFields, categoryFields, setOpening, loadFonts } from "./rend
 import { tagItems } from "./tags.js";
 import { formatPrice, PRICE_FROM } from "./prices.js";
 import { uploadFiles, UPLOAD_STYLE } from "./upload.js";
-import { API, MEDIA_URL, specialIntervals, hoursPhrase, parseAllergens, TABS, iconSvg } from "./panel-shared.js";
+import { specialIntervals, hoursPhrase, parseAllergens, TABS, iconSvg } from "./panel-shared.js";
 import { OverviewPart } from "./panel-overview.js";
 import { ItemsPart } from "./panel-items.js";
 import { MediaPart } from "./panel-media.js";
@@ -16,6 +16,7 @@ import { PresentationsPart } from "./panel-presentations.js";
 import { CalendarPart } from "./panel-calendar.js";
 import { DisplaysPart } from "./panel-displays.js";
 import { SettingsPart } from "./panel-settings.js";
+import { API, MEDIA_URL } from "./urls.js";
 
 class SignagePanel extends HTMLElement {
   constructor() {

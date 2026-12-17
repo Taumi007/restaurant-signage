@@ -3,9 +3,8 @@
 import { h, icon, I, toast, clone, fmtDate } from "./ui.js";
 import { formatPrice, formatNumber, plannedPrices, num_ } from "./prices.js";
 import { uploadFiles, isVideoFile, fmtDur, UPLOAD_STYLE } from "./upload.js";
+import { API, MEDIA_URL } from "./urls.js";
 
-const API = "/api/restaurant_signage";
-const MEDIA_URL = "/restaurant_signage_media";
 const WD = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WD_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const DESKTOP = "M21 16H3V4h18m0-2H3c-1.11 0-2 .89-2 2v12a2 2 0 002 2h7v2H8v2h8v-2h-2v-2h7a2 2 0 002-2V4c0-1.11-.9-2-2-2z";

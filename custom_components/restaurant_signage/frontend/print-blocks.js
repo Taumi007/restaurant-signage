@@ -32,17 +32,17 @@ export function txtCss(b) {
   if (b.tsty) css += `text-transform:${st.upper ? "uppercase" : "none"};letter-spacing:${st.ls || 0}em;`;
   return ` style="${css}"`;
 }
-export function itemName(b, it) {
+function itemName(b, it) {
   let n = tr(it, "name");
   if (b.strip) n = n.replace(new RegExp("^" + b.strip.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s+", "i"), "");
   return n;
 }
 // ----- Tags (Kennzeichnungen neben dem Namen): im Dokument freigegeben (d.tags), im Block ausblendbar (b.tagx)
 export const docTags = () => new Set((doc().tags || []).map(tagKey));
-export const tagLabels = (t) => [t, tagStyle(DATA.settings, t).en || ""].filter(Boolean).map((x) => x.toLowerCase());
-export const tagText = (t) => (S.lang === "en" && tagStyle(DATA.settings, t).en) || t;
+const tagLabels = (t) => [t, tagStyle(DATA.settings, t).en || ""].filter(Boolean).map((x) => x.toLowerCase());
+const tagText = (t) => (S.lang === "en" && tagStyle(DATA.settings, t).en) || t;
 // Tags, die neben dem Namen stehen: freigegeben, nicht ausgeblendet und nicht schon im Namen enthalten
-export function shownTags(b, it) {
+function shownTags(b, it) {
   const allow = docTags(), ex = new Set((b.tagx || []).map(tagKey)), nm = tr(it, "name").toLowerCase(), seen = new Set();
   return tagList(it.tags).filter((t) => {
     const k = tagKey(t);
@@ -51,8 +51,8 @@ export function shownTags(b, it) {
   });
 }
 // Position der Tags: Block (tpos) > Dokument (tagPos); "right" = rechtsbündig in der Namensspalte
-export const tagRight = (b) => (b.tpos || doc().tagPos) === "right";
-export function tagsHtml(b, it) {
+const tagRight = (b) => (b.tpos || doc().tagPos) === "right";
+function tagsHtml(b, it) {
   const h = shownTags(b, it).map((t) => {
     const st = tagStyle(DATA.settings, t);
     return `<span class="tag"${st.color ? ` style="color:${esc(st.color)}"` : ""}>${doc().tagIcons ? tagIconSvg(st) : ""}${esc(tagText(t))}</span>`;
@@ -68,7 +68,7 @@ export function descOf(b, it) {
   return d && tagList(it.tags).some((t) => allow.has(tagKey(t)) && tagLabels(t).includes(d.trim().toLowerCase())) ? "" : d;
 }
 // Beschreibung in Preislisten: eigene Schrift je Block (leer = Textstil „Beschreibungen“)
-export function dsStyle(b) {
+function dsStyle(b) {
   const o = b.ds || {}, st0 = [];
   if (o.size) st0.push(`font-size:${o.size}pt`);
   if (o.color) st0.push(`color:${colorOf(o.color)}`);
@@ -80,16 +80,16 @@ export function dsStyle(b) {
   if (o.upper) st0.push("text-transform:uppercase");
   return st0.length ? ` style="${st0.join(";")}"` : "";
 }
-export function nameCell(b, it) {
+function nameCell(b, it) {
   const tag = tagsHtml(b, it), d = descOf(b, it);
   const o = b.ds || {}, dw = b.dpos === "inline" && b.dwrap !== false
     ? ` data-dw="1" data-bi="${o.indent != null && o.indent !== "" ? +o.indent : 0}" data-bt="${o.top != null && o.top !== "" ? +o.top : ""}"` : "";
   return `<span class="nm${b.bold ? " b" : ""}">${tagRight(b) ? tag + esc(itemName(b, it)) : esc(itemName(b, it)) + tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dw}${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
 }
 // Spaltenlinien der Preisliste: Standard an, nur zwischen Preisspalten, Akzentfarbe, 0,4 pt, vom Spaltenkopf bis zur letzten Zeile
-export const VL0 = { on: true, mode: "prices", color: "green", w: 0.4, style: "solid", from: "head", ot: 0, ub: 0 };
-export const HC0 = "green"; // Standardfarbe der Spaltenköpfe
-export const vlOf = (b) => ({ ...VL0, ...Object.fromEntries(Object.entries(b.vl || {}).filter(([, v]) => v !== "" && v != null)) });
+const VL0 = { on: true, mode: "prices", color: "green", w: 0.4, style: "solid", from: "head", ot: 0, ub: 0 };
+const HC0 = "green"; // Standardfarbe der Spaltenköpfe
+const vlOf = (b) => ({ ...VL0, ...Object.fromEntries(Object.entries(b.vl || {}).filter(([, v]) => v !== "" && v != null)) });
 // Felder „Tabellen & Spaltenlinien“ (sc = "b" Block, "t" Vorlage)
 export function ptFields(o, sc) {
   const attr = (k) => oAttr(sc, k);
@@ -119,7 +119,7 @@ export function ptFields(o, sc) {
     <div class="f"><span>Farbe</span><div class="colrow"><select ${attr("vl.color")}><option value="">Akzent (Standard)</option>${Object.entries(ROLES).filter(([r]) => r !== VL0.color).map(([r, [nm]]) => `<option value="${r}"${r === cv ? " selected" : ""}>${nm}</option>`).join("")}${custom ? `<option value="${esc(cv)}" selected>Eigene: ${esc(cv)}</option>` : ""}</select><input type="color" data-ocol="${sc}:vl.color" value="${swatch(v.color)}" title="Eigene Farbe wählen"></div></div>`;
 }
 // Größe vergleichbar machen: Groß/klein egal, Leerzeichen egal, Komma = Punkt, "0,30" = "0,3", Liter/Ltr = l
-export const normU = (l) => String(l || "").toLowerCase().replace(/\s+/g, "").replace(/,/g, ".")
+const normU = (l) => String(l || "").toLowerCase().replace(/\s+/g, "").replace(/,/g, ".")
   .replace(/^(\d+)\.(\d*?)0+(?=\D|$)/, (m, a, c) => c ? `${a}.${c}` : a).replace(/(liter|ltr\.?)$/, "l");
 export function priceTable(b, its) {
   const segs = [[]];
@@ -223,7 +223,7 @@ export function alignCols(scope) {
 }
 // Spaltenlinien: mittig zwischen dem sichtbaren Inhalt zweier Spalten (rechter Rand der linken, linker Rand der rechten),
 // senkrecht vom Spaltenkopf (oder der ersten Produktzeile) bis zur letzten Zeile, plus Über-/Unterlänge in mm
-export function measurePt(pt) {
+function measurePt(pt) {
   const cs = getComputedStyle(pt);
   const tracks = cs.gridTemplateColumns.split(" ").map(parseFloat).filter((v) => !isNaN(v));
   const gap = parseFloat(cs.columnGap) || 0, pl = parseFloat(cs.paddingLeft) || 0;
@@ -336,7 +336,7 @@ export function tileMm(n) {
 export const imOf = (b) => { if (!["dishes", "list", "wine"].includes(b.t)) return null; const v = b.im || doc().im; return v && (v.t != null || v.b != null || v.g != null) ? { t: +v.t || 0, b: +v.b || 0, g: +v.g || 0 } : null; };
 // Außen-/Innenabstand je Block: Dokument-Standard (d.box), pro Block überschreibbar (b.box)
 export const BOX = [["mt", "Oben"], ["mr", "Rechts"], ["mb", "Unten"], ["ml", "Links"], ["pt", "Oben"], ["pr", "Rechts"], ["pb", "Unten"], ["pl", "Links"]];
-export const boxOf = (b) => { const d = doc().box || {}, o = (b && b.box) || {}; return Object.fromEntries(BOX.map(([k]) => [k, +(o[k] ?? d[k] ?? 0) || 0])); };
+const boxOf = (b) => { const d = doc().box || {}, o = (b && b.box) || {}; return Object.fromEntries(BOX.map(([k]) => [k, +(o[k] ?? d[k] ?? 0) || 0])); };
 export const blkStyle = (b) => {
   const x = boxOf(b);
   if (!BOX.some(([k]) => x[k])) return "";

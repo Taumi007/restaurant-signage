@@ -63,8 +63,7 @@ def _visible(item: dict[str, Any], day: date, hide: set[str]) -> bool:
 def _allergens(item: dict[str, Any]) -> str:
     if item.get("allergens_none"):
         return ""
-    txt = str(item.get("allergens") or "").strip()
-    return "" if txt.lower() in ("keine", "-", "–") else txt
+    return engine._allergens(item.get("allergens"))
 
 
 def _today(settings: dict[str, Any], day: date) -> dict[str, Any]:

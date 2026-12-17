@@ -1,8 +1,6 @@
 // Restaurant Signage – Admin-Panel: gemeinsame Konstanten und Hilfsfunktionen.
 import { priceEntryAt, num_, plannedPrices as plannedAt, priceHist } from "./prices.js";
 
-export const API = "/api/restaurant_signage";
-export const MEDIA_URL = "/restaurant_signage_media";
 export const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 export const WEEKDAYS_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 export const TRANSITIONS = [["", "Standard"], ["fade", "Überblenden"], ["slide", "Schieben ←"], ["slideup", "Schieben ↑"], ["zoom", "Zoom"], ["kenburns", "Ken Burns (langsamer Zoom)"], ["cut", "Harter Schnitt"]];

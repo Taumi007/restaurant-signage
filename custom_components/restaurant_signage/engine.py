@@ -16,7 +16,6 @@ BLANK = "blank"
 CAMERA_PREFIX = "camera:"
 
 TYPE_LABELS = {"food": "Speisen", "drink": "Getränke"}
-WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
 
 # ---------------------------------------------------------------------- helpers
@@ -333,9 +332,6 @@ def event_power(event: dict[str, Any], group_id: str) -> str:
         groups = event.get("groups") or []
         return "on" if not groups or group_id in groups else ""
     return ""
-
-
-TARGET_CONTENTS = ("event", "normal", "poster", "presentation")
 
 
 def event_target(event: dict[str, Any], display: dict[str, Any]) -> dict[str, Any]:
