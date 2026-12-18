@@ -7,7 +7,8 @@ import { qrSvg, qrPayload, qrLabel, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { formatPrice, PRICE_FROM } from "./prices.js";
 import { usedTags, tagKey, tagItems, tagStyle, tagIconSvg, tagList } from "./tags.js";
 import { CSS, SYMBOLS, MARKUP } from "./print-ui.js";
-import { RO, S, RO_KEY, today, DATA, mediaUrl, wNum, WN, doc, TX_PROPS, STY, TXS, clone, st, PRESETS, newId, PB, numberIds, itemsOf, firstLogo, r5, SID, curFmt, DEF_TPL, scaleTpl, TPL_OVR, TPL_KEYS, pending, saveUi, hist, DOCS, payload, SRV_KEYS, esc, active, tr, T, norm, priceAt, fp, TX, oSel, HALF, oChk, colorOf, ffCss, fillVars, colorCss, missingEn, changedAt, fmtDate, VAR_BTNS, TPL_TYPES, dsFields, tagxFields, ROLES, oAttr, swatch, fmtN, bindOpts, insVar, fmtName, HIST, thumbUrl, CB, srvKeys, dropNulls, VIEW_ID } from "./print-model.js";
+import { RO, S, RO_KEY, today, DATA, mediaUrl, wNum, WN, doc, TX_PROPS, STY, TXS, clone, st, PRESETS, newId, PB, numberIds, itemsOf, firstLogo, r5, SID, curFmt, DEF_TPL, scaleTpl, TPL_OVR, TPL_KEYS, pending, saveUi, hist, DOCS, payload, SRV_KEYS, esc, active, tr, T, norm, priceAt, fp, TX, oSel, HALF, oChk, colorOf, ffCss, fillVars, colorCss, missingEn, changedAt, fmtDate, VAR_BTNS, TPL_TYPES, dsFields, tagxFields, ROLES, oAttr, swatch, fmtN, bindOpts, insVar, fmtName, HIST, thumbUrl, CB, srvKeys, dropNulls, VIEW_ID, PSET, applyFormats, fmtChoices, fmtGroup } from "./print-model.js";
+import { printSettings } from "./print-settings.js";
 import { LISTS, layById, descOf, nameTags, priceTable, txtCss, renderTent, hlv, fontCss, hlTags, hlPrice, tileBase, TILES, tileMm, PREVIEW_DPI, printLays, imOf, blkStyle, layout, alignCols, wrapDesc, drawVLines, GSEL, TYPES, tentTexts, TXT_T, ptFields, docTags, tentTag } from "./print-blocks.js";
 import { num, isLight, PXMM, findEl, syncZoom, elIcon, SECS, LAY, applyLayout, tidy, hexRow, delBtn, catOptions, tentPanel, itemOptions, boxSec, hlOpts, imBlock, colorPick, DIRECT_DEFAULT, DIRECT_KEYS, FALLBACK, SUPKEY, LABEL, fontList, docFileName, fitsPrinter, printerState, boxFields, setPath, rgbOf, parseColor, tplNorm, sameV, TPL_LABEL, tplVal, insertAt, EL_FMT, BLK_ANY, pickFmt, ciCmp, normF, fLabel, docInfo, futureDates, fParent, setDocFolder, fName, docsIn, fopen, FOPEN_KEY, thumb, PTHUMB } from "./print-tools.js";
 import { API, ORIGINAL_URL } from "./urls.js";
@@ -121,13 +122,23 @@ function startEditor(host, getHass) {
   });
   // Schaukasten A0: jede Spalte ist etwa so breit wie eine A4-Seite – daher dieselben Textstile wie A4
   const PRESET_STY = { a4p: A4_STY, a4l2: A4_STY, a0sk: A4_STY, tent: A4_STY };
-  const stylesOf = (pk) => { const o = PRESET_STY[pk] ? PRESET_STY[pk]() : stylesFor(PRESETS[pk]?.scale || 1); return Object.assign(o, txStyles(o.desc.size / 13)); };
+  // eingebaut: A4-Familie fest, sonst aus A4 mit dem Faktor des Formats (Druck-Einstellungen → Papierformate)
+  const PRESET_STY_SCALE = (pk) => (PRESET_STY[pk] && !(SET.formats && SET.formats[pk] && SET.formats[pk].scale) ? null : PRESETS[pk]?.scale || 1);
+  const builtinStyles = (pk) => { const sc = PRESET_STY_SCALE(pk), o = sc === null ? PRESET_STY[pk]() : stylesFor(sc); return Object.assign(o, txStyles(o.desc.size / 13)); };
+  // gespeicherte Textstile des Formats (aus einem Dokument übernommen) vor den eingebauten
+  const stylesOf = (pk) => { const o = builtinStyles(pk), own = SET.fmtSty && SET.fmtSty[pk]; if (own) for (const k of Object.keys(o)) if (own[k]) o[k] = clone(own[k]); return o; };
 
   /* ---------- Dokumente ---------- */
   const txt = (x, y, w, de, en, o = {}) => ({ k: "text", x, y, w, text: { de, en }, fs: 9.5, font: R, color: "ink", align: "center", ...o });
   function mkDoc(name, pk, blocks) {
-    const p = PRESETS[pk];
-    return { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesOf(pk), tags: [], blocks };
+    const p = PRESETS[pk] || PRESETS.a4p, nd = SET.newDoc || {};
+    const d = { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesOf(pk), tags: clone(nd.tags || []), blocks };
+    // Standards für neue Dokumente (Druck-Einstellungen)
+    if (nd.tagIcons) d.tagIcons = true;
+    if (nd.tagPos) d.tagPos = nd.tagPos;
+    if (nd.dpi) d.dpi = nd.dpi;
+    if (nd.direct && Math.min(p.w, p.h) <= 216.5 && Math.max(p.w, p.h) <= 356.5) d.direct = { on: true };
+    return d;
   }
   // Tischaufsteller: je Seite zwei Karten, als Vorschlag die Fleisch-/Fisch-Tags (sonst Schwein und Rind)
   function tentDoc(name) {
@@ -159,9 +170,10 @@ function startEditor(host, getHass) {
     numberIds(d);
     return d;
   }
-  let SET = { id: SID, kind: "settings", templates: {} };
+  const SET = PSET; // Druck-Einstellungen (pd__settings), gemeinsam mit print-blocks.js / print-settings.js
   const tplStored = (g) => (g === "a4" ? SET.templates : (SET.fmtTpl || {})[g]) || {};
-  const defTpl = (t, g = curFmt()) => DEF_TPL[t] && (g === "a4" ? clone(DEF_TPL[t]) : scaleTpl(DEF_TPL[t], tplFactor(g)));
+  // A4 = allgemeine Vorlagen: Grundlage (umgerechnet) für jedes Format ohne eigenen Satz
+  const defTpl = (t, g = curFmt()) => { const base = g === "a4" ? DEF_TPL[t] : (SET.templates || {})[t] || DEF_TPL[t]; return base && (g === "a4" ? clone(base) : scaleTpl(base, tplFactor(g))); };
   // Verhältnis der Textgrößen dieses Formats zu A4 (Beschreibung des Format-Textstils zu A4 13 pt)
   const tplFactor = (g) => stylesOf(g).desc.size / A4_STY().desc.size;
   const tplOf = (t, g = curFmt()) => tplStored(g)[t] || defTpl(t, g) || {};
@@ -1001,6 +1013,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (t === "list" && o.desc !== "no") h += dsFields(o, sc);
     if (t === "list") h += ptFields(o, sc);
     if (lst) h += tagxFields(o, sc);
+    if (lst) h += oChk(sc, "noAlg", "Allergene in diesem Block ausblenden", o.noAlg);
     if (t === "list") h += oChk(sc, "bold", "Produktnamen fett", o.bold);
     h += bottom;
     if (lst) h += imBlock(sc, o.im || {}, doc().im || {});
@@ -1268,7 +1281,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const d = doc();
     return `<h3>Dokument</h3><label class="f"><span>Name</span><input type="text" data-k="d.name" value="${esc(d.name)}"></label>
       <h4>Format</h4>
-      <label class="f"><span>Vorlage</span><select data-act-sel="preset">${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}"${k === d.preset ? " selected" : ""}>${p.n}</option>`).join("")}</select></label>
+      <label class="f"><span>Vorlage</span><select data-act-sel="preset">${fmtChoices(d.preset).map(([k, p]) => `<option value="${k}"${k === d.preset ? " selected" : ""}>${p.n}</option>`).join("")}</select></label>
       <div class="f2"><label class="f"><span>Breite (mm)</span>${num("d.w", d.w, 1)}</label><label class="f"><span>Höhe (mm)</span>${num("d.h", d.h, 1)}</label></div>
       <div class="f2"><label class="f"><span>Spalten</span>${num("d.cols", d.cols, 1, 'min="1" max="8"')}</label><label class="f"><span>Spaltenabstand (mm)</span>${num("d.colGap", d.colGap, 0.5)}</label></div>
       <label class="chk"><input type="checkbox" data-k="d.rules"${d.rules ? " checked" : ""}>Trennlinien zwischen Spalten (werden gedruckt)</label>
@@ -1287,6 +1300,9 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         return `<label><input type="checkbox" data-dtag="${esc(x.key)}"${on.has(x.key) ? " checked" : ""}><span class="tag" style="margin-left:0${st.color ? `;color:${esc(st.color)}` : ""}">${tagIconSvg(st)}${esc(x.t)}</span><small>${x.n}</small></label>`; }).join("")}</div>` : `<p class="hint">Noch keine Tags an Produkten.</p>`; })()}
       <label class="chk"><input type="checkbox" data-k="d.tagIcons"${d.tagIcons ? " checked" : ""}>Symbol vor dem Text drucken</label>
       <label class="f"><span>Position</span><select data-k="d.tagPos"><option value="">Direkt nach dem Namen</option><option value="right"${d.tagPos === "right" ? " selected" : ""}>Rechtsbündig (vor Größe/Preis)</option></select></label>
+      <h4>Allergene</h4>
+      <label class="f"><span>Allergen-Buchstaben nach dem Namen</span><select data-k="d.alg"><option value="">Wie in den Einstellungen (${(SET.alg || {}).on ? "drucken" : "nicht drucken"})</option><option value="on"${d.alg === "on" ? " selected" : ""}>Drucken</option><option value="off"${d.alg === "off" ? " selected" : ""}>Nicht drucken</option></select></label>
+      <p class="hint" style="margin-top:-4px">Legende als Datenfeld in einem Textfeld: {allergen_legend_line}. Darstellung: Druckkarten → Einstellungen → Allergene.</p>
       <h4>Drucken</h4>
       <label class="f"><span>Auflösung der Signage-Layouts</span><select data-k="d.dpi">${[[300, "300 dpi (Standard)"], [600, "600 dpi"], [1200, "1200 dpi (sehr große Dateien, langsam)"]].map(([v, n]) => `<option value="${v}"${+(d.dpi || 300) === v ? " selected" : ""}>${n}</option>`).join("")}</select></label>
       <p class="hint" style="margin-top:-4px">Blöcke „Signage-Layout“ werden vor dem Drucken in dieser Auflösung gerendert (Fotos in Originalgröße). Die Vorschau nutzt 150 dpi.</p>
@@ -1321,7 +1337,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       </div></details>`;
     }).join("");
     h += `<p class="hint top">Weitere Schriften in der Signage unter Einstellungen → Schriften hochladen.</p>`;
-    h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-act="resetSty"><svg class="i s"><use href="#i-reset"/></svg>Alle Textstile auf Standard</button></div>`;
+    const fk = PRESETS[d.preset] && d.preset !== "own" ? d.preset : "";
+    h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-act="resetSty" title="${fk ? `Textstile des Formats „${esc(PRESETS[fk].n)}“` : "Eingebaute Textstile"}"><svg class="i s"><use href="#i-reset"/></svg>Alle Textstile auf Standard</button>${fk ? `<button class="btn sm" data-act="saveFmtSty" title="Neue Dokumente im Format „${esc(PRESETS[fk].n)}“ bekommen diese Textstile (Druckkarten → Einstellungen → Papierformate)"><svg class="i s"><use href="#i-tpl"/></svg>Als Standard für dieses Format speichern</button>` : ""}</div>`;
     return h;
   }
   function bindInputs(root) {
@@ -1481,9 +1498,24 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       else if (a === "mvId") { const i = +btn.dataset.i; if (i > 0) b.ids.splice(i - 1, 0, ...b.ids.splice(i, 1)); }
       else if (a === "addGap") b.ids.push("|");
       else if (a === "resetSty") d.styles = stylesOf(d.preset);
+      else if (a === "saveFmtSty") {
+        if (!confirm(`Textstile von „${d.name}“ als Standard für das Format „${PRESETS[d.preset].n}“ speichern? Gilt für neue Dokumente und „Auf Standard“.`)) return;
+        SET.fmtSty = { ...(SET.fmtSty || {}), [d.preset]: clone(d.styles) }; saveSettings(); flash(`Textstile für ${PRESETS[d.preset].n} gespeichert`); return;
+      }
       render();
     }; });
   }
+
+  /* ---------- Einstellungen (eigene Seite) ---------- */
+  const PS = printSettings({
+    saveSettings, flash, tplEditor, printSetup: () => printSetup(), fmtGroup,
+    stylesSaved: (pk) => !!(SET.fmtSty && SET.fmtSty[pk]),
+    fixedStyles: (pk) => PRESET_STY_SCALE(pk) === null,
+    // Faktor für stylesFor(), der die Textgrößen des Ursprungsformats ergibt (Basis: Beschreibung 8,4 pt)
+    styleScale: (pk) => Math.round((stylesOf(pk).desc.size / stylesFor(1).desc.size) * 100) / 100,
+    docChanged: (d) => { pending.add(d.id); thumbDirty.add(d.id); delete HIST[d.id]; setStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); },
+    saveSignageSettings: (patch) => ws({ type: "restaurant_signage/settings", settings: patch }),
+  });
 
   /* ---------- Bildauswahl aus der Medienbibliothek ---------- */
   function dlg(title, body, buttons, wide) {
@@ -1518,7 +1550,9 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (tp.text && (tp.text.de || tp.text.en)) b.text = clone(tp.text);
     return b;
   }
-  function tplEditor() {
+  // aus den Einstellungen (ohne geöffnetes Dokument): Vorschau mit einem Hilfsdokument im gewünschten Format, das nie gespeichert wird
+  function tplEditor(pk) {
+    if (pk && (S.view !== "edit" || !doc() || curFmt() !== fmtGroup(pk))) { withTempDoc(pk, () => tplEditor()); return; }
     const g = curFmt(), dflt = Object.fromEntries(TPL_TYPES.filter((t) => DEF_TPL[t]).map((t) => [t, defTpl(t, g)]));
     const work = { ...dflt, ...clone(tplStored(g)) };
     const same = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
@@ -1575,7 +1609,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       h += boxSec("t", tp, "Abstände (mm)");
       h += `<p class="hint">Leer = Block-Abstände des Dokuments. Textgrößen und Abstände der Texte selbst: Reiter „Textstile“.</p>`;
       const nAll = doc().blocks.filter((x) => x.t === cur).length;
-      h += `<div class="btns endsec" style="margin-top:10px"><button class="btn sm" data-treset title="Eingebaute Standardwerte dieser Blockart"><svg class="i s"><use href="#i-reset"/></svg>Eingebauter Standard</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
+      h += `<div class="btns endsec" style="margin-top:10px"><button class="btn sm" data-treset title="${g === "a4" ? "Eingebaute Standardwerte dieser Blockart" : "Allgemeine Vorlage (A4), auf dieses Format umgerechnet"}"><svg class="i s"><use href="#i-reset"/></svg>${g === "a4" ? "Eingebauter Standard" : "Allgemeine Vorlage"}</button><button class="btn sm" data-tall${nAll ? "" : " disabled"} title="Alle ${nAll} Blöcke dieser Art im Dokument „${esc(doc().name)}“ auf diese Vorlage setzen. Blöcke mit eigenen Einstellungen (abweichend von der bisherigen Vorlage) werden aufgelistet und nur nach Bestätigung geändert. Kategorie, Produkte und Texte bleiben."><svg class="i s"><use href="#i-tpl"/></svg>Auf alle Blöcke anwenden (${nAll})</button></div>`;
       M.innerHTML = h;
       tidy(M);
       bindOpts(M, { t: tp }, (re) => { if (re) form(); else { preview(); list(); } });
@@ -1593,6 +1627,21 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const obs = new MutationObserver(() => { if (!back.isConnected) { tplSample = null; guideInfo(null); obs.disconnect(); } });
     obs.observe(host, { childList: true });
     form();
+  }
+
+  function withTempDoc(pk, fn) {
+    const prev = S.doc, tmp = mkDoc("Vorlagen-Vorschau", pk, []);
+    tmp.id = "pd__tplpreview"; DOCS[tmp.id] = tmp; S.doc = tmp.id;
+    document.getElementById("docstyle").textContent = docCss(tmp);
+    fn();
+    const obs = new MutationObserver(() => {
+      if (host.querySelector(".modal-back")) return;
+      obs.disconnect();
+      delete DOCS[tmp.id]; delete HIST[tmp.id]; pending.delete(tmp.id);
+      S.doc = prev;
+      if (S.view === "edit" && doc()) renderPages(); else if (S.view === "settings") PS.render();
+    });
+    obs.observe(host, { childList: true });
   }
 
   function applyTplAll(t, tpNew) {
@@ -1710,17 +1759,18 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     a.download = name; host.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   }
+  const XKEYS = ["templates", "fmtTpl", "fmtSty", "formats", "fmtHidden", "newDoc", "alg"];
   function exportDlg() {
     const docs = Object.values(DOCS);
     dlg("Druckkarten exportieren", `<p class="hint" style="margin-top:0">Die Datei (JSON) lässt sich auf einem anderen System im Druckkarten-Editor wieder importieren. Bilder und Schriften sind nicht enthalten – die kommen aus der Signage (Medien-/Layout-Export).</p>
-      <label class="chk"><input type="checkbox" checked disabled>Standardeinstellungen (Block-Vorlagen)</label>
+      <label class="chk"><input type="checkbox" checked disabled>Einstellungen (Papierformate, Textstile und Block-Vorlagen, Standards, Allergene)</label>
       <h4>Dokumente</h4>${docs.map((d) => `<label class="chk"><input type="checkbox" data-xd="${d.id}"${d.id === S.doc ? " checked" : ""}>${esc(d.name)} <span class="hint">· ${d.w}×${d.h} mm</span></label>`).join("")}`, [
       ["Abbrechen"],
       ["Exportieren", "primary", (back) => {
         const ids = [...back.querySelectorAll("[data-xd]:checked")].map((c) => c.dataset.xd);
         flush();
         const stamp = new Date().toISOString().slice(0, 10);
-        download(`druckkarten-${ids.length ? "dokumente" : "einstellungen"}-${stamp}.json`, { format: "restaurant-signage-print", v: 1, settings: { templates: SET.templates || {}, fmtTpl: SET.fmtTpl || {} }, docs: ids.map((id) => DOCS[id]) });
+        download(`druckkarten-${ids.length ? "dokumente" : "einstellungen"}-${stamp}.json`, { format: "restaurant-signage-print", v: 1, settings: Object.fromEntries(XKEYS.filter((k) => SET[k] !== undefined).map((k) => [k, SET[k]])), docs: ids.map((id) => DOCS[id]) });
       }],
     ]);
   }
@@ -1733,11 +1783,11 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       try { data = JSON.parse(await f.text()); } catch (e) { dlg("Import", `<p>Datei ist kein gültiges JSON: ${esc(e.message)}</p>`, [["OK", "primary"]]); return; }
       if (!data || data.format !== "restaurant-signage-print") { dlg("Import", `<p>Das ist keine Druckkarten-Exportdatei.</p>`, [["OK", "primary"]]); return; }
       const docs = (data.docs || []).filter((d) => d && d.id && Array.isArray(d.blocks));
-      dlg("Druckkarten importieren", `<label class="chk"><input type="checkbox" data-is checked>Standardeinstellungen (Block-Vorlagen) übernehmen</label>
+      dlg("Druckkarten importieren", `<label class="chk"><input type="checkbox" data-is checked>Einstellungen (Papierformate, Textstile und Block-Vorlagen, Standards, Allergene) übernehmen</label>
         ${docs.length ? `<h4>Dokumente</h4>${docs.map((d) => `<label class="chk"><input type="checkbox" data-id="${esc(d.id)}" checked>${esc(d.name)}${DOCS[d.id] ? ` <span class="badge warn">ersetzt vorhandenes</span>` : ` <span class="badge info">neu</span>`}</label>`).join("")}` : `<p class="hint">Keine Dokumente in der Datei.</p>`}`, [
         ["Abbrechen"],
         ["Importieren", "primary", (back) => {
-          if (back.querySelector("[data-is]").checked && data.settings) { SET.templates = clone(data.settings.templates || {}); SET.fmtTpl = clone(data.settings.fmtTpl || {}); saveSettings(); }
+          if (back.querySelector("[data-is]").checked && data.settings) { for (const k of XKEYS) if (data.settings[k] !== undefined || k === "templates" || k === "fmtTpl") SET[k] = clone(data.settings[k] || {}); applyFormats(); saveSettings(); }
           const take = [...back.querySelectorAll("[data-id]:checked")].map((c) => c.dataset.id);
           const got = docs.filter((d) => take.includes(d.id));
           for (const d of got) { DOCS[d.id] = clone(d); fillStyles(DOCS[d.id]); migrateTags(DOCS[d.id]); delete HIST[d.id]; pending.add(d.id); }
@@ -1999,9 +2049,10 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (v === "edit" && !DOCS[S.doc]) v = "home";
     S.view = v; S.sel = S.el = null; painter = null;
     document.getElementById("home").hidden = v !== "home";
+    document.getElementById("pset").hidden = v !== "settings";
     document.getElementById("app").hidden = v !== "edit";
     document.querySelectorAll(".menu").forEach((m) => m.remove());
-    if (v === "edit") { render(false); requestAnimationFrame(() => { desk.scrollTop = 0; }); } else { flush(); renderHome(); }
+    if (v === "edit") { render(false); requestAnimationFrame(() => { desk.scrollTop = 0; }); } else if (v === "settings") { flush(); PS.render(); } else { flush(); renderHome(); }
   }
   const openDoc = (id) => { S.doc = id; S.tab = "sel"; saveUi(); showView("edit"); };
   /* ---------- Ordner der Dokumente (wie Layouts/Präsentationen) ----------
@@ -2194,13 +2245,14 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
   function newDocDlg() {
     const bk = dlg("Neues Dokument", `<label class="f"><span>Name</span><input type="text" data-n value="Speisekarte"></label>
-      <label class="f"><span>Format</span><select data-p>${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${p.n}</option>`).join("")}</select></label>
-      <label class="chk"><input type="checkbox" data-fill checked>Mit Inhalt füllen (Titelseite und alle Kategorien – bei Tischaufstellern Karten für die Fleisch-/Fisch-Tags)</label>
-      <p class="hint">Textstile und Block-Vorlagen kommen aus dem gewählten Format. Alles lässt sich danach ändern.</p>`, [["Abbrechen"], ["Anlegen", "primary", (back) => {
+      <label class="f"><span>Format</span><select data-p>${fmtChoices((SET.newDoc || {}).preset || "a4p").map(([k, p]) => `<option value="${k}"${k === ((SET.newDoc || {}).preset || "a4p") ? " selected" : ""}>${esc(p.n)}</option>`).join("")}</select></label>
+      <label class="chk"><input type="checkbox" data-fill${(SET.newDoc || {}).empty ? "" : " checked"}>Mit Inhalt füllen (Titelseite und alle Kategorien – bei Tischaufstellern Karten für die Fleisch-/Fisch-Tags)</label>
+      <p class="hint">Textstile und Block-Vorlagen kommen aus dem gewählten Format. Alles lässt sich danach ändern. Standardwerte: Einstellungen → Neue Dokumente.</p>`, [["Abbrechen"], ["Anlegen", "primary", (back) => {
       const name = back.querySelector("[data-n]").value.trim() || "Neues Dokument", pk = back.querySelector("[data-p]").value;
       const d = back.querySelector("[data-fill]").checked ? defaultDoc(name, pk) : mkDoc(name, pk, []);
       if (d.blocks.length) { const prev = S.doc; S.doc = d.id; DOCS[d.id] = d; d.blocks.forEach((b) => { if (TPL_TYPES.includes(b.t)) applyTpl(b); }); S.doc = prev; }
-      if (normF(S.hf)) d.folder = normF(S.hf);
+      const nf = (SET.newDoc || {}).folder || "", f = nf === "/" ? "" : nf || normF(S.hf);
+      if (f) d.folder = f;
       DOCS[d.id] = d; pending.add(d.id); flush(); openDoc(d.id);
     }]]);
     bk.querySelector("[data-n]").select();
@@ -2250,6 +2302,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     try {
       await loadData(["items", "categories", "media", "fonts", "settings", "layouts"]);
       await loadFonts(fontList());
+      if (S.view === "settings") { const ae = document.activeElement; if (!(ae && ae.closest && ae.closest("#pset") && /INPUT|SELECT/.test(ae.tagName))) PS.render(); return; }
       if (S.view !== "edit") { renderHome(); return; }
       renderPages(); renderOutline(); syncTop();
       const ae = document.activeElement;
@@ -2309,7 +2362,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     }
     host.innerHTML = SYMBOLS + MARKUP;
     desk = document.getElementById("desk");
-    for (const d of res.print_docs || []) { srvKeys(d); dropNulls(d); if (d.id === SID || d.kind === "settings") SET = { ...SET, ...d }; else DOCS[d.id] = d; }
+    for (const d of res.print_docs || []) { srvKeys(d); dropNulls(d); if (d.id === SID || d.kind === "settings") Object.assign(SET, d); else DOCS[d.id] = d; }
+    applyFormats();
     for (const d of Object.values(DOCS)) { fillStyles(d); if (migrateTags(d)) pending.add(d.id); }
     migrateTplTags();
     if (!Object.keys(DOCS).length) {
@@ -2327,6 +2381,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     document.getElementById("hNew").onclick = () => newDocDlg();
     document.getElementById("hExport").onclick = () => exportDlg();
     document.getElementById("hImport").onclick = () => importFile();
+    document.getElementById("hSettings").onclick = () => showView("settings");
+    document.getElementById("psBack").onclick = () => showView("home");
     initSides();
     initTips();
     document.getElementById("directBtn").onclick = () => directPrint();

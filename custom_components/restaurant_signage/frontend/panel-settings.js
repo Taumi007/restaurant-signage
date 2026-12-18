@@ -81,7 +81,7 @@ export class SettingsPart {
       s.palette.forEach((p, idx) => palBox.appendChild(h("div", { class: "row", style: { marginBottom: "6px" } },
         color(p, "color", { onChange: mark }),
         h("span", { style: { flex: "1", minWidth: "160px" } }, text(p, "name", { placeholder: "Name, z. B. Firmenfarbe" })),
-        h("span", { style: { width: "150px" }, title: "Für die Druckerei: C M Y K in Prozent, z. B. 100 20 90 55. Leer = automatisch umgerechnet." }, text(p, "cmyk", { placeholder: "CMYK für Druck" })),
+        p.cmyk ? h("span", { class: "muted", style: { fontSize: "12px", whiteSpace: "nowrap" }, title: "CMYK für die Druckerei – ändern unter Druckkarten → Einstellungen → Druckerei (CMYK)" }, `CMYK ${p.cmyk}`) : null,
         iconBtn(I.up, "Nach oben", () => { if (idx > 0) { [s.palette[idx - 1], s.palette[idx]] = [s.palette[idx], s.palette[idx - 1]]; mark(); renderPalette(); } }),
         iconBtn(I.down, "Nach unten", () => { if (idx < s.palette.length - 1) { [s.palette[idx + 1], s.palette[idx]] = [s.palette[idx], s.palette[idx + 1]]; mark(); renderPalette(); } }),
         iconBtn(I.del, "Entfernen", () => { s.palette.splice(idx, 1); mark(); renderPalette(); }, "danger"))));
@@ -91,7 +91,7 @@ export class SettingsPart {
     renderPalette();
     const colors = h("div", null,
       sec("Favoriten"),
-      h("p", { class: "muted" }, "Firmen- und Akzentfarben. Sie stehen in jedem Farbwähler über den Stern-Button bzw. im Farbmenü des Layout-Editors zur Auswahl. Das Feld „CMYK für Druck“ (C M Y K in %, z. B. 100 20 90 55) legt fest, wie die Farbe im PDF für die Druckerei ausgegeben wird – sonst wird sie automatisch umgerechnet."),
+      h("p", { class: "muted" }, "Firmen- und Akzentfarben. Sie stehen in jedem Farbwähler über den Stern-Button bzw. im Farbmenü des Layout-Editors zur Auswahl. Wie eine Farbe im PDF für die Druckerei ausgegeben wird (CMYK-Werte), steht unter Druckkarten → Einstellungen → Druckerei (CMYK)."),
       palBox,
       sec("Laufschrift"),
       h("div", { class: "row" },

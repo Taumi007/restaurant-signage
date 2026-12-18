@@ -44,6 +44,27 @@ svg.i.s{width:15px;height:15px}
 .hf .chv:hover{background:var(--ui-line)}.hf .chv.open{transform:none}.hf .chv.none{visibility:hidden}
 .hf .chv svg{width:14px;height:14px}
 .hf svg.fo{width:17px;height:17px;flex:none;color:#e0b44c}
+.pset{max-width:880px}
+.pset h2{margin:0 0 6px;font-size:18px}
+.pset h4{margin:16px 0 6px}
+.pslist{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.psrow{background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:10px}
+.pshead{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;flex-wrap:wrap}
+.pshead .grow{flex:1}
+.pshead .muted,.pset .muted{color:var(--ui-muted);font-size:12.5px}
+.pshead .chv{transition:transform .15s;color:var(--ui-muted)}
+.psrow.open .pshead .chv{transform:rotate(90deg)}
+.psrow.open .pshead{border-bottom:1px solid var(--ui-line)}
+.psform{padding:10px 14px 12px}
+.bdg{font-size:11px;padding:1px 7px;border-radius:9px;background:var(--ui-panel2);border:1px solid var(--ui-line);color:var(--ui-muted)}
+.pstab{border-collapse:collapse;font-size:13px}
+.pstab th{text-align:left;font-weight:600;color:var(--ui-muted);padding:4px 14px 4px 0;vertical-align:top}
+.pstab td{padding:4px 10px 4px 0;vertical-align:middle}
+.pstab.cmyk input{width:64px}
+.pstab tr.bad input{border-color:var(--ui-warn)}
+.pstab .sw{display:inline-block;width:26px;height:26px;border-radius:6px;border:1px solid var(--ui-line)}
+.psul{margin:0;padding-left:20px;font-size:13px;line-height:1.6}
+.pslegend{font-size:12.5px;line-height:1.7;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:8px;padding:8px 12px}
 .hhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px}
 .hhead h2{margin:0;font-size:18px;flex:1;min-width:160px;display:flex;align-items:center;gap:8px}
 .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:13px;color:var(--ui-muted);width:100%;margin-bottom:-4px}
@@ -328,6 +349,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pt .ds{margin-left:1.6mm}
 .pt .ds.bl{display:block;margin-left:0}
 .tag{display:inline-block;font-size:.72em;color:var(--green);border:.25mm solid currentColor;border-radius:1mm;padding:0 .9mm;margin-left:1.6mm;line-height:1.35;vertical-align:.08em;text-transform:lowercase;font-weight:400;white-space:nowrap}
+.alg{font-size:.62em;vertical-align:.55em;line-height:0;margin-left:.6mm;font-weight:400;font-style:normal;color:var(--muted);letter-spacing:.03em;text-transform:none;white-space:nowrap}
+.alg.p{font-size:.72em;vertical-align:baseline;margin-left:1.2mm}
 .tgs{float:right;margin-left:2mm}.tgs .tag:first-child{margin-left:0}
 .tag .ti{width:1.1em;height:1.1em;vertical-align:-.18em;margin-right:.4mm}
 .wine{display:grid;grid-template-columns:1fr auto;column-gap:8mm;break-inside:avoid}
@@ -498,17 +521,27 @@ export const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-brush" viewBox="0 0 24 24"><rect x="4" y="3" width="14" height="6" rx="1.5"/><path d="M18 6h2v5h-8v3"/><rect x="10.5" y="14" width="3" height="7" rx="1"/></symbol>
   <symbol id="i-tpl" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-page" viewBox="0 0 24 24"><path d="M6 2h9l4 4v16H6z"/><path d="M15 2v4h4M9 11h7M9 15h7"/></symbol>
 </svg>`;
 
 export const MARKUP = `<div class="home" id="home" hidden>
   <header class="top">
     <h1><svg class="i"><use href="#i-book"/></svg><span>Druckkarten</span></h1>
     <div class="spacer"></div>
+    <button class="btn" id="hSettings" title="Papierformate, Block-Vorlagen, Standards für neue Dokumente, Direkt-Druck, Druckerei, Allergene"><svg class="i s"><use href="#i-cog"/></svg>Einstellungen</button>
     <button class="btn" id="hImport"><svg class="i s"><use href="#i-upload"/></svg>Importieren …</button>
     <button class="btn" id="hExport"><svg class="i s"><use href="#i-download"/></svg>Exportieren …</button>
     <button class="btn primary" id="hNew"><svg class="i s"><use href="#i-plus"/></svg>Neues Dokument</button>
   </header>
   <div class="hmain"><aside class="hnav" id="hnav"></aside><div class="hbody"><div class="hhead" id="hhead"></div><div class="dgrid" id="dgrid"></div></div></div>
+</div>
+<div class="home" id="pset" hidden>
+  <header class="top">
+    <h1><button class="tb" id="psBack" title="Zur Dokumentliste"><svg class="i"><use href="#i-back"/></svg></button><span>Druckkarten · Einstellungen</span></h1>
+    <div class="spacer"></div>
+  </header>
+  <div class="hmain"><aside class="hnav" id="psnav"></aside><div class="hbody" id="psbody"></div></div>
 </div>
 <div class="app" id="app" hidden>
   <header class="top">

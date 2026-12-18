@@ -212,10 +212,12 @@ function layoutText(ctx, l, text, size) {
   return { lines, lh, height: lines.length * lh, widest, truncated };
 }
 
+// Oberkante des zuletzt gezeichneten Texts / der Tags (für „folgt auf Ebene“ in vertikal gespiegelten Layouts)
+let contentTop = 0;
 function drawText(ctx, l, data) {
   let text = fillTemplate(l.text, data);
   if (l.uppercase) text = text.toUpperCase();
-  if (!text.trim()) return l.y;
+  if (!text.trim()) { contentTop = l.y + l.h; return l.y; }
   let size = l.font_size || 60;
   let res = layoutText(ctx, l, text, size);
   if (l.auto_shrink) {
@@ -238,6 +240,7 @@ function drawText(ctx, l, data) {
   let y0 = l.y;
   if (l.valign === "middle") y0 = l.y + (l.h - res.height) / 2;
   else if (l.valign === "bottom") y0 = l.y + l.h - res.height;
+  contentTop = y0;
   if (l.shadow) {
     ctx.shadowColor = "rgba(0,0,0,0.6)";
     ctx.shadowBlur = size * 0.25;
@@ -279,7 +282,7 @@ function drawTags(ctx, l, data, opts = {}) {
   if (only.length) list = list.filter((t) => only.includes(t.key));
   const ph = !list.length && opts.placeholders;
   if (ph) list = [{ key: "", t: "Tags", en: "Tags", color: "", path: "" }];
-  if (!list.length) return l.y;
+  if (!list.length) { contentTop = l.y + l.h; return l.y; }
   const size = Number(l.font_size) || 40, style = l.style || "fill", icons = l.icons !== false;
   ctx.font = fontString(l, size);
   const padX = style === "text" ? 0 : size * 0.5, padY = style === "text" ? 0 : size * 0.28;
@@ -301,6 +304,7 @@ function drawTags(ctx, l, data, opts = {}) {
   rows.push({ row, rw });
   const total = rows.length * lh + (rows.length - 1) * gap;
   let y = l.valign === "middle" ? l.y + (l.h - total) / 2 : l.valign === "bottom" ? l.y + l.h - total : l.y;
+  contentTop = y;
   if (ph) ctx.globalAlpha *= 0.5;
   for (const r of rows) {
     let x = l.align === "center" ? l.x + (l.w - r.rw) / 2 : l.align === "right" ? l.x + l.w - r.rw : l.x;
@@ -392,6 +396,47 @@ function gradientFill(ctx, l) {
 }
 
 /**
+ * Mirrored copy of a layout (axis "h" = left/right, "v" = top/bottom). Only the arrangement is mirrored:
+ * positions, text alignment, gradients and rotation change, photos / logos / text themselves stay unflipped.
+ */
+const FLIP_ALIGN = { h: { left: "right", right: "left" }, v: { top: "bottom", bottom: "top" } };
+function mirrorLayer(l, axis, W, H) {
+  const m = { ...l };
+  const hz = axis === "h";
+  if (l.type === "line") {
+    // Linie von (x,y) nach (x+w,y+h): Startpunkt spiegeln, Richtung umkehren
+    if (hz) { m.x = W - l.x; m.w = -l.w; } else { m.y = H - l.y; m.h = -l.h; }
+  } else if (hz) m.x = W - l.x - l.w;
+  else m.y = H - l.y - l.h;
+  if (l.rotation) m.rotation = -l.rotation;
+  const key = hz ? "align" : "valign";
+  if (l[key] && FLIP_ALIGN[axis][l[key]]) m[key] = FLIP_ALIGN[axis][l[key]];
+  if (l.fill2 && l.gradient === (hz ? "horizontal" : "vertical")) { m.fill = l.fill2; m.fill2 = l.fill; }
+  if (l.type === "list" && hz && Array.isArray(l.columns)) {
+    // Spalten innerhalb der Zeile spiegeln; die Zeilen selbst bleiben in Lesereihenfolge
+    m.columns = l.columns.map((c) => mirrorLayer({ ...c, x: Number(c.x) || 0 }, "h", l.w, 0));
+  }
+  return m;
+}
+export function mirrorLayout(layout, axis) {
+  if (!layout || (axis !== "h" && axis !== "v")) return layout;
+  const W = layout.width, H = layout.height;
+  return { ...layout, mirrored: axis, layers: (layout.layers || []).map((l) => mirrorLayer(l, axis, W, H)) };
+}
+/** Achsen, in denen ein Layout gespiegelt verwendet werden darf: layout.mirror = "" | "h" | "v" | "hv". */
+export function mirrorAxes(layout) {
+  const m = (layout && layout.mirror) || "";
+  return ["h", "v"].filter((a) => m.includes(a));
+}
+/** Zufällige Variante: normal oder eine der erlaubten Spiegelungen. */
+export function randomMirror(layout) {
+  const axes = mirrorAxes(layout);
+  if (!axes.length) return layout;
+  const pick = ["", ...axes][Math.floor(Math.random() * (axes.length + 1))];
+  return pick ? mirrorLayout(layout, pick) : layout;
+}
+
+/**
  * Preload all images used by a slide.
  * ctx: {media: {media_id: url}}
  */
@@ -477,14 +522,19 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
   const ordered = resolveEffectLayers(combinedLayers(layout, overlays)).sort((a, b) => (a.type === "effect") - (b.type === "effect"));
   // „folgt auf Ebene“: rückt um den Platz nach oben, den die Ebene darüber nicht braucht (kürzerer Text,
   // keine Tags, kein Foto, ausgeblendet) – so bleiben Abstände in Textstapeln gleich
+  // Vertikal gespiegelt liegt die folgende Ebene oberhalb: sie rückt dann nach unten (gemessen an der Oberkante).
+  const up = layout.mirrored === "v";
   const ends = {};
+  const empty = (l) => (up ? l.y + l.h : l.y);
+  const used = (l, top, bottom) => (up ? Math.min(l.y + l.h, top) : Math.max(l.y, bottom));
   for (const l0 of ordered) {
     const ref = l0.follow && ends[l0.follow];
     const dy = ref ? ref.end - ref.box : 0;
     const l = dy ? { ...l0, y: l0.y + dy } : l0;
-    const end = { end: l.y + l.h, box: l0.y + l0.h }; // box: ursprüngliche Lage -> Verschiebungen addieren sich in Ketten
+    // box: ursprüngliche Lage -> Verschiebungen addieren sich in Ketten
+    const end = up ? { end: l.y, box: l0.y } : { end: l.y + l.h, box: l0.y + l0.h };
     ends[l0.id] = end;
-    if (!opts.showHidden && !layerVisible(l, data)) { end.end = l.y; continue; }
+    if (!opts.showHidden && !layerVisible(l, data)) { end.end = empty(l); continue; }
     ctx.save();
     ctx.globalAlpha = l.opacity === undefined || l.opacity === null ? 1 : Number(l.opacity);
     if (l.rotation) {
@@ -528,7 +578,7 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
           const url = l.source === "media" ? media[l.media_id] : data && data.image;
           const img = await loadImage(url);
           if (!img) {
-            end.end = l.y;
+            end.end = empty(l);
             if (opts.placeholders) {
               ctx.fillStyle = "rgba(128,128,128,0.35)";
               ctx.fillRect(l.x, l.y, l.w, l.h);
@@ -552,7 +602,7 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
           break;
         }
         case "qr":
-          if (!(await drawQRLayer(ctx, l, media, opts))) end.end = l.y;
+          if (!(await drawQRLayer(ctx, l, media, opts))) end.end = empty(l);
           break;
         case "video": {
           // Player: Loch in die Folie, das <video> liegt darunter (Ebenen darüber bleiben sichtbar).
@@ -580,13 +630,13 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
           break;
         }
         case "text":
-          end.end = Math.max(l.y, drawText(ctx, l, data));
+          { const b = drawText(ctx, l, data); end.end = used(l, contentTop, b); }
           break;
         case "list":
           drawList(ctx, l, data, opts);
           break;
         case "tags":
-          end.end = Math.max(l.y, drawTags(ctx, l, data, opts));
+          { const b = drawTags(ctx, l, data, opts); end.end = used(l, contentTop, b); }
           break;
       }
     } catch (e) {

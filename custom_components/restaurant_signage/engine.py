@@ -946,6 +946,8 @@ def build_playlist(
             "transition": base.get("transition") or "",
             "layout_src": layout_src,
             "layout_tags": sorted(layout_tags),
+            # automatische Layoutauswahl: der Player darf dafür freigegebene Layouts zufällig spiegeln
+            "auto": not force_layout and not (hl and hl.get("layout_id")) and not base.get("layout_id"),
             "event": {"title": hl.get("title", ""), "mode": hl.get("mode")} if hl else None,
         }
 
@@ -987,7 +989,7 @@ def build_playlist(
             for no, page in enumerate(pages, 1):
                 rows = [item_slide(i, {})["data"] for i in page]
                 out.append({
-                    "kind": "item", "item_id": "", "layouts": layouts,
+                    "kind": "item", "item_id": "", "layouts": layouts, "auto": not slide.get("layout_id"),
                     "data": {
                         "restaurant": settings.get("restaurant_name", ""), "name": cat.get("name", ""),
                         "category": cat.get("name", ""), "category_description": cat.get("description", ""),

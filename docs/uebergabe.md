@@ -106,6 +106,15 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   HA-Seitenleiste: eigener Eintrag „Druckkarten“. Gäste-Speisekarte mit eigenem Logo für den Dunkelmodus (Einstellungen > Gäste-Speisekarte,
   „Logo im Dunkelmodus“; <picture> mit prefers-color-scheme). Daten (18.12.): Dunkel-Logo = negativ transparent
   mit Bludenz, doppelte schwarze Krone im Papierkorb, Zelte 18 × 5,7 cm angelegt.
+  Druck-Einstellungen (Übersicht > „Einstellungen“, Modul print-settings.js, gespeichert in pd__settings):
+  Papierformate ändern/ausblenden/eigene anlegen (formats, fmtHidden; PRESETS wird per applyFormats aufgebaut),
+  Textstile je Format (fmtSty, im Dokument „Als Standard für dieses Format speichern“), Block-Vorlagen je Format
+  (A4 = allgemein, Grundlage der anderen), Standards neuer Dokumente (newDoc), Direkt-Druck-Übersicht, CMYK der
+  Palette (aus den Signage-Einstellungen hierher verschoben), Allergene (alg.on/fmt, Dokument d.alg, Block noAlg,
+  Datenfelder {allergen_legend_line} / {allergen_legend}). Layouts spiegeln: layout.mirror "h"/"v"/"hv" – der
+  Player spiegelt bei automatischer Layoutauswahl (Folie „auto“ aus engine.py) zufällig (render.js mirrorLayout:
+  Positionen, Ausrichtung, Verläufe, Drehung, Listen-Spalten; „folgt auf Ebene“ auch vertikal). Layout-Liste:
+  „Gespiegelte Kopie“, Layout-Editor: Vorschau „Ansicht: gespiegelt“.
 - b33: „Als PDF speichern“ schlägt den Dokumentnamen als Dateinamen vor (Titel auch auf der
   obersten HA-Seite gesetzt, der Editor läuft im iframe). Restliche feste Farben im Code (Handy-Akzent, Abzeichen, TV-Kennung) auf #005737 / #f9b304.
   Daten (18.12.): Schaukasten A0 mit offizieller Krone (Logo-Paket), Palette nur noch Logo-Farben,

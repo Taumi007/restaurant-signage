@@ -1,6 +1,6 @@
 // Layer based layout editor.
 import { FONT_WEIGHTS, h, field, text, num, sel, check, color, colorPopover, multiCheck, btn, iconBtn, icon, ii, I, clone, modal, contextMenu, tagInput, setDirty, FMT_FILTERS, fmtOk, isVector } from "./ui.js";
-import { renderLayout, renderToCanvas, FIELDS, loadFonts, categoryFields } from "./render.js";
+import { renderLayout, renderToCanvas, FIELDS, loadFonts, categoryFields, mirrorLayout } from "./render.js";
 import { usedTags } from "./tags.js";
 import { PRINT_SIZES, PRINT_DPI, printSizeKey, mm, toMm } from "./print-templates.js";
 import { qrPayload, qrSuggestions, QR_FIELDS } from "./qr.js";
@@ -111,6 +111,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   let propTab = "text";
   let sampleId = (app.data.items.find((i) => i.image_id) || app.data.items[0] || {}).id || "";
   let sampleHighlight = false;
+  let mirrorView = ""; // Vorschau gespiegelt ("h" / "v"); Ebenen sind dann nicht bearbeitbar
+  const shown = () => (mirrorView ? mirrorLayout(lay, mirrorView) : lay);
   let listCol = 0;           // selected column of a product list layer
   let snap = lay.purpose === "print" ? mm(0.5) : 10;
   let scale = 0.2;
@@ -316,7 +318,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         await renderLayout(ctx, base, sampleData(), app.mediaMap(), { placeholders: true, effects: false });
         ctx.restore();
       }
-      await renderLayout(ctx, lay, sampleData(), app.mediaMap(), { placeholders: true, effects: false, noClear: !!base });
+      await renderLayout(ctx, shown(), sampleData(), app.mediaMap(), { placeholders: true, effects: false, noClear: !!base });
+      overlay.style.display = mirrorView ? "none" : "";
       if (token !== renderToken) return;
       canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
       canvas.getContext("2d").drawImage(off, 0, 0);
@@ -326,7 +329,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
   // animated preview of effect layers (restarted only when they or the zoom change)
   function updateEffects() {
-    const layers = resolveEffectLayers(lay.layers).filter((l) => l.type === "effect" && l.visible !== false);
+    const layers = resolveEffectLayers(shown().layers).filter((l) => l.type === "effect" && l.visible !== false);
     const dpr = window.devicePixelRatio || 1;
     const key = JSON.stringify([layers, canvas.width, canvas.height]);
     if (key === fxKey) return;
@@ -1175,6 +1178,9 @@ export function layoutEditor(app, original, { onSave, onClose }) {
         pr ? null : check(lay, "enabled", ov ? "Aktiv" : "Aktiv (wird in der Zufallsauswahl verwendet)", { onChange: markDirty }),
         ov ? null : field("Gewichtung (Häufigkeit)", num(lay, "weight", { min: 1, onChange: () => { markDirty(); shareInfo(); } })),
         ov ? null : shareBox,
+        ["item", "highlight", "list"].includes(lay.purpose || "item") ? field("Auch gespiegelt verwenden (zufällig bei automatischer Layoutauswahl)", sel(lay, "mirror", [["", "Nein"], ["h", "Links ↔ rechts"], ["v", "Oben ↔ unten"], ["hv", "Beides"]], { onChange: () => { markDirty(); renderPreviewBar(); } })) : null,
+        ["item", "highlight", "list"].includes(lay.purpose || "item") ? h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } },
+          "Gespiegelt wird nur die Anordnung: Positionen, Textausrichtung und Verläufe. Fotos, Logos und Schrift bleiben unverändert. Feste Layouts in Präsentationen und Events werden nie gespiegelt.") : null,
         ov ? null : field("Anzeigen", sel(lay, "open_state", [["", "Immer"], ["open", "Nur während der Öffnungszeiten"], ["closed", "Nur außerhalb der Öffnungszeiten"]], { onChange: () => markDirty() })),
         ov ? null : field("Overlays (Deko von Kalender-Tags, z. B. Schneefall)", sel(lay, "overlays", [["", lay.purpose === "list" ? "Standard (bei Listen: ohne animierte Effekte)" : "Standard (anzeigen)"], ["all", "Anzeigen – inkl. animierter Effekte"], ["static", "Nur ohne animierte Effekte (kein Schneefall o. Ä.)"], ["none", "Nie anzeigen – auch wenn ein Event eines verlangt"]], { onChange: () => { markDirty(); scheduleRender(); } })),
         ov ? null : field("Nur für Typ (leer = alle)", multiCheck(lay.applies_to.types, [["food", "Speisen"], ["drink", "Getränke"]], (v) => { lay.applies_to.types = v; markDirty(); })),
@@ -1229,7 +1235,16 @@ export function layoutEditor(app, original, { onSave, onClose }) {
 
   const baseSel = h("select", { title: "Overlay-Vorschau über diesem Layout", onchange: (e) => { previewBaseId = e.target.value; scheduleRender(); } });
   const baseWrap = h("span", { class: "row", style: { gap: "6px" } }, h("span", { class: "muted" }, "über Layout:"), baseSel);
+  const mirrorSel = h("select", { title: "Vorschau der gespiegelten Variante (zum Bearbeiten wieder auf „normal“ stellen)",
+    onchange: (e) => { mirrorView = e.target.value; selIds = []; renderLayers(); scheduleRender(); } });
+  const mirrorWrap = h("span", { class: "row", style: { gap: "6px" } }, h("span", { class: "muted" }, "Ansicht:"), mirrorSel);
   function renderPreviewBar() {
+    const axes = ["h", "v"].filter((a) => (lay.mirror || "").includes(a));
+    if (mirrorView && !axes.includes(mirrorView)) { mirrorView = ""; scheduleRender(); }
+    mirrorSel.innerHTML = "";
+    mirrorSel.append(h("option", { value: "" }, "normal"), ...axes.map((a) => h("option", { value: a }, a === "h" ? "gespiegelt links ↔ rechts" : "gespiegelt oben ↔ unten")));
+    mirrorSel.value = mirrorView;
+    mirrorWrap.style.display = axes.length ? "" : "none";
     baseSel.innerHTML = "";
     baseSel.append(h("option", { value: "" }, "– ohne –"), ...baseChoices().map((x) => h("option", { value: x.id }, x.name)));
     baseSel.value = previewBaseId;
@@ -1237,7 +1252,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   }
   renderPreviewBar();
   const previewBar = h("div", { class: "row", style: { marginBottom: "8px", gap: "8px" } },
-    h("span", { class: "muted" }, "Vorschau mit:"), itemSel, baseWrap,
+    h("span", { class: "muted" }, "Vorschau mit:"), itemSel, baseWrap, mirrorWrap,
     check({ v: sampleHighlight }, "v", "als Aktion (−20 %)", { onChange: (v) => { sampleHighlight = v; scheduleRender(); } }),
     h("span", { class: "muted" }, "Raster"),
     h("select", { onchange: (e) => { snap = Number(e.target.value); } },

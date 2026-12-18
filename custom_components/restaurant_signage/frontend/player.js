@@ -1,5 +1,5 @@
 // Signage player – runs on the UniFi Display Cast (or any browser).
-import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers, overlaysFor, setOpening, layoutAllowedNow } from "./render.js";
+import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers, overlaysFor, setOpening, layoutAllowedNow, mirrorLayout, randomMirror } from "./render.js";
 import { runEffects, resolveEffectLayers } from "./effects.js";
 
 const API = window.SIGNAGE_API;
@@ -366,8 +366,15 @@ function hideCamera() {
   }, 1000);
 }
 
+// Bei automatischer Layoutauswahl (slide.auto) wird ein dafür freigegebenes Layout zufällig gespiegelt.
+// Beim Neuzeichnen derselben Folie (forced) bleibt die zuletzt gewählte Variante.
+let lastMirror = "";
 function pickLayout(slide, forced) {
-  if (forced && playlist.layouts[forced]) { lastLayout = forced; return playlist.layouts[forced]; }
+  if (forced && playlist.layouts[forced]) {
+    const keep = forced === lastLayout ? lastMirror : "";
+    lastLayout = forced; lastMirror = keep;
+    return keep ? mirrorLayout(playlist.layouts[forced], keep) : playlist.layouts[forced];
+  }
   const ids = (slide.layouts || []).filter((id) => layoutAllowedNow(playlist.layouts[id]));
   if (!ids.length) return null;
   const unique = [...new Set(ids)];
@@ -375,7 +382,9 @@ function pickLayout(slide, forced) {
   if (unique.length > 1 && lastLayout) pool = ids.filter((i) => i !== lastLayout);
   const id = pool[Math.floor(Math.random() * pool.length)];
   lastLayout = id;
-  return playlist.layouts[id];
+  const lay = slide.auto ? randomMirror(playlist.layouts[id]) : playlist.layouts[id];
+  lastMirror = (lay && lay.mirrored) || "";
+  return lay;
 }
 
 async function drawSlide(canvas, slide, forced) {

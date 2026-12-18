@@ -2,7 +2,7 @@
 // Ohne eigenen Zustand außer den gemeinsamen Objekten (DATA, DOCS, S …); der Editor selbst steht in print-editor.js.
 import { formatPrice, PRICE_FROM } from "./prices.js";
 import { tagKey, tagStyle, tagList, tagIconSvg } from "./tags.js";
-import { doc, ffCss, colorOf, tr, DATA, S, esc, oAttr, ROLES, swatch, fp, priceAt, fillVars, TX } from "./print-model.js";
+import { doc, ffCss, colorOf, tr, DATA, S, esc, oAttr, ROLES, swatch, fp, priceAt, fillVars, TX, PSET, algOn, algCodes } from "./print-model.js";
 
 export const TYPES = {
   free: { n: "Freie Fläche (Logo, Texte, Bilder)", i: "i-cover" },
@@ -60,7 +60,14 @@ function tagsHtml(b, it) {
   return h && tagRight(b) ? `<span class="tgs">${h}</span>` : h;
 }
 // Name mit Tags: rechtsbündig stehen sie vorne (float), damit sie in der ersten Zeile rechts landen
-export const nameTags = (b, it) => { const t = tagsHtml(b, it); return tagRight(b) ? t + esc(itemName(b, it)) : esc(itemName(b, it)) + t; };
+export const nameTags = (b, it) => { const t = tagsHtml(b, it), n = esc(itemName(b, it)) + algHtml(b, it); return tagRight(b) ? t + n : n + t; };
+// Allergen-Codes nach dem Namen (Druck-Einstellungen → Allergene, im Dokument überschreibbar; je Block ausblendbar)
+function algHtml(b, it) {
+  if (b.noAlg || !algOn(doc())) return "";
+  const c = algCodes(it);
+  if (!c.length) return "";
+  return (PSET.alg || {}).fmt === "paren" ? `<span class="alg p">(${c.join(", ")})</span>` : `<span class="alg">${c.join(",")}</span>`;
+}
 // Beschreibung, die nur einen freigegebenen Tag wiederholt (z. B. „Alkoholfrei“), entfällt
 export function descOf(b, it) {
   if (b.desc === "no") return "";
@@ -84,7 +91,8 @@ function nameCell(b, it) {
   const tag = tagsHtml(b, it), d = descOf(b, it);
   const o = b.ds || {}, dw = b.dpos === "inline" && b.dwrap !== false
     ? ` data-dw="1" data-bi="${o.indent != null && o.indent !== "" ? +o.indent : 0}" data-bt="${o.top != null && o.top !== "" ? +o.top : ""}"` : "";
-  return `<span class="nm${b.bold ? " b" : ""}">${tagRight(b) ? tag + esc(itemName(b, it)) : esc(itemName(b, it)) + tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dw}${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
+  const nm = esc(itemName(b, it)) + algHtml(b, it);
+  return `<span class="nm${b.bold ? " b" : ""}">${tagRight(b) ? tag + nm : nm + tag}${d ? `<span class="ds${b.dpos === "inline" ? "" : " bl"}"${dw}${dsStyle(b)}>${esc(d)}</span>` : ""}</span>`;
 }
 // Spaltenlinien der Preisliste: Standard an, nur zwischen Preisspalten, Akzentfarbe, 0,4 pt, vom Spaltenkopf bis zur letzten Zeile
 const VL0 = { on: true, mode: "prices", color: "green", w: 0.4, style: "solid", from: "head", ot: 0, ub: 0 };

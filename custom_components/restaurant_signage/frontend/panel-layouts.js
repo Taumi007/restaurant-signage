@@ -1,7 +1,7 @@
 // Restaurant Signage – Admin-Panel: Layouts: Übersicht, Import/Export, Vorschaubilder.
 // Methoden von SignagePanel (panel.js), dort per mixin() eingehängt – `this` ist das Panel.
 import { h, clone, iconBtn, I, withMenu, ii, lsGet, lsSet, icoBtn, btn, sel, modal } from "./ui.js";
-import { renderLayout } from "./render.js";
+import { renderLayout, mirrorLayout } from "./render.js";
 import { layoutEditor } from "./layout-editor.js";
 import { printTemplates, toMm } from "./print-templates.js";
 import { iconSvg } from "./panel-shared.js";
@@ -42,9 +42,16 @@ export class LayoutsPart {
     const sample = this.data.items.find((i) => i.image_id) || this.data.items[0];
     const content = h("div");
     const dup = async (lay) => { const c = clone(lay); delete c.id; c.name += " (Kopie)"; await this.save("layouts", c); this.render(); };
+    const dupMirror = async (lay, axis) => {
+      const c = clone(mirrorLayout(lay, axis)); delete c.id; delete c.mirrored;
+      c.name += axis === "h" ? " (gespiegelt)" : " (gespiegelt oben/unten)";
+      await this.save("layouts", c); this.render();
+    };
     const layMenu = (lay) => [
       ["Bearbeiten", () => this.openLayout(lay)],
       ["Duplizieren", () => dup(lay)],
+      ["Gespiegelte Kopie (links ↔ rechts)", () => dupMirror(lay, "h")],
+      ["Gespiegelte Kopie (oben ↔ unten)", () => dupMirror(lay, "v")],
       ["In Ordner verschieben …", () => this.moveLayoutDialog(lay, rerender)],
       ["Exportieren …", () => this.exportLayouts([lay])],
       "-",

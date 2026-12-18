@@ -85,20 +85,21 @@ export const fillVars = (t) => {
   const str = String(t || "");
   if (!str.includes("{")) return str;
   let hv = null;
-  return str.replace(/\{([a-z_]+)\}/g, (m, k) => k === "stand" ? dateTxt(S.date) : k === "heute" ? dateTxt(today()) : VARS.includes(k) ? (hv = hv || hourVars())[k] : m);
+  return str.replace(/\{([a-z_]+)\}/g, (m, k) => k === "stand" ? dateTxt(S.date) : k === "heute" ? dateTxt(today()) : VARS.includes(k) ? (hv = hv || hourVars())[k]
+    : k === "allergen_legend" ? algLegend(false) : k === "allergen_legend_line" ? algLegend(true) : m);
 };
 export const TX = (o) => fillVars(T(o));
 const VAR_OPTS = [
   ["stand", "Stand (Datum „Preise gültig am“)"], ["heute", "Heute (Tag des Drucks)"],
   ["opening_hours_line", "Öffnungszeiten (eine Zeile je Tagesgruppe)"], ["opening_hours", "Öffnungszeiten (Tage, darunter Zeiten)"],
   ["opening_hours_compact", "Öffnungszeiten (kompakt)"], ["special_days", "Sondertage (Liste)"], ["special_days_with_notes", "Sondertage mit Grund (Liste)"],
-  ["restaurant", "Restaurantname"],
+  ["restaurant", "Restaurantname"], ["allergen_legend_line", "Allergen-Legende (fortlaufend)"], ["allergen_legend", "Allergen-Legende (eine Zeile je Allergen)"],
 ];
 export const VAR_BTNS = `<label class="f"><span>Datenfeld einfügen</span><select data-insvar><option value="">+ Datenfeld einfügen …</option>${VAR_OPTS.map(([k, n]) => `<option value="${k}">${n}  {${k}}</option>`).join("")}</select></label>
   <p class="hint">Datenfelder werden beim Anzeigen und Drucken ersetzt. Öffnungszeiten und Sondertage kommen aus Signage → Einstellungen → Öffnungszeiten und ändern sich dort automatisch mit – auf English in englischer Sprache.</p>`;
 // Datenfeld ans Textende setzen; mehrzeilige Felder (Öffnungszeiten, Sondertage) in eine eigene Zeile
 export function insVar(o, k) {
-  const v = `{${k}}`, nl = /^(opening|special)/.test(k);
+  const v = `{${k}}`, nl = /^(opening|special|allergen)/.test(k);
   o.text = o.text || { de: "", en: "" };
   for (const l of ["de", "en"]) if (l === "de" || o.text.en) { const cur = (o.text[l] || "").replace(/\s*$/, ""); o.text[l] = cur ? cur + (nl ? "\n" : " ") + v : v; }
 }
@@ -149,6 +150,8 @@ export const PRESETS = {
   tent: { n: "Tischaufsteller-Karten 12 × 10 cm (2 je A4)", w: 210, h: 297, cols: 1, margin: { t: 10, r: 10, b: 10, l: 10 }, scale: 1 },
   own: { n: "Eigenes Format …", w: 200, h: 200, cols: 1, margin: { t: 12, r: 12, b: 12, l: 12 }, scale: .8 },
 };
+// eingebaute Formate (unverändert); wirksam sind PRESETS = eingebaut + Änderungen + eigene Formate aus den Druck-Einstellungen
+export const BUILTIN_FMT = JSON.parse(JSON.stringify(PRESETS));
 export const newId = (p) => p + Math.random().toString(36).slice(2, 9);
 export const PB = () => ({ t: "break", k: "page" }), CB = () => ({ t: "break", k: "col" });
 export function numberIds(d) { d.blocks.forEach((b) => { b.id = b.id || newId("b"); (b.els || []).forEach((e) => { e.id = e.id || newId("e"); }); }); }
@@ -167,7 +170,7 @@ const OPTS = {
   vl: { on: "on", mode: "str", color: "str", w: "num", style: "str", from: "str", ot: "num", ub: "num", dx: "num" },
   mg: "on", ca: "on", cwMin: "num", cwMax: "num", cg: "num", sp: "num", dwrap: "on",
   rh: "num", bg: "str", ac: "str", side: "str", iw: "num", fs: "num", fsC: "num", fsD: "num", fsP: "num", noCat: "bool", gap: "num",
-  tsty: "str", tfs: "num", tfont: "str", tcol: "str",
+  tsty: "str", tfs: "num", tfont: "str", tcol: "str", noAlg: "bool",
 };
 export const TPL_KEYS = Object.keys(OPTS);
 // Beim Überschreiben (Auf Standard, Vorlage auf alle, Format übertragen) bleibt die Breite immer, wie sie ist –
@@ -250,7 +253,7 @@ export function dsFields(o, sc) {
 }
 // Block-Vorlagen je Format: A4 hoch und quer teilen sich einen Satz (SET.templates, wie bisher),
 // jedes andere Format hat einen eigenen (SET.fmtTpl[preset]). Eingebauter Standard: A4-Werte, umgerechnet.
-const fmtGroup = (pk) => !pk || pk === "a4p" || pk === "a4l2" || !PRESETS[pk] ? "a4" : pk;
+export const fmtGroup = (pk) => !pk || pk === "a4p" || pk === "a4l2" || !PRESETS[pk] ? "a4" : pk;
 export const fmtName = (g) => g === "a4" ? "A4 (hoch und quer)" : PRESETS[g].n;
 export const curFmt = () => fmtGroup(doc()?.preset);
 const SCALE_K = new Set(["im", "box", "size", "indent", "top", "sg", "gap", "rh"]);
@@ -279,3 +282,33 @@ export const dropNulls = (o) => { for (const k of Object.keys(o)) if (o[k] === n
 // ----- Rückgängig / Wiederholen: Schnappschüsse je Dokument, nachdem eine Änderung zur Ruhe gekommen ist
 export const HIST = {};
 export const hist = (id = S.doc) => HIST[id] || (HIST[id] = { u: [JSON.stringify(DOCS[id])], r: [] });
+
+// ----- Druck-Einstellungen (Eintrag pd__settings in print_docs) – ein gemeinsames Objekt für Editor und Blöcke.
+// templates / fmtTpl: Block-Vorlagen · fmtSty: Textstile je Format · formats: geänderte und eigene Papierformate
+// fmtHidden: im Auswahlmenü ausgeblendete Formate · newDoc: Standards neuer Dokumente · alg: Allergene · direct: Direkt-Druck
+export const PSET = { id: SID, kind: "settings", templates: {} };
+/** PRESETS aus den eingebauten Formaten und den Druck-Einstellungen neu aufbauen (Reihenfolge: eingebaut, eigene, „Eigenes Format …“). */
+export function applyFormats() {
+  const own = PSET.formats || {};
+  for (const k of Object.keys(PRESETS)) delete PRESETS[k];
+  for (const [k, p] of Object.entries(BUILTIN_FMT)) if (k !== "own") PRESETS[k] = { ...clone(p), ...clone(own[k] || {}), builtin: true };
+  for (const [k, p] of Object.entries(own)) if (!BUILTIN_FMT[k] && p && +p.w && +p.h) PRESETS[k] = { cols: 1, colGap: 8, margin: { t: 12, r: 12, b: 12, l: 12 }, scale: 1, ...clone(p) };
+  PRESETS.own = clone(BUILTIN_FMT.own);
+}
+/** Formate für Auswahlmenüs: ohne ausgeblendete (das aktuelle bleibt immer wählbar). */
+export const fmtChoices = (cur) => Object.entries(PRESETS).filter(([k]) => k === cur || !(PSET.fmtHidden || []).includes(k));
+
+// ----- Allergene (Codes A–R nach österreichischer Allergeninformationsverordnung, wie in der Gäste-Speisekarte)
+export const ALG = {
+  de: { A: "Glutenhaltiges Getreide", B: "Krebstiere", C: "Eier", D: "Fisch", E: "Erdnüsse", F: "Soja", G: "Milch / Laktose", H: "Schalenfrüchte",
+    L: "Sellerie", M: "Senf", N: "Sesam", O: "Sulfite", P: "Lupinen", R: "Weichtiere" },
+  en: { A: "Cereals containing gluten", B: "Crustaceans", C: "Eggs", D: "Fish", E: "Peanuts", F: "Soy", G: "Milk / lactose", H: "Tree nuts",
+    L: "Celery", M: "Mustard", N: "Sesame", O: "Sulphites", P: "Lupin", R: "Molluscs" },
+};
+/** Allergene drucken? Dokument (d.alg "on"/"off") vor Druck-Einstellungen (alg.on). */
+export const algOn = (d) => (d && d.alg ? d.alg === "on" : !!(PSET.alg && PSET.alg.on));
+export const algCodes = (it) => !it || it.allergens_none ? [] : [...new Set(String(it.allergens || "").split(/[,;\s]+/).map((x) => x.trim().toUpperCase()).filter((x) => ALG.de[x]))];
+function algLegend(line) {
+  const L = ALG[S.lang === "en" ? "en" : "de"], parts = Object.entries(L).map(([k, v]) => `${k} ${v}`);
+  return line ? parts.join(" · ") : parts.join("\n");
+}
