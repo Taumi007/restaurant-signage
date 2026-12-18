@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b31** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b31** (b32 vorbereitet, noch nicht freigegeben) (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,9 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b32: CMYK-Umwandlung kann Chromes Verläufe mit Transparenz (PDF-Funktion Typ 4, z. B. Foto -> Grün im
+  Highlight-Block): werden ausgewertet und als CMYK-Stützwerte abgetastet, Palettenfarben exakt. Vorher blieben
+  sie RGB, in der Druckerei entstand dadurch ein helleres Grün und eine harte Kante zur Fläche.
 - b31: Medienauswahl mit Format-Filter „Vektor (SVG) | Pixel | Alle“ (Panel, Layout-Editor bei festen Dateien,
   Druckeditor); Vorauswahl Vektor, sobald SVG-Dateien vorhanden sind. Gäste-Speisekarte in Hausfarben
   (#005737 / #f9b304). Daten (17.12.): TV- und Drucklayouts auf SVG-Logos und Hausfarben umgestellt,

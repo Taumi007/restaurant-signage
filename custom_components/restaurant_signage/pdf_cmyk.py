@@ -15,6 +15,7 @@ Unbuntaufbau (GCR) – höchstens 300 % Gesamtfarbauftrag. Ein ICC-Profil wird n
 from __future__ import annotations
 
 import io
+import math
 import zlib
 from dataclasses import dataclass, field
 from typing import Any
@@ -85,6 +86,106 @@ def _image_rgb_to_cmyk(raw: bytes) -> bytes:
     cmy[k >= 1.0] = 0.0
     out = np.concatenate([cmy, k[:, None]], axis=1)
     return (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes()
+
+
+# ---------------------------------------------------------------- PostScript-Rechenfunktionen (Typ 4)
+# Chrome schreibt Verläufe mit Transparenz (z. B. Foto -> Hintergrundfarbe) als Typ-4-Funktion: die Farbe
+# wird vormultipliziert und wieder durch Alpha geteilt. Hier ausgewertet und als CMYK-Stützwerte abgetastet.
+_PS_ARITH = {
+    "add": lambda a, b: a + b, "sub": lambda a, b: a - b, "mul": lambda a, b: a * b,
+    "div": lambda a, b: a / b if b else 0.0, "idiv": lambda a, b: int(a / b) if b else 0,
+    "mod": lambda a, b: int(math.fmod(a, b)) if b else 0, "exp": lambda a, b: a ** b if a or b > 0 else 0.0,
+    "atan": lambda a, b: math.degrees(math.atan2(a, b)) % 360,
+    "eq": lambda a, b: a == b, "ne": lambda a, b: a != b, "gt": lambda a, b: a > b, "ge": lambda a, b: a >= b,
+    "lt": lambda a, b: a < b, "le": lambda a, b: a <= b, "bitshift": lambda a, b: a << b if b >= 0 else a >> -b,
+}
+_PS_UNARY = {
+    "abs": abs, "neg": lambda a: -a, "ceiling": math.ceil, "floor": math.floor, "round": lambda a: math.floor(a + 0.5),
+    "truncate": math.trunc, "cvi": int, "cvr": float, "sqrt": lambda a: math.sqrt(max(a, 0.0)),
+    "sin": lambda a: math.sin(math.radians(a)), "cos": lambda a: math.cos(math.radians(a)),
+    "ln": lambda a: math.log(a) if a > 0 else -1e30, "log": lambda a: math.log10(a) if a > 0 else -1e30,
+}
+
+
+def _ps_parse(code: str) -> list[Any]:
+    """'{ ... }' -> verschachtelte Liste aus Zahlen, Operatoren (str) und Blöcken (list)."""
+    toks = code.replace("{", " { ").replace("}", " } ").split()
+    pos = 0
+
+    def block() -> list[Any]:
+        nonlocal pos
+        out: list[Any] = []
+        while pos < len(toks):
+            t = toks[pos]
+            pos += 1
+            if t == "{":
+                out.append(block())
+            elif t == "}":
+                return out
+            elif t in ("true", "false"):
+                out.append(t == "true")
+            else:
+                try:
+                    out.append(float(t) if any(c in t for c in ".eE") else int(t))
+                except ValueError:
+                    out.append(t)
+        return out
+
+    prog = block()
+    return prog[0] if len(prog) == 1 and isinstance(prog[0], list) else prog
+
+
+def _ps_run(prog: list[Any], st: list[Any]) -> None:
+    for t in prog:
+        if isinstance(t, (list, bool, int, float)):
+            st.append(t)
+        elif t in _PS_ARITH:
+            b, a = st.pop(), st.pop()
+            st.append(_PS_ARITH[t](a, b))
+        elif t in _PS_UNARY:
+            st.append(_PS_UNARY[t](st.pop()))
+        elif t in ("and", "or", "xor"):
+            b, a = st.pop(), st.pop()
+            if isinstance(a, bool):
+                st.append({"and": a and b, "or": a or b, "xor": a != b}[t])
+            else:
+                st.append({"and": a & b, "or": a | b, "xor": a ^ b}[t])
+        elif t == "not":
+            a = st.pop()
+            st.append(not a if isinstance(a, bool) else ~a)
+        elif t == "if":
+            body, cond = st.pop(), st.pop()
+            if cond:
+                _ps_run(body, st)
+        elif t == "ifelse":
+            b2, b1, cond = st.pop(), st.pop(), st.pop()
+            _ps_run(b1 if cond else b2, st)
+        elif t == "pop":
+            st.pop()
+        elif t == "dup":
+            st.append(st[-1])
+        elif t == "exch":
+            st[-1], st[-2] = st[-2], st[-1]
+        elif t == "copy":
+            n = int(st.pop())
+            if n:
+                st.extend(st[-n:])
+        elif t == "index":
+            st.append(st[-1 - int(st.pop())])
+        elif t == "roll":
+            j, n = int(st.pop()), int(st.pop())
+            if n:
+                seg = st[-n:]
+                j %= n
+                st[-n:] = seg[-j:] + seg[:-j] if j else seg
+        else:
+            raise ValueError(f"PostScript-Operator {t!r} unbekannt")
+
+
+def ps_eval(prog: list[Any], inputs: list[float], n_out: int) -> list[float]:
+    st: list[Any] = list(inputs)
+    _ps_run(prog, st)
+    return [float(v) for v in st[-n_out:]]
 
 
 @dataclass
@@ -291,6 +392,12 @@ class _Converter:
             self.rep.warn("Ein Verlauf ohne Funktion (Gitter) blieb RGB.")
             return
         fns = fn if isinstance(fn, list) else [fn]
+        if not isinstance(fn, list) and int(fn.get_object().get("/FunctionType", -1)) == 4:
+            sampled = self.sample_ps(fn.get_object())
+            if sampled is None:
+                return
+            sh[NameObject("/Function")] = sampled
+            fns = []
         if isinstance(fn, list):
             self.rep.warn("Ein Verlauf mit getrennten Farbfunktionen blieb RGB.")
             return
@@ -301,6 +408,57 @@ class _Converter:
         if bg is not None and len(bg) == 3:
             sh[NameObject("/Background")] = ArrayObject(self.cmyk(bg))
         self.rep.shadings += 1
+
+    PS_SAMPLES_1D = 1024
+    PS_SAMPLES_2D = 160
+
+    def sample_ps(self, fn: Any) -> Any:
+        """Typ-4-Funktion (RGB) -> Abtastfunktion Typ 0 mit CMYK-Werten; None, wenn nicht auswertbar."""
+        from pypdf.generic import ArrayObject, DecodedStreamObject, NameObject, NumberObject
+
+        dom = [float(v) for v in fn.get("/Domain", [])]
+        rng = fn.get("/Range", [])
+        n_in = len(dom) // 2
+        if n_in not in (1, 2) or len(rng) != 6:
+            self.rep.warn("Ein Verlauf mit einer besonderen Farbfunktion blieb RGB.")
+            return None
+        try:
+            prog = _ps_parse(fn.get_data().decode("latin-1"))
+
+            def at(*xs: float) -> tuple:
+                return rgb_to_cmyk(*ps_eval(prog, list(xs), 3), table=self.table)
+
+            def axis(i: int, n: int) -> list[float]:
+                a, b = dom[2 * i], dom[2 * i + 1]
+                return [a + (b - a) * k / (n - 1) for k in range(n)]
+
+            if n_in == 1:
+                xs = axis(0, self.PS_SAMPLES_1D)
+                vals, size = [at(x) for x in xs], [len(xs)]
+            else:
+                # hängt die Farbe nur von einer Eingabe ab (lineare Verläufe), genügt dort eine feine Achse
+                probe0 = axis(0, 9)
+                probe1 = axis(1, 9)
+                dep0 = any(at(x, probe1[0]) != at(probe0[0], probe1[0]) for x in probe0)
+                dep1 = any(at(probe0[4], y) != at(probe0[4], probe1[0]) for y in probe1) or any(
+                    at(probe0[k], probe1[0]) != at(probe0[k], probe1[-1]) for k in range(9))
+                n0 = self.PS_SAMPLES_1D if dep0 and not dep1 else (self.PS_SAMPLES_2D if dep0 else 2)
+                n1 = self.PS_SAMPLES_1D if dep1 and not dep0 else (self.PS_SAMPLES_2D if dep1 else 2)
+                xs, ys = axis(0, n0), axis(1, n1)
+                vals, size = [at(x, y) for y in ys for x in xs], [n0, n1]
+        except Exception:  # noqa: BLE001 – unbekannte Konstrukte: lieber RGB lassen als falsch umrechnen
+            self.rep.warn("Ein Verlauf mit einer besonderen Farbfunktion blieb RGB.")
+            return None
+        out = DecodedStreamObject()
+        out.set_data(bytes(max(0, min(255, round(v * 255))) for c in vals for v in c))
+        out[NameObject("/FunctionType")] = NumberObject(0)
+        out[NameObject("/Domain")] = ArrayObject(list(fn["/Domain"]))
+        out[NameObject("/Range")] = ArrayObject([NumberObject(v) for v in (0, 1, 0, 1, 0, 1, 0, 1)])
+        out[NameObject("/Size")] = ArrayObject([NumberObject(n) for n in size])
+        out[NameObject("/BitsPerSample")] = NumberObject(8)
+        out = out.flate_encode()
+        self.rep.colors += 1
+        return self.w._add_object(out)  # noqa: SLF001
 
     def function(self, fn: Any) -> bool:
         from pypdf.generic import ArrayObject, NameObject, NumberObject
