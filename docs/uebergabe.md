@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b31** (b32 vorbereitet, noch nicht freigegeben) (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b32** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
