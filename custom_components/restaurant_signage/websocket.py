@@ -6,7 +6,10 @@ All commands are admin-only. Send them e.g. via ha-mcp:
 
 from __future__ import annotations
 
+import base64
+import io
 import os
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -29,7 +32,7 @@ def async_register(hass: HomeAssistant) -> None:
     """Register all commands (once per HA run)."""
     for handler in (
         ws_help, ws_data, ws_upsert, ws_delete, ws_settings, ws_files, ws_import, ws_assign,
-        ws_preview, ws_pdf, ws_action, ws_subscribe,
+        ws_preview, ws_pdf, ws_action, ws_subscribe, ws_print_thumb, ws_print_thumbs,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -57,6 +60,8 @@ def ws_help(hass, connection, msg) -> None:
             "pdf": "{path, pages?: '1-3', images?: bool, min_size?, import_images?: bool, kind?} → Text (+ eingebettete Bilder)",
             "subscribe": "{} → Ereignis {version} bei jeder Datenänderung (Druck-Editor: Live-Aktualisierung)",
             "action": "{action: reload|apply_schedule|message|group_power|all_power, ...}",
+            "print_thumb": "{doc_id, image: data-URL} → Vorschaubild eines Druckdokuments speichern",
+            "print_thumbs": "{} → {doc_id: version} der vorhandenen Vorschaubilder (media/printthumbs/<id>.webp)",
         },
         "collections": list(COLLECTIONS),
     })
@@ -377,3 +382,77 @@ async def ws_action(hass, connection, msg) -> None:
     elif action == "all_power":
         await sig.async_set_all_power(bool(msg.get("on")))
     connection.send_result(msg["id"], sig.status())
+
+
+# ---------------------------------------------------------------------------- print editor thumbnails
+PRINT_THUMB_DIR = "printthumbs"  # below the media folder -> /restaurant_signage_media/printthumbs/<doc id>.webp
+_DOC_ID = re.compile(r"^pd_[A-Za-z0-9_-]{1,40}$")
+PRINT_THUMB_MAX = 480  # px, long edge
+
+
+def _print_thumb_dir(hass) -> str:
+    return os.path.join(_sig(hass).media_dir, PRINT_THUMB_DIR)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/print_thumb",
+    vol.Required("doc_id"): str,
+    vol.Required("image"): str,  # data:-URL or base64 (JPEG/PNG/WebP), first page of the document
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_print_thumb(hass, connection, msg) -> None:
+    """Store the preview image of a print document (shown in the print editor overview)."""
+    doc_id = msg["doc_id"]
+    if not _DOC_ID.match(doc_id):
+        _err(connection, msg, "invalid", "Ungültige Dokument-ID")
+        return
+    raw = msg["image"].split(",", 1)[-1]
+    if len(raw) > 4_000_000:
+        _err(connection, msg, "too_large", "Vorschaubild zu groß")
+        return
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except ValueError as err:
+        _err(connection, msg, "invalid", err)
+        return
+    directory = _print_thumb_dir(hass)
+
+    def save() -> float:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as img:
+            img = img.convert("RGB")
+            img.thumbnail((PRINT_THUMB_MAX, PRINT_THUMB_MAX))
+            os.makedirs(directory, exist_ok=True)
+            path = os.path.join(directory, f"{doc_id}.webp")
+            img.save(path + ".tmp", "WEBP", quality=78, method=4)
+            os.replace(path + ".tmp", path)
+            return os.path.getmtime(path)
+
+    try:
+        mtime = await hass.async_add_executor_job(save)
+    except Exception as err:  # noqa: BLE001 – kaputtes Bild: Fehler an den Editor
+        _err(connection, msg, "invalid", err)
+        return
+    connection.send_result(msg["id"], {"doc_id": doc_id, "v": int(mtime)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/print_thumbs"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_print_thumbs(hass, connection, msg) -> None:
+    """Which documents have a preview image: {doc id: version (mtime)}."""
+    directory = _print_thumb_dir(hass)
+
+    def scan() -> dict[str, int]:
+        out: dict[str, int] = {}
+        try:
+            for name in os.listdir(directory):
+                if name.endswith(".webp") and _DOC_ID.match(name[:-5]):
+                    out[name[:-5]] = int(os.path.getmtime(os.path.join(directory, name)))
+        except FileNotFoundError:
+            pass
+        return out
+
+    connection.send_result(msg["id"], await hass.async_add_executor_job(scan))

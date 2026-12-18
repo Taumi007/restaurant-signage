@@ -202,9 +202,12 @@ export function futureDates(n = 3) {
   return [...set].sort().slice(0, n);
 }
 export const docInfo = (d) => `${PRESETS[d.preset]?.n || "Eigenes Format"} · ${d.w} × ${d.h} mm${d.cols > 1 ? ` · ${d.cols} Spalten` : ""}`;
-export function thumb(d) {
-  const f = Math.min(150 / d.h, 200 / d.w);
-  return `<div class="pg" style="width:${Math.round(d.w * f)}px;height:${Math.round(d.h * f)}px;grid-template-columns:repeat(${d.cols},1fr)">${"<i></i>".repeat(d.cols)}</div>`;
+// Vorschaubilder der Übersicht: {Dokument-ID: Version}; Bild unter media/printthumbs/<id>.webp
+export const PTHUMB = {};
+export function thumb(d, maxW = 200, maxH = 150) {
+  const f = Math.min(maxH / d.h, maxW / d.w), w = Math.round(d.w * f), h = Math.round(d.h * f);
+  if (PTHUMB[d.id]) return `<img class="pg" loading="lazy" alt="" style="width:${w}px;height:${h}px" src="${MEDIA_URL}/printthumbs/${encodeURIComponent(d.id)}.webp?v=${PTHUMB[d.id]}">`;
+  return `<div class="pg" style="width:${w}px;height:${h}px;grid-template-columns:repeat(${d.cols},1fr)">${"<i></i>".repeat(d.cols)}</div>`;
 }
 export const normF = (p) => String(p || "").split("/").map((x) => x.trim()).filter(Boolean).join("/");
 export const fParent = (p) => { const i = p.lastIndexOf("/"); return i < 0 ? "" : p.slice(0, i); };

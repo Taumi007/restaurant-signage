@@ -2,14 +2,14 @@
 // Eigenes HA-Panel ohne Seitenleisten-Eintrag, läuft in einem iframe (embed_iframe) -> eigenes Dokument:
 // globale Styles, @page und window.print() betreffen nur die Karte. Daten live über restaurant_signage/subscribe.
 import { englishItemFields, categoryFields, renderToCanvas, loadFonts } from "./render.js";
-import { buildPdf, mediaTypeLabel, sourceLabel, COLOR_DE, SIDES_DE } from "./print-direct.js";
+import { buildPdf, rasterPage, fontCss as embedFontCss, mediaTypeLabel, sourceLabel, COLOR_DE, SIDES_DE } from "./print-direct.js";
 import { qrSvg, qrPayload, qrLabel, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { formatPrice, PRICE_FROM } from "./prices.js";
 import { usedTags, tagKey, tagItems, tagStyle, tagIconSvg, tagList } from "./tags.js";
 import { CSS, SYMBOLS, MARKUP } from "./print-ui.js";
 import { RO, S, RO_KEY, today, DATA, mediaUrl, wNum, WN, doc, TX_PROPS, STY, TXS, clone, st, PRESETS, newId, PB, numberIds, itemsOf, firstLogo, r5, SID, curFmt, DEF_TPL, scaleTpl, TPL_OVR, TPL_KEYS, pending, saveUi, hist, DOCS, payload, SRV_KEYS, esc, active, tr, T, norm, priceAt, fp, TX, oSel, HALF, oChk, colorOf, ffCss, fillVars, colorCss, missingEn, changedAt, fmtDate, VAR_BTNS, TPL_TYPES, dsFields, tagxFields, ROLES, oAttr, swatch, fmtN, bindOpts, insVar, fmtName, HIST, thumbUrl, CB, srvKeys, dropNulls, VIEW_ID } from "./print-model.js";
 import { LISTS, layById, descOf, nameTags, priceTable, txtCss, renderTent, hlv, fontCss, hlTags, hlPrice, tileBase, TILES, tileMm, PREVIEW_DPI, printLays, imOf, blkStyle, layout, alignCols, wrapDesc, drawVLines, GSEL, TYPES, tentTexts, TXT_T, ptFields, docTags, tentTag } from "./print-blocks.js";
-import { num, isLight, PXMM, findEl, syncZoom, elIcon, SECS, LAY, applyLayout, tidy, hexRow, delBtn, catOptions, tentPanel, itemOptions, boxSec, hlOpts, imBlock, colorPick, DIRECT_DEFAULT, DIRECT_KEYS, FALLBACK, SUPKEY, LABEL, fontList, docFileName, fitsPrinter, printerState, boxFields, setPath, rgbOf, parseColor, tplNorm, sameV, TPL_LABEL, tplVal, insertAt, EL_FMT, BLK_ANY, pickFmt, ciCmp, normF, fLabel, docInfo, futureDates, fParent, setDocFolder, fName, docsIn, fopen, FOPEN_KEY, thumb } from "./print-tools.js";
+import { num, isLight, PXMM, findEl, syncZoom, elIcon, SECS, LAY, applyLayout, tidy, hexRow, delBtn, catOptions, tentPanel, itemOptions, boxSec, hlOpts, imBlock, colorPick, DIRECT_DEFAULT, DIRECT_KEYS, FALLBACK, SUPKEY, LABEL, fontList, docFileName, fitsPrinter, printerState, boxFields, setPath, rgbOf, parseColor, tplNorm, sameV, TPL_LABEL, tplVal, insertAt, EL_FMT, BLK_ANY, pickFmt, ciCmp, normF, fLabel, docInfo, futureDates, fParent, setDocFolder, fName, docsIn, fopen, FOPEN_KEY, thumb, PTHUMB } from "./print-tools.js";
 import { API, ORIGINAL_URL } from "./urls.js";
 
 const MM = 96 / 25.4;
@@ -177,12 +177,47 @@ function startEditor(host, getHass) {
     return b;
   }
 
+  /* ---------- Vorschaubilder der Übersicht: erste Seite, beim Verlassen eines geänderten Dokuments ---------- */
+  const thumbDirty = new Set();
+  let thumbsLoaded = false;
+  async function loadThumbs() {
+    try { Object.assign(PTHUMB, await ws({ type: "restaurant_signage/print_thumbs" })); thumbsLoaded = true; } catch (e) { /* ohne Vorschauen */ }
+  }
+  async function captureThumb(id) {
+    const d = DOCS[id], page = document.querySelector("#pages .page"), app = document.getElementById("app");
+    if (!d || !page) return;
+    const wasDark = desk.classList.contains("dark");
+    app.classList.add("behind"); desk.classList.remove("dark"); host.classList.add("rasterize");
+    try {
+      if (document.fonts) await document.fonts.ready;
+      const dpi = Math.min(96, (480 * 25.4) / Math.max(d.w, d.h));
+      const c = await rasterPage(page, d.w, d.h, dpi, await embedFontCss(fontList(), [page]));
+      const res = await ws({ type: "restaurant_signage/print_thumb", doc_id: id, image: c.toDataURL("image/jpeg", 0.85) });
+      c.width = c.height = 0;
+      PTHUMB[id] = res.v; thumbDirty.delete(id);
+    } catch (e) { console.warn("Vorschaubild", e); }
+    finally { host.classList.remove("rasterize"); if (wasDark) desk.classList.add("dark"); app.classList.remove("behind"); }
+  }
+  // zurück zur Übersicht: Übersicht sofort zeigen, die Seite dahinter für das Vorschaubild rastern
+  async function leaveDoc() {
+    const id = S.doc, app = document.getElementById("app");
+    const need = !RO && DOCS[id] && (thumbDirty.has(id) || (thumbsLoaded && !PTHUMB[id]));
+    const job = need ? captureThumb(id) : null;
+    showView("home");
+    if (!job) return;
+    app.hidden = false;
+    await job;
+    if (S.view === "home") app.hidden = true;
+    renderGrid();
+  }
+
   let saveTimer = null, saveState = "ok";
   function saveSettings() { if (RO) return; pending.add(SID); setStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); }
   function save() {
     saveUi();
     if (RO || !S.doc) return;
     pending.add(S.doc);
+    thumbDirty.add(S.doc);
     setStatus("dirty");
     hist(); clearTimeout(histTimer); histTimer = setTimeout(checkpoint, 400); undoBtns();
     clearTimeout(saveTimer);
@@ -1937,7 +1972,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       const opt = (x) => `<option value="${esc(x.id)}"${x.id === d.id ? " selected" : ""}>${esc(x.name)}</option>`;
       document.getElementById("docTitle").innerHTML = `<select id="roDoc" aria-label="Dokument">${[...grp].map(([f, xs]) => f ? `<optgroup label="${esc(f)}">${xs.map(opt).join("")}</optgroup>` : xs.map(opt).join("")).join("")}</select>`;
       document.documentElement.dataset.theme = S.mode === "dark" ? "dark" : "light";
-    } else document.getElementById("docTitle").innerHTML = `<span>${esc(d.name)}</span><small>${esc(docInfo(d))}</small>`;
+    } else document.getElementById("docTitle").innerHTML = `<span title="${esc(d.name)}">${esc(d.name)}</span><small>${esc(docInfo(d))}</small>`;
     document.getElementById("directBtn").style.display = d.direct && d.direct.on ? "" : "none";
   }
   // Preise gültig am: Heute, die nächsten geplanten Preisänderungen und ein Kalender
@@ -2096,10 +2131,12 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     el.innerHTML = `${parts.length ? `<div class="crumbs"><a data-c="">Alle Dokumente</a>${parts.map((n, i) => `<span>›</span><a data-c="${esc(parts.slice(0, i + 1).join("/"))}">${esc(n)}</a>`).join("")}</div>` : ""}
       <h2><svg class="i"><use href="#${parts.length ? "i-folder" : "i-grid"}"/></svg>${esc(parts.length ? parts[parts.length - 1] : "Alle Dokumente")}</h2>
       <input type="search" id="hq" placeholder="Suchen (Name, Ordner) …" value="${esc(S.hq || "")}">
+      <div class="seg" id="hView" title="Ansicht"><button data-v="list"${hview === "list" ? ' class="on"' : ""}><svg class="i s"><use href="#i-list"/></svg>Liste</button><button data-v="grid"${hview === "grid" ? ' class="on"' : ""}><svg class="i s"><use href="#i-grid"/></svg>Kacheln</button></div>
       <button class="btn" id="hNewF"><svg class="i s"><use href="#i-fplus"/></svg>Neuer Ordner</button>
       ${parts.length ? `<button class="tb" id="hRenF" title="Ordner umbenennen"><svg class="i s"><use href="#i-text"/></svg></button><button class="tb" id="hDelF" title="Ordner löschen"><svg class="i s"><use href="#i-trash"/></svg></button>` : ""}`;
     el.querySelectorAll("[data-c]").forEach((a) => { a.onclick = () => openFolder(a.dataset.c); dropTarget(a, a.dataset.c); });
     el.querySelector("#hq").oninput = (e) => { S.hq = e.target.value; renderNav(); renderGrid(); };
+    el.querySelectorAll("#hView button").forEach((b) => { b.onclick = () => { hview = b.dataset.v; try { localStorage.setItem(HVIEW_KEY, hview); } catch (e) { /* egal */ } renderGrid(); }; });
     el.querySelector("#hNewF").onclick = () => newFolderDlg(normF(S.hf));
     const rf = el.querySelector("#hRenF"); if (rf) rf.onclick = () => renameFolder(normF(S.hf));
     const df = el.querySelector("#hDelF"); if (df) df.onclick = () => deleteFolder(normF(S.hf));
@@ -2108,24 +2145,35 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (!document.getElementById("hnav")) return;
     renderHead(); renderNav(); renderGrid();
   }
+  const HVIEW_KEY = "signage-print-home-view";
+  let hview = (() => { try { return localStorage.getItem(HVIEW_KEY) || "list"; } catch (e) { return "list"; } })();
   function renderGrid() {
     const el = document.getElementById("dgrid"), cur = normF(S.hf), q = (S.hq || "").trim().toLowerCase();
     const byName = (a, b) => ciCmp(a.name, b.name);
     const docs = q ? Object.values(DOCS).filter((d) => d.name.toLowerCase().includes(q) || normF(d.folder).toLowerCase().includes(q)).sort((a, b) => ciCmp(normF(a.folder), normF(b.folder)) || byName(a, b))
       : docsIn(cur, false).sort(byName);
     const folders = q ? [] : subF(cur);
+    const vb = document.querySelectorAll("#hView button"); vb.forEach((b) => b.classList.toggle("on", b.dataset.v === hview));
     const fHtml = folders.map((p) => `<div class="fcard" data-fc="${esc(p)}" title="Öffnen · Dokumente hierher ziehen = verschieben · Rechtsklick = Menü"><svg class="i"><use href="#i-folder"/></svg><div><b>${esc(fName(p))}</b><span>${docsIn(p, true).length} Dokument${docsIn(p, true).length === 1 ? "" : "e"}${subF(p).length ? ` · ${subF(p).length} Ordner` : ""}</span></div></div>`).join("");
-    const dHtml = docs.map((d) => `<div class="dcard" data-d="${d.id}" draggable="true">
-      <button class="th" data-open title="Bearbeiten">${thumb(d)}</button>
-      <div class="inf" data-open><b>${esc(d.name)}</b><span>${esc(docInfo(d))}<br>${d.blocks.filter((b) => b.t !== "break").length} Blöcke</span>${q && normF(d.folder) ? `<span class="fpath">${esc(fLabel(d.folder))}</span>` : ""}</div>
-      <div class="act"><button class="tb txt" data-open><svg class="i s"><use href="#i-edit"/></svg>Bearbeiten</button><div class="spacer"></div>
-        <button class="tb" data-mv title="In Ordner verschieben"><svg class="i s"><use href="#i-folder"/></svg></button>
+    const acts = `<button class="tb" data-mv title="In Ordner verschieben"><svg class="i s"><use href="#i-folder"/></svg></button>
         <button class="tb" data-ren title="Umbenennen"><svg class="i s"><use href="#i-text"/></svg></button>
         <button class="tb" data-dup title="Duplizieren"><svg class="i s"><use href="#i-copy"/></svg></button>
-        <button class="tb" data-del title="Löschen"><svg class="i s"><use href="#i-trash"/></svg></button></div></div>`).join("");
-    el.innerHTML = fHtml + dHtml || `<div class="hempty">${q ? "Nichts gefunden." : Object.keys(DOCS).length ? "Dieser Ordner ist leer – Dokumente hierher ziehen oder „Neues Dokument“ anlegen." : "Noch kein Dokument – „Neues Dokument“ anlegen."}</div>`;
+        <button class="tb" data-del title="Löschen"><svg class="i s"><use href="#i-trash"/></svg></button>`;
+    const nBlk = (d) => d.blocks.filter((b) => b.t !== "break").length;
+    const fpath = (d) => q && normF(d.folder) ? `<span class="fpath">${esc(fLabel(d.folder))}</span>` : "";
+    const dHtml = hview === "grid" ? docs.map((d) => `<div class="dcard" data-d="${d.id}" draggable="true">
+      <button class="th" data-open title="Bearbeiten">${thumb(d)}</button>
+      <div class="inf" data-open><b title="${esc(d.name)}">${esc(d.name)}</b><span>${esc(docInfo(d))}<br>${nBlk(d)} Blöcke</span>${fpath(d)}</div>
+      <div class="act"><button class="tb txt" data-open><svg class="i s"><use href="#i-edit"/></svg>Bearbeiten</button><div class="spacer"></div>${acts}</div></div>`).join("")
+      : docs.map((d) => `<div class="drow" data-d="${d.id}" draggable="true">
+      <button class="th" data-open title="Bearbeiten">${thumb(d, 56, 48)}</button>
+      <div class="inf" data-open><b>${esc(d.name)}</b><span>${esc(docInfo(d))} · ${nBlk(d)} Blöcke</span>${fpath(d)}</div>
+      <div class="act">${acts}</div></div>`).join("");
+    const empty = `<div class="hempty">${q ? "Nichts gefunden." : Object.keys(DOCS).length ? "Dieser Ordner ist leer – Dokumente hierher ziehen oder „Neues Dokument“ anlegen." : "Noch kein Dokument – „Neues Dokument“ anlegen."}</div>`;
+    el.innerHTML = (fHtml ? `<div class="dsec">Ordner</div><div class="frow">${fHtml}</div>` : "")
+      + (docs.length ? `${fHtml ? '<div class="dsec">Dokumente</div>' : ""}<div class="${hview === "grid" ? "dtiles" : "dlist"}">${dHtml}</div>` : (fHtml ? "" : empty));
     el.querySelectorAll("[data-fc]").forEach((c) => { const p = c.dataset.fc; c.onclick = () => openFolder(p); c.oncontextmenu = (ev) => folderMenu(ev, p); dropTarget(c, p); });
-    el.querySelectorAll(".dcard").forEach((c) => {
+    el.querySelectorAll("[data-d]").forEach((c) => {
       const id = c.dataset.d, d = DOCS[id];
       c.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/x-pdoc", id); e.dataTransfer.effectAllowed = "move"; c.style.opacity = .5; });
       c.addEventListener("dragend", () => { c.style.opacity = ""; });
@@ -2275,7 +2323,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     document.getElementById("modeSeg").querySelectorAll("button").forEach((b) => { b.onclick = () => { S.mode = b.dataset.v; render(false); }; });
     document.querySelectorAll("#tabs button[data-v]").forEach((b) => { b.onclick = () => { S.tab = b.dataset.v; saveUi(); inspector(); }; });
     document.getElementById("dateBtn").onclick = (ev) => datePop(ev.currentTarget);
-    document.getElementById("backBtn").onclick = () => showView("home");
+    document.getElementById("backBtn").onclick = () => leaveDoc();
     document.getElementById("hNew").onclick = () => newDocDlg();
     document.getElementById("hExport").onclick = () => exportDlg();
     document.getElementById("hImport").onclick = () => importFile();
@@ -2355,7 +2403,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     host._cleanup = () => { document.removeEventListener("keydown", onKey); if (unsub) unsub(); flush(); };
 
     if (RO) setupReadOnly();
-    else { S.view = "home"; showView("home"); }
+    else { S.view = "home"; showView("home"); loadThumbs().then(() => { if (S.view === "home") renderGrid(); }); }
     if (pending.size) flush();
     await subscribe();
     await loadFonts(fontList());

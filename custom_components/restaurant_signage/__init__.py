@@ -60,13 +60,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: SignageConfigEntry) -> b
         require_admin=True,
         config={},
     )
-    # print editor: own page without sidebar entry, opened in a separate browser tab from the panel.
+    # print editor: own sidebar entry "Druckkarten" (also opened in a separate tab from the Signage panel).
     # Runs in an iframe -> own document (styles, window.print() only print the menu pages).
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PRINT_PANEL_URL,
         webcomponent_name="restaurant-signage-print",
         module_url=f"{live.URL_STATIC_LIVE}/print-editor.js",
+        sidebar_title="Druckkarten",
+        sidebar_icon="mdi:printer",
         embed_iframe=True,
         require_admin=True,
         config={},

@@ -100,7 +100,10 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
-- (nächste Version): Gäste-Speisekarte mit eigenem Logo für den Dunkelmodus (Einstellungen > Gäste-Speisekarte,
+- (nächste Version): Druckeditor-Übersicht: Ordner als eigene Kachelreihe, Dokumente als Liste (Standard) oder
+  Kacheln, Vorschaubild der ersten Seite (beim Verlassen eines geänderten Dokuments gerastert, ws `print_thumb`,
+  Datei `media/printthumbs/<id>.webp`). Editor: Name über dem Format, eingeklappte Seitenleisten bleiben schmal.
+  HA-Seitenleiste: eigener Eintrag „Druckkarten“. Gäste-Speisekarte mit eigenem Logo für den Dunkelmodus (Einstellungen > Gäste-Speisekarte,
   „Logo im Dunkelmodus“; <picture> mit prefers-color-scheme). Daten (18.12.): Dunkel-Logo = negativ transparent
   mit Bludenz, doppelte schwarze Krone im Papierkorb, Zelte 18 × 5,7 cm angelegt.
 - b33: „Als PDF speichern“ schlägt den Dokumentnamen als Dateinamen vor (Titel auch auf der

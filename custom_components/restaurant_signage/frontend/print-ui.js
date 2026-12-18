@@ -19,11 +19,14 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 svg.i.s{width:15px;height:15px}
 .app{display:grid;grid-template-rows:auto 1fr;height:100vh}
 .app[hidden],.home[hidden]{display:none}
-.top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px 16px;padding:8px 14px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px 16px;padding:8px 14px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}
 .top > .grp:last-child{justify-content:flex-end}
 .top h1{font-size:16px;font-weight:700;margin:0;display:flex;align-items:center;gap:8px;min-width:0}
 .top h1 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top h1 small{font-weight:400;font-size:12.5px;color:var(--ui-muted);white-space:nowrap}
+/* Dokumentname über dem Papierformat: mehr Platz für den Namen */
+#app .top h1{flex-direction:column;align-items:flex-start;gap:1px;line-height:1.2}
+#app .top h1 span,#app .top h1 small{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 /* Startseite */
 .home{display:grid;grid-template-rows:auto 1fr;height:100vh}
 .home .top{display:flex}
@@ -54,7 +57,29 @@ svg.i.s{width:15px;height:15px}
 .dcard[draggable=true]{cursor:grab}
 .dcard .fpath{display:block;font-size:11.5px;color:var(--ui-accent);margin-top:2px}
 .hbody{overflow:auto;padding:18px 18px 40px}
-.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.home{background:var(--ui-bg)}
+.app.behind{position:fixed;inset:0;z-index:-1;pointer-events:none}
+.dgrid{display:flex;flex-direction:column;gap:16px}
+.dsec{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ui-muted);font-weight:700;margin:2px 0 -8px}
+.frow{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.frow .fcard{min-height:0;padding:8px 12px;border-radius:10px}
+.frow .fcard svg{width:24px;height:24px}
+.dtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.dlist{display:flex;flex-direction:column;border:1px solid var(--ui-line);border-radius:12px;background:var(--ui-panel);overflow:hidden}
+.drow{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:12px;padding:7px 10px;border-top:1px solid var(--ui-line)}
+.drow:first-child{border-top:0}
+.drow:hover{background:var(--ui-panel2)}
+.drow[draggable=true]{cursor:grab}
+.drow .th{width:64px;height:56px;display:flex;align-items:center;justify-content:center;background:var(--desk);border:0;border-radius:6px;padding:4px;cursor:pointer}
+.drow .pg{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35);display:grid;gap:6%;padding:7% 6%;max-height:100%;max-width:100%}
+.drow .pg i{display:block;background:repeating-linear-gradient(#c9c9c9 0 1px,transparent 1px 4px);opacity:.8}
+.drow .inf{cursor:pointer;min-width:0}
+.drow .inf b{display:block;overflow-wrap:anywhere;line-height:1.3}
+.drow .inf span{font-size:12px;color:var(--ui-muted)}
+.drow .fpath{display:block;font-size:11.5px;color:var(--ui-accent)}
+.drow .act{display:flex;gap:2px}
+img.pg{display:block;padding:0!important;object-fit:contain;background:#fff}
+#hView{flex:none}
 .dcard{border:1px solid var(--ui-line);background:var(--ui-panel);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
 .dcard:hover{border-color:var(--ui-accent)}
 .dcard .th{height:170px;background:var(--desk);display:flex;align-items:center;justify-content:center;cursor:pointer;border:0;width:100%;padding:12px}
@@ -411,7 +436,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pinfo b{display:block;margin-bottom:2px}
 .cmyk-drop{display:flex;align-items:center;gap:10px;justify-content:center;border:2px dashed var(--ui-line);border-radius:10px;padding:22px 14px;cursor:pointer;color:var(--ui-muted);margin-bottom:8px}
 .cmyk-drop.over,.cmyk-drop:hover{border-color:var(--ui-accent,currentColor);color:inherit}
-@media (max-width:1100px){ .main{grid-template-columns:250px minmax(0,1fr) 300px} }
+@media (max-width:1100px){ .main{grid-template-columns:min(var(--wl,290px),250px) minmax(0,1fr) min(var(--wr,340px),300px)} }
 @media (max-width:820px){ .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto} .side{max-height:40vh} }
 `;
 
