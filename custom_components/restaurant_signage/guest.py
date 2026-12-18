@@ -43,6 +43,7 @@ def guest_settings(settings: dict[str, Any]) -> dict[str, Any]:
     g.setdefault("hide_tags", DEFAULT_HIDE_TAGS)
     g.setdefault("images", True)
     g.setdefault("logo", "")
+    g.setdefault("logo_dark", "")
     return g
 
 
@@ -174,14 +175,19 @@ def build_menu(data: dict[str, Any], now: datetime) -> dict[str, Any]:
             "desc": cat.get("description") or "", "desc_en": engine._en(cat, "description"),
             "items": out_items,
         })
-    logo = ""
-    lm = media.get(g.get("logo"))
-    if lm and lm.get("optimized") and lm.get("kind") != "video":
-        images[str(lm["optimized"])] = str(lm["optimized"])
-        logo = "img/" + str(lm["optimized"])
+    def logo_of(media_id: Any) -> str:
+        lm = media.get(media_id)
+        if lm and lm.get("optimized") and lm.get("kind") != "video":
+            images[str(lm["optimized"])] = str(lm["optimized"])
+            return "img/" + str(lm["optimized"])
+        return ""
+
+    logo = logo_of(g.get("logo"))
+    logo_dark = logo_of(g.get("logo_dark")) if logo else ""
     return {
         "restaurant": settings.get("restaurant_name") or "",
         "logo": logo,
+        "logo_dark": logo_dark,
         "today": _today(settings, day),
         "date": day.isoformat(),
         "categories": out_cats,

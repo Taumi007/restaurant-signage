@@ -20,6 +20,7 @@ header.top{background:var(--g);color:#fff;padding:calc(14px + env(safe-area-inse
 header.top h1{margin:0;font-size:20px;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
 header.top .sub{font-size:12.5px;opacity:.8;letter-spacing:.02em;text-transform:none;font-weight:400;display:block;margin-top:2px}
 header.top.logo{background:var(--card);color:var(--ink);border-bottom:3px solid var(--g)}
+header.top.logo picture{display:contents}
 header.top.logo img{max-height:54px;max-width:62%;display:block}
 header.top.logo .lang{background:var(--chip)}
 header.top.logo .lang button{color:var(--mut)}
@@ -163,7 +164,7 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
     $("top").classList.toggle("logo", !!M.logo);
     const name = `<h1 id="title"${M.logo ? " hidden" : ""}>${esc(M.restaurant || t.menu)}<span class="sub">${esc(t.menu)}</span></h1>`;
     // Logo; lädt es nicht, erscheint der Name
-    $("hl").innerHTML = (M.logo ? `<img src="${BASE}${esc(M.logo)}" alt="${esc(M.restaurant || t.menu)}" onerror="this.nextElementSibling.hidden=false;this.closest('header').classList.remove('logo');this.remove()">` : "") + name;
+    $("hl").innerHTML = (M.logo ? (M.logo_dark ? `<picture><source media="(prefers-color-scheme: dark)" srcset="${BASE}${esc(M.logo_dark)}">` : "") + `<img src="${BASE}${esc(M.logo)}" alt="${esc(M.restaurant || t.menu)}" onerror="const p=this.closest('picture')||this;p.nextElementSibling.hidden=false;this.closest('header').classList.remove('logo');p.remove()">` + (M.logo_dark ? "</picture>" : "") : "") + name;
     const td = M.today;
     if (td) {
       const el = $("today");

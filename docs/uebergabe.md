@@ -100,6 +100,9 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- (nächste Version): Gäste-Speisekarte mit eigenem Logo für den Dunkelmodus (Einstellungen > Gäste-Speisekarte,
+  „Logo im Dunkelmodus“; <picture> mit prefers-color-scheme). Daten (18.12.): Dunkel-Logo = negativ transparent
+  mit Bludenz, doppelte schwarze Krone im Papierkorb, Zelte 18 × 5,7 cm angelegt.
 - b33: „Als PDF speichern“ schlägt den Dokumentnamen als Dateinamen vor (Titel auch auf der
   obersten HA-Seite gesetzt, der Editor läuft im iframe). Restliche feste Farben im Code (Handy-Akzent, Abzeichen, TV-Kennung) auf #005737 / #f9b304.
   Daten (18.12.): Schaukasten A0 mit offizieller Krone (Logo-Paket), Palette nur noch Logo-Farben,
@@ -126,8 +129,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 - Allergen-Entwurf vom Koch prüfen lassen, erst danach in Druckkarten drucken.
 - Neues Layout „Offene Weine“ in der Vorschau ansehen (Abstände nur rechnerisch gesetzt).
 - Rückfragen Speisekarte: siehe „Offene Punkte“ in [speisekarte-regeln.md](speisekarte-regeln.md),
-  außerdem: Tortellini-Füllung (Schwein/Rind → Tag, auch Tris al Forno), vegan-Kandidaten bestätigen,
-  „Spaghetti/Gnocchi/Tortellini Napoli“ → „alla Napoletana“?, „Gnocchi Toscana“, „Risotto Marinara“.
+  außerdem: vegan-Kandidaten bestätigen.
 - Druckkarten A4/A0 drucken nur die Tags alkoholfrei, scharf, vegetarisch – neue Tags ggf. dort aktivieren.
 - Direkt-Druck am echten Drucker testen (Betreiber).
 - Merkliste in [ideen.md](ideen.md): Druckkarte veraltet, geteilter Bildschirm, Instagram-Werbung,

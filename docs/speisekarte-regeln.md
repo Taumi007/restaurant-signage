@@ -97,8 +97,10 @@ Quelle: englische Karte (`Antonio_Speisekarte_EN_…`). Felder mit Endung `_en`;
   Säfte, Sirupe, Softdrinks.
 - vegetarisch/vegan nur setzen, wenn eindeutig; Zweifelsfälle mit der Küche klären
   (offen: Minestrone und Kartoffelsalat – Brühe?, Bratkartoffeln – Speck?; vegan: Arrabbiata, Aglio Olio,
-  Linguine al Pomodoro, Spaghetti Napoli, Bruschetta, Insalata Verde, Pommes, Reis, Gemüsereis).
-  Tortellini haben Fleischfüllung → nie vegetarisch.
+  Linguine al Pomodoro, Spaghetti alla Napoletana, Bruschetta, Insalata Verde, Pommes, Reis, Gemüsereis).
+  Tortellini-Füllung ist vegetarisch (Küche, 18.12.2026) → Tag nur nach Sauce/Beilage (z. B. Schinken → Schwein).
+- Nudelgerichte mit Herkunftsnamen heißen „… alla Napoletana“, „… alla Toscana“, „… alla Marinara“ (nicht „Napoli“).
+  Ausnahme: „Pizza Napoli“ (feststehender Pizzaname).
 
 ## Allergene
 
