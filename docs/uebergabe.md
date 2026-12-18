@@ -100,6 +100,9 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- (nächste Version): Restliche feste Farben im Code (Handy-Akzent, Abzeichen, TV-Kennung) auf #005737 / #f9b304.
+  Daten (18.12.): Schaukasten A0 mit offizieller Krone (Logo-Paket), Palette nur noch Logo-Farben,
+  selbstgebaute Krone im Papierkorb.
 - b32: CMYK-Umwandlung kann Chromes Verläufe mit Transparenz (PDF-Funktion Typ 4, z. B. Foto -> Grün im
   Highlight-Block): werden ausgewertet und als CMYK-Stützwerte abgetastet, Palettenfarben exakt. Vorher blieben
   sie RGB, in der Druckerei entstand dadurch ein helleres Grün und eine harte Kante zur Fläche.

@@ -31,7 +31,7 @@ export const isLight = (hex) => { const c = parseColor(hex); if (!c) return fals
 export const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
 export function hexRow(k, hex) {
   const pal = (DATA.settings.palette || []).filter((p) => parseColor(p.color));
-  return `<div class="colrow" style="margin-top:6px"><input type="text" data-hex="${k}" value="${hex}" placeholder="#005028 oder 0, 80, 40" title="Hex oder RGB (sRGB) eingeben, Enter übernimmt" style="font-variant-numeric:tabular-nums"></div>
+  return `<div class="colrow" style="margin-top:6px"><input type="text" data-hex="${k}" value="${hex}" placeholder="#005737 oder 0, 87, 55" title="Hex oder RGB (sRGB) eingeben, Enter übernimmt" style="font-variant-numeric:tabular-nums"></div>
     <div class="hint" style="margin:3px 0 0" data-rgb="${k}">RGB ${rgbOf(hex)}</div>
     ${pal.length ? `<div class="btns" style="margin:6px 0 0">${pal.map((p) => `<button class="btn sm" data-sw="${k}" data-v="${parseColor(p.color)}" title="${esc(p.name || "")} ${parseColor(p.color)}"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${parseColor(p.color)}"></span>${esc(p.name || p.color)}</button>`).join("")}</div>` : ""}`;
 }

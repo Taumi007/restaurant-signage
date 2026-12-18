@@ -72,7 +72,7 @@ const css = `
 #pause i{display:block;width:14px;height:44px;background:#fff;border-radius:3px}
 #info{position:fixed;left:0;right:0;bottom:0;z-index:98;background:#000c;color:#fff;font:14px/1.4 sans-serif;padding:6px 12px;display:none}
 #info b{color:#4fc3f7}
-#ident{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;flex-direction:column;gap:2vh;background:#005028ee;color:#fff;font-family:sans-serif;text-align:center}
+#ident{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;flex-direction:column;gap:2vh;background:#005737ee;color:#fff;font-family:sans-serif;text-align:center}
 #ident b{font-size:12vh;line-height:1.1}
 #ident span{font-size:4vh;opacity:.85}
 `;

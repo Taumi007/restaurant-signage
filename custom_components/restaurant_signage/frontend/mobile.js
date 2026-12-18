@@ -896,7 +896,7 @@ class SignageMobile extends HTMLElement {
 
 const CSS = `
 :host{display:block;height:100%;--bg:var(--primary-background-color,#f2f2f2);--card:var(--card-background-color,#fff);--fg:var(--primary-text-color,#222);
---muted:color-mix(in srgb,var(--fg) 62%,var(--card));--line:var(--divider-color,#e0e0e0);--acc:var(--primary-color,#005028);--err:var(--error-color,#db4437);--ok:#2ecc71;
+--muted:color-mix(in srgb,var(--fg) 62%,var(--card));--line:var(--divider-color,#e0e0e0);--acc:var(--primary-color,#005737);--err:var(--error-color,#db4437);--ok:#2ecc71;
 font-family:var(--paper-font-body1_-_font-family,Roboto,system-ui,-apple-system,sans-serif);color:var(--fg);background:var(--bg);-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box}
 .app{display:flex;flex-direction:column;height:100%;height:var(--app-h,100dvh);overflow:hidden;position:relative}
@@ -1008,7 +1008,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(
 .iname{font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:6px}
 .isub{font-size:13px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plan{color:#d68910}
-.badge{font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;background:#f4b223;color:#231f20}
+.badge{font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;background:#f9b304;color:#1d1d1b}
 .erow{border-left:4px solid #999}
 .erow.poster{border-left-color:#3498db}.erow.override{border-left-color:#9b59b6}.erow.theme{border-left-color:#16a085}.erow.overlay{border-left-color:#2c6fb5}
 .erow.promo_items,.erow.promo_cat{border-left-color:#e67e22}.erow.highlight{border-left-color:#f1c40f}
