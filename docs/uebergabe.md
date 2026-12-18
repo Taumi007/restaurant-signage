@@ -100,7 +100,8 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
-- (nächste Version): Restliche feste Farben im Code (Handy-Akzent, Abzeichen, TV-Kennung) auf #005737 / #f9b304.
+- (nächste Version): „Als PDF speichern“ schlägt den Dokumentnamen als Dateinamen vor (Titel auch auf der
+  obersten HA-Seite gesetzt, der Editor läuft im iframe). Restliche feste Farben im Code (Handy-Akzent, Abzeichen, TV-Kennung) auf #005737 / #f9b304.
   Daten (18.12.): Schaukasten A0 mit offizieller Krone (Logo-Paket), Palette nur noch Logo-Farben,
   selbstgebaute Krone im Papierkorb.
 - b32: CMYK-Umwandlung kann Chromes Verläufe mit Transparenz (PDF-Funktion Typ 4, z. B. Foto -> Grün im

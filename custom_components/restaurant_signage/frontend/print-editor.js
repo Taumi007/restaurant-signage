@@ -1602,11 +1602,15 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     if (document.fonts) await document.fonts.ready;
     const hi = await hiResTiles();
     if (hi === false) return false;
-    // Dateiname beim „Als PDF speichern“: Druckdatum + Dokumentname
-    const title = document.title;
-    document.title = docFileName(doc());
+    // Dateiname beim „Als PDF speichern“: Druckdatum + Dokumentname. Chrome nimmt den Titel der obersten
+    // Seite – der Editor läuft im iframe von Home Assistant, daher auch dort setzen (gleiche Herkunft).
+    const name = docFileName(doc());
+    const docs = [document];
+    try { if (window.top !== window && window.top.document) docs.push(window.top.document); } catch (e) { /* fremde Herkunft */ }
+    const titles = docs.map((d) => d.title);
+    docs.forEach((d) => { d.title = name; });
     window.print();
-    document.title = title;
+    docs.forEach((d, i) => { d.title = titles[i]; });
     if (hi) restoreTiles();
     return true;
   }
