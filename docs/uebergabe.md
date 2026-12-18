@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b33** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b34** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,7 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
-- (nächste Version): Druckeditor-Übersicht: Ordner als eigene Kachelreihe, Dokumente als Liste (Standard) oder
+- b34: Druckeditor-Übersicht: Ordner als eigene Kachelreihe, Dokumente als Liste (Standard) oder
   Kacheln, Vorschaubild der ersten Seite (beim Verlassen eines geänderten Dokuments gerastert, ws `print_thumb`,
   Datei `media/printthumbs/<id>.webp`). Editor: Name über dem Format, eingeklappte Seitenleisten bleiben schmal.
   HA-Seitenleiste: eigener Eintrag „Druckkarten“. Gäste-Speisekarte mit eigenem Logo für den Dunkelmodus (Einstellungen > Gäste-Speisekarte,
