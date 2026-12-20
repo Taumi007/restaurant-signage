@@ -377,7 +377,7 @@ function startEditor(host, getHass) {
     return title + `<div class="hl" style="--hbg:${hlv(b, "bg")};--hac:${hlv(b, "ac")};--iw:${hlv(b, "iw")}%;--hfs:${hlv(b, "fs")}pt;--hfc:${hlv(b, "fsC")}pt;--hfd:${hlv(b, "fsD")}pt;--hft:${hlv(b, "fsT")}pt;--hfp:${hlv(b, "fsP")}pt;--hgap:${hlv(b, "gap")}mm">` + its.map((it, n) => {
       const m = mediaById[it.image_id], src = mediaUrl(m), top = side === "T", right = !top && (side === "R" || ((side === "alt" || side === "altL") && n % 2 === 1) || (side === "altR" && n % 2 === 0));
       const cat = catById[it.category], d = tr(it, "description"), p = priceAt(it);
-      return `<div class="hlr${top ? " t" : right ? " r" : ""}${src ? "" : " noimg"}" style="height:${hlv(b, "rh")}mm">${src ? `<div class="im" style="background-image:url('${src}')"></div>` : ""}
+      return `<div class="hlr${top ? " t" : right ? " r" : ""}${src ? "" : " noimg"}${b.noFade ? " nf" : ""}" style="height:${hlv(b, "rh")}mm">${src ? `<div class="im" style="background-image:url('${src}')"></div>` : ""}
         <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(tr(it, "name"))}</div><div class="ln"></div>${hlTags(b, it)}${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}<div class="p" style="${fontCss("price", 800)}">${hlPrice(it, p.p)}</div></div></div>`;
     }).join("") + `</div>`;
   }

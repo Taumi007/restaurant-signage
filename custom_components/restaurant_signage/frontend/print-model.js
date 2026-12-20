@@ -169,7 +169,7 @@ const OPTS = {
   sg: "num", sl: "num", hdB: "num", hdA: "num", hc: "str",
   vl: { on: "on", mode: "str", color: "str", w: "num", style: "str", from: "str", ot: "num", ub: "num", dx: "num" },
   mg: "on", ca: "on", cwMin: "num", cwMax: "num", cg: "num", sp: "num", dwrap: "on",
-  rh: "num", bg: "str", ac: "str", side: "str", iw: "num", fs: "num", fsC: "num", fsD: "num", fsP: "num", noCat: "bool", gap: "num",
+  rh: "num", bg: "str", ac: "str", side: "str", iw: "num", fs: "num", fsC: "num", fsD: "num", fsP: "num", noCat: "bool", noTags: "bool", noFade: "bool", gap: "num",
   tsty: "str", tfs: "num", tfont: "str", tcol: "str", noAlg: "bool",
 };
 export const TPL_KEYS = Object.keys(OPTS);

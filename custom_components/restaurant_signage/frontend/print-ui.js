@@ -375,6 +375,7 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .hlr .im::after{content:"";position:absolute;top:0;bottom:0;right:0;width:22%;background:linear-gradient(90deg,transparent,var(--hbg))}
 .hlr.r .im::after{right:auto;left:0;background:linear-gradient(270deg,transparent,var(--hbg))}
 .hlr.noimg{grid-template-columns:1fr}
+.hlr.nf .im::after{display:none}
 .hlr.t{grid-template-columns:1fr;grid-template-rows:var(--iw,50%) minmax(0,1fr)}
 .hlr.t .im::after{top:auto;left:0;width:auto;height:22%;background:linear-gradient(180deg,transparent,var(--hbg))}
 .hlr.t .tx{padding:3mm 6mm 5mm;align-items:center;text-align:center}

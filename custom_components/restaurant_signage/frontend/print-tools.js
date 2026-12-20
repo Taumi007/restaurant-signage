@@ -137,7 +137,8 @@ export function hlOpts(sc, o) {
     <div class="f4"><label class="f"><span>Tags</span>${nm("fsT", 0.5)}</label></div>
     <p class="hint" style="margin-top:-4px">Schriftarten aus den Textstilen (Überschriften, Beschreibungen, Preise).</p>
     <label class="chk"><input type="checkbox" ${attr("noCat")}${o.noCat ? " checked" : ""}>Kategoriezeile über dem Namen ausblenden</label>
-    <label class="chk"><input type="checkbox" ${attr("noTags")}${o.noTags ? " checked" : ""}>Tags ausblenden</label>`;
+    <label class="chk"><input type="checkbox" ${attr("noTags")}${o.noTags ? " checked" : ""}>Tags ausblenden</label>
+    <label class="chk"><input type="checkbox" ${attr("noFade")}${o.noFade ? " checked" : ""}>Ohne Verlauf vom Foto zum Hintergrund (harte Kante)</label>`;
 }
 export const delBtn = (dup) => `<div class="btns endsec" style="margin-top:12px">${dup ? `<button class="btn sm" data-act="dupBlock"><svg class="i s"><use href="#i-copy"/></svg>Duplizieren</button>` : ""}<button class="btn sm" data-act="del"><svg class="i s"><use href="#i-trash"/></svg>Entfernen</button></div>`;
 export const DIRECT_DEFAULT = { copies: 1, sides: "one-sided", color: "color", media_type: "stationery", media_source: "auto" };
@@ -175,7 +176,7 @@ export function setPath(obj, path, v) {
 // eingestellt, z. B. engere Abstände bei Pizza), werden nur nach ausdrücklicher Bestätigung je Einstellung geändert.
 export const TPL_LABEL = { box: "Block-Abstände", im: "Abstand je Produkt", desc: "Beschreibungen", flow: "Umbruch", sub: "Kategorie-Untertitel", subPos: "Untertitel-Position",
   bold: "Namen fett", tagx: "Ausgeblendete Tags", tpos: "Position der Tags", bottom: "Am Ende ausrichten", half: "Breite", rh: "Höhe je Produkt", bg: "Hintergrund", ac: "Akzent",
-  side: "Foto-Seite", iw: "Fotobreite", fs: "Schriftgröße Name", fsC: "Schriftgröße Kategorie", fsD: "Schriftgröße Beschreibung", fsP: "Schriftgröße Preis", noCat: "Kategoriezeile ausblenden", gap: "Abstand dazwischen", noAlg: "Allergene ausgeblendet" };
+  side: "Foto-Seite", iw: "Fotobreite", fs: "Schriftgröße Name", fsC: "Schriftgröße Kategorie", fsD: "Schriftgröße Beschreibung", fsP: "Schriftgröße Preis", noCat: "Kategoriezeile ausblenden", noTags: "Tags ausblenden", noFade: "Ohne Verlauf", gap: "Abstand dazwischen", noAlg: "Allergene ausgeblendet" };
 const BOXN = { mt: "außen oben", mr: "außen rechts", mb: "außen unten", ml: "außen links", pt: "innen oben", pr: "innen rechts", pb: "innen unten", pl: "innen links", t: "vor", b: "nach", g: "zwischen" };
 export const tplVal = (v) => v === undefined || v === "" ? "Standard" : v === true ? "ja" : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? (Object.entries(v).map(([k, x]) => `${BOXN[k] || k} ${fmtN(x)}`).join(", ") || "Standard") : String(v).replace(".", ",");
 export const tplNorm = (v) => v === undefined || v === "" || v === false || (typeof v === "object" && v && !Object.keys(v).length) ? null : v;
