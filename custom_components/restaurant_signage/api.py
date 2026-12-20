@@ -147,6 +147,23 @@ async def _stream_to_file(hass: HomeAssistant, part, path: str) -> int:
     return size
 
 
+# Home Assistant begrenzt Anfragen auf 16 MB, und neuere aiohttp-Versionen wenden das auch auf
+# part.read() an (Folge: HTTP 413). Dateien daher stückweise mit eigener Grenze einlesen.
+MAX_PART_BYTES = 300 * 1024 * 1024
+
+
+async def _read_part(part, limit: int = MAX_PART_BYTES) -> bytes:
+    """Read a multipart part chunk-wise (read_chunk has no client_max_size check)."""
+    data = bytearray()
+    while chunk := await part.read_chunk(1024 * 1024):
+        data.extend(chunk)
+        if len(data) > limit:
+            raise web.HTTPRequestEntityTooLarge(
+                limit, len(data), content_type="application/json",
+                text=json.dumps({"message": f"Datei zu groß (über {limit // (1024 * 1024)} MB)."}))
+    return bytes(data)
+
+
 class UploadView(HomeAssistantView):
     """Upload images or fonts."""
 
@@ -171,9 +188,9 @@ class UploadView(HomeAssistantView):
                     video = f"{new_id()}{os.path.splitext(filename)[1].lower()}"
                     video_size = await _stream_to_file(hass, part, os.path.join(sig.media_dir, video))
                 else:
-                    content = await part.read(decode=False)
+                    content = await _read_part(part)
             elif part.name == "poster":
-                poster = await part.read(decode=False)
+                poster = await _read_part(part)
             else:
                 fields[part.name] = (await part.read(decode=True)).decode()
         if video:
@@ -621,7 +638,7 @@ class ImportView(HomeAssistantView):
         content = b""
         while (part := await reader.next()) is not None:
             if part.name == "file":
-                content = await part.read(decode=False)
+                content = await _read_part(part)
         if not content:
             return self.json_message("no file", HTTPStatus.BAD_REQUEST)
         try:
@@ -837,7 +854,7 @@ class PrintView(HomeAssistantView):
         pdf = b""
         while (part := await reader.next()) is not None:
             if part.name == "pdf":
-                pdf = await part.read(decode=False)
+                pdf = await _read_part(part)
             elif part.name == "options":
                 try:
                     opts = json.loads((await part.read(decode=True)).decode())
@@ -880,7 +897,7 @@ class PrintCmykView(HomeAssistantView):
         pdf, fields = b"", {}
         while (part := await reader.next()) is not None:
             if part.name == "pdf":
-                pdf = await part.read(decode=False)
+                pdf = await _read_part(part)
             else:
                 fields[part.name] = (await part.read(decode=True)).decode()
         if not pdf.startswith(b"%PDF"):
