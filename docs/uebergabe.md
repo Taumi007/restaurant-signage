@@ -100,6 +100,8 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b37 (vorbereitet): Bei zwei CMYK-Fassungen je ein Knopf „Herunterladen“ statt zwei automatischer Downloads
+  (die kamen als zweimal dieselbe Datei an). Eine Fassung wird weiter automatisch gespeichert.
 - b36: CMYK-Umwandlung überträgt in 2-MB-Stücken (`/print/cmyk/{job}` POST/GET/DELETE,
   dann `/print/cmyk` mit JSON) mit Wiederholung – über Nabu Casa brach die 22-MB-PDF als Einzelanfrage ab
   („Failed to fetch“). Neu: Druckprofil (ICC) in Druckkarten → Einstellungen → Druckerei; lässt sich direkt

@@ -1792,26 +1792,38 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
         const blob = new Blob(parts, { type: "application/pdf" });
         if (blob.size !== j.size) throw new Error("Die heruntergeladene Datei ist unvollständig – bitte noch einmal versuchen.");
         const name = `${base} CMYK${v === "p" ? " " + ((prof && prof.short) || "Profil") : ""}.pdf`;
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob); a.download = name; host.appendChild(a); a.click();
-        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-        out.push([name, j.report || {}]);
+        out.push([name, j.report || {}, blob]);
       }
     } catch (e) {
-      box.innerHTML = out.map(cmykReport).join("") + `<div class="pinfo err"><b>Umwandlung fehlgeschlagen</b>${esc(e.message || String(e))}</div>`;
+      showCmyk(box, out, `<div class="pinfo err"><b>Umwandlung fehlgeschlagen</b>${esc(e.message || String(e))}</div>`);
       return;
     } finally {
       getHass().fetchWithAuth(url, { method: "DELETE" }).catch(() => {});
     }
-    box.innerHTML = out.map(cmykReport).join("");
+    showCmyk(box, out, "");
+    // Eine Fassung: gleich speichern. Mehrere: je ein Knopf – Browser und die Home-Assistant-App verarbeiten
+    // mehrere automatische Downloads hintereinander nicht zuverlässig (zweimal dieselbe Datei).
+    if (out.length === 1) saveBlob(out[0][2], out[0][0]);
   }
 
-  function cmykReport([name, rep]) {
+  function saveBlob(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; host.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+  }
+
+  function showCmyk(box, out, extra) {
+    box.innerHTML = out.map(cmykReport).join("") + extra;
+    box.querySelectorAll("[data-dl]").forEach((b) => { const [name, , blob] = out[+b.dataset.dl]; b.onclick = () => saveBlob(blob, name); });
+  }
+
+  function cmykReport([name, rep], i, all) {
     const warn = [...(rep.warnings || [])];
     if (rep.rgb_left) warn.push(`${rep.rgb_left} Stelle(n) konnten nicht umgewandelt werden und sind noch RGB.`);
     const sz = rep.size_mm ? `${rep.size_mm[0]} × ${rep.size_mm[1]} mm` : "";
     const facts = [rep.pages ? `${rep.pages} Seite(n)` : "", sz, `${rep.colors || 0} Farbangaben`, `${rep.images || 0} Bild(er)`, rep.shadings ? `${rep.shadings} Verläufe` : ""].filter(Boolean).join(" · ");
-    return `<div class="pinfo ${warn.length ? "warn" : ""}"><b>Gespeichert: „${esc(name)}“</b>${esc(facts)} – alles in CMYK${rep.profile ? `, Profil ${esc(rep.profile)}` : ""}.${warn.length ? `<ul style="margin:6px 0 0;padding-left:18px">${warn.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
+    const many = all.length > 1;
+    return `<div class="pinfo ${warn.length ? "warn" : ""}">${many ? `<button class="btn sm primary" data-dl="${i}" style="float:right;margin-left:10px"><svg class="i s"><use href="#i-download"/></svg>Herunterladen</button>` : ""}<b>${many ? "Fertig" : "Gespeichert"}: „${esc(name)}“</b>${esc(facts)} – alles in CMYK${rep.profile ? `, Profil ${esc(rep.profile)}` : ""}.${warn.length ? `<ul style="margin:6px 0 0;padding-left:18px">${warn.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
   }
 
   /* ---------- Export / Import (Standardeinstellungen, optional Dokumente) ---------- */
