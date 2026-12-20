@@ -250,9 +250,29 @@ export function printSettings(api) {
           ${v.map((x, j) => `<td>${num(`data-cm="${j}"`, x, 1, 'min="0" max="100" placeholder="auto"')}</td>`).join("")}<td><span class="muted" data-cmst>${p.cmyk ? "" : "automatisch"}</span></td></tr>`;
       }).join("")}</table>
       <div class="btns" style="margin:10px 0"><button class="btn sm primary" data-cmsave disabled>Speichern</button></div>
-      <p class="hint">Alle vier Felder leer = automatisch umrechnen. Die Werte bekommst du von der Druckerei bzw. aus dem Logo-Handbuch (z. B. Grün 100 / 0 / 90 / 60).</p>` : `<p class="hint">Noch keine Farben in der Palette (Signage → Einstellungen → Farben).</p>`}`;
+      <p class="hint">Alle vier Felder leer = automatisch umrechnen. Die Werte bekommst du von der Druckerei bzw. aus dem Logo-Handbuch (z. B. Grün 100 / 0 / 90 / 60).</p>` : `<p class="hint">Noch keine Farben in der Palette (Signage → Einstellungen → Farben).</p>`}
+      ${profSec()}`;
+  }
+  function profSec() {
+    const p = (DATA.settings && DATA.settings.print_profile) || null;
+    return `<h3 style="margin-top:22px">Druckprofil für Fotos</h3>
+      <p class="hint">Mit einem Druckprofil (ICC) bietet „Druckerei (CMYK)“ eine zweite Fassung an: Fotos und alle Farben ohne eigene CMYK-Werte werden farbrichtig für dieses Profil umgerechnet, das Profil wird als Ausgabebedingung in die PDF geschrieben. Hausfarben und Schwarz bleiben wie oben. Hochladen lässt sich eine ICC-Datei (.icc/.icm) oder direkt eine Original-Datei der Designerin (.ai/.pdf) – das eingebettete Profil wird herausgelöst.</p>
+      ${p ? `<p><b>${esc(p.name)}</b><br><span class="muted">${esc([p.file, p.date, p.size ? fmtN(Math.round(p.size / 1024)) + " kB" : ""].filter(Boolean).join(" · "))}</span></p>` : `<p class="muted">Kein Druckprofil hinterlegt.</p>`}
+      <div class="btns"><label class="btn sm"><input type="file" accept=".icc,.icm,.ai,.pdf" hidden data-profup>${ico("i-upload")}${p ? "Anderes Profil laden" : "Profil laden"}</label>
+        ${p ? `<button class="btn sm" data-profdel>${ico("i-trash")}Entfernen</button>` : ""}</div>`;
   }
   function bindCmyk(body) {
+    const up = body.querySelector("[data-profup]"), del = body.querySelector("[data-profdel]");
+    up.onchange = async () => {
+      const f = up.files[0]; up.value = "";
+      if (!f) return;
+      api.flash("Profil wird gelesen …");
+      try { const p = await api.uploadProfile(f); api.flash(`Druckprofil „${p.name}“ gespeichert`); render(); }
+      catch (e) { api.flash(e.message); }
+    };
+    if (del) del.onclick = async () => {
+      try { await api.removeProfile(); api.flash("Druckprofil entfernt"); render(); } catch (e) { api.flash("Entfernen fehlgeschlagen: " + e.message); }
+    };
     const sb = body.querySelector("[data-cmsave]");
     if (!sb) return;
     body.querySelectorAll("[data-cm]").forEach((inp) => inp.addEventListener("input", () => { sb.disabled = false; }));

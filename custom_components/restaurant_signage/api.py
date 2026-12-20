@@ -46,7 +46,7 @@ def register_views(hass: HomeAssistant) -> None:
         DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
         ActionView, ExportView, ImportView, StatusView,
         PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView, PlayerRemoteView, PlayerNowView,
-        PlayerSocketView, PrintView, PrintCmykView, *guest.VIEWS,
+        PlayerSocketView, PrintView, PrintCmykView, PrintCmykChunkView, PrintProfileView, *guest.VIEWS,
     ):
         hass.http.register_view(view())
 
@@ -881,8 +881,106 @@ class PrintView(HomeAssistantView):
         return self.json({"ok": True, **res, "uri": uri})
 
 
+CMYK_CHUNK = 2 * 1024 * 1024   # Stückgröße für die Übertragung (Fernzugang über Nabu Casa bricht große Anfragen ab)
+_JOB_OK = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+
+
+def _cmyk_dir(sig: Signage) -> str:
+    return os.path.join(sig.base_dir, "tmp_cmyk")
+
+
+def _job_path(sig: Signage, job: str, ext: str) -> str | None:
+    if not 8 <= len(job) <= 40 or not set(job) <= _JOB_OK:
+        return None
+    return os.path.join(_cmyk_dir(sig), f"{job}.{ext}")
+
+
+def _cmyk_cleanup(folder: str, max_age: float = 3600) -> None:
+    """Liegengebliebene Übertragungen (älter als max_age Sekunden) entfernen."""
+    import time
+
+    if not os.path.isdir(folder):
+        return
+    for name in os.listdir(folder):
+        fp = os.path.join(folder, name)
+        try:
+            if time.time() - os.path.getmtime(fp) >= max_age:
+                os.remove(fp)
+        except OSError:
+            pass
+
+
+def _profile_path(sig: Signage) -> str:
+    return os.path.join(sig.base_dir, "print_profile.icc")
+
+
+def _read_bytes(path: str) -> bytes | None:
+    try:
+        with open(path, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def _write_bytes(path: str, data: bytes, append: bool = False) -> int:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "ab" if append else "wb") as fh:
+        fh.write(data)
+    return os.path.getsize(path)
+
+
+def _file_size(path: str) -> int:
+    return os.path.getsize(path) if os.path.exists(path) else -1
+
+
+def _remove(*paths: str) -> None:
+    for fp in paths:
+        if os.path.exists(fp):
+            os.remove(fp)
+
+
+async def _cmyk_convert(view: HomeAssistantView, hass: HomeAssistant, sig: Signage, pdf: bytes,
+                        fields: dict[str, Any]) -> tuple[bytes, dict[str, Any]] | web.Response:
+    """Gemeinsamer Teil: PDF prüfen, optional Druckprofil laden, umwandeln."""
+    if not pdf.startswith(b"%PDF"):
+        return view.json_message("Das ist keine PDF-Datei.", HTTPStatus.BAD_REQUEST)
+
+    def num(k: str) -> float | None:
+        try:
+            return float(fields.get(k) or 0) or None
+        except (TypeError, ValueError):
+            return None
+
+    title = str(fields.get("title") or "Druckdatei").strip()[:120]
+    profile = None
+    if str(fields.get("profile") or "") in ("1", "true", "True"):
+        profile = await hass.async_add_executor_job(_read_bytes, _profile_path(sig))
+        if not profile:
+            return view.json_message("Kein Druckprofil hinterlegt (Druckkarten → Einstellungen → Druckerei).",
+                                     HTTPStatus.BAD_REQUEST)
+    try:
+        from . import pdf_cmyk
+
+        out, report = await hass.async_add_executor_job(
+            pdf_cmyk.convert, pdf, sig.data["settings"], num("w_mm"), num("h_mm"), title, profile)
+    except ImportError:
+        return view.json_message("Für die Umwandlung fehlt ein Paket (pypdf/Pillow) – Home Assistant neu starten.",
+                                 HTTPStatus.SERVICE_UNAVAILABLE)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("CMYK-Umwandlung fehlgeschlagen: %s", err, exc_info=True)
+        return view.json_message(f"Umwandlung fehlgeschlagen: {err}", HTTPStatus.UNPROCESSABLE_ENTITY)
+    _LOGGER.info("CMYK-PDF „%s“%s: %d Seite(n), %d kB -> %d kB", title,
+                 f" mit Profil {report.get('profile')}" if profile else "",
+                 report["pages"], len(pdf) // 1024, len(out) // 1024)
+    return out, report
+
+
 class PrintCmykView(HomeAssistantView):
-    """PDF für die Druckerei: das im Browser gespeicherte RGB-PDF nach CMYK umwandeln (Vektoren bleiben)."""
+    """PDF für die Druckerei: das im Browser gespeicherte RGB-PDF nach CMYK umwandeln (Vektoren bleiben).
+
+    Zwei Wege: multipart mit der ganzen PDF (Antwort = CMYK-PDF), oder JSON {job, …} für eine vorher in Stücken
+    hochgeladene PDF (PrintCmykChunkView); das Ergebnis liegt dann zum stückweisen Abholen bereit.
+    """
 
     url = f"{URL_API}/print/cmyk"
     name = f"api:{DOMAIN}:print_cmyk"
@@ -893,6 +991,22 @@ class PrintCmykView(HomeAssistantView):
         _require_admin(request)
         hass = request.app["hass"]
         sig = _sig(hass)
+        if request.content_type == "application/json":
+            body = await request.json()
+            job = str(body.get("job") or "")
+            src, dst = _job_path(sig, job, "pdf"), _job_path(sig, job, f"{'p' if body.get('profile') else 's'}.out")
+            if not src or not dst:
+                return self.json_message("Ungültiger Auftrag", HTTPStatus.BAD_REQUEST)
+            pdf = await hass.async_add_executor_job(_read_bytes, src)
+            if pdf is None:
+                return self.json_message("Die hochgeladene PDF ist nicht mehr vorhanden – bitte noch einmal ablegen.",
+                                         HTTPStatus.NOT_FOUND)
+            res = await _cmyk_convert(self, hass, sig, pdf, body)
+            if isinstance(res, web.Response):
+                return res
+            out, report = res
+            await hass.async_add_executor_job(_write_bytes, dst, out)
+            return self.json({"ok": True, "report": report, "size": len(out), "chunk": CMYK_CHUNK})
         reader = await request.multipart()
         pdf, fields = b"", {}
         while (part := await reader.next()) is not None:
@@ -900,31 +1014,134 @@ class PrintCmykView(HomeAssistantView):
                 pdf = await _read_part(part)
             else:
                 fields[part.name] = (await part.read(decode=True)).decode()
-        if not pdf.startswith(b"%PDF"):
-            return self.json_message("Das ist keine PDF-Datei.", HTTPStatus.BAD_REQUEST)
-
-        def num(k: str) -> float | None:
-            try:
-                return float(fields.get(k) or 0) or None
-            except ValueError:
-                return None
-
-        title = (fields.get("title") or "Druckdatei").strip()[:120]
-        try:
-            from . import pdf_cmyk
-
-            out, report = await hass.async_add_executor_job(
-                pdf_cmyk.convert, pdf, sig.data["settings"], num("w_mm"), num("h_mm"), title)
-        except ImportError:
-            return self.json_message("Für die Umwandlung fehlt das Paket „pypdf“ – Home Assistant neu starten.",
-                                     HTTPStatus.SERVICE_UNAVAILABLE)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("CMYK-Umwandlung fehlgeschlagen: %s", err, exc_info=True)
-            return self.json_message(f"Umwandlung fehlgeschlagen: {err}", HTTPStatus.UNPROCESSABLE_ENTITY)
-        _LOGGER.info("CMYK-PDF „%s“: %d Seite(n), %d kB -> %d kB", title, report["pages"], len(pdf) // 1024, len(out) // 1024)
-        name = f"{title} CMYK.pdf"
+        res = await _cmyk_convert(self, hass, sig, pdf, fields)
+        if isinstance(res, web.Response):
+            return res
+        out, report = res
+        name = f"{str(fields.get('title') or 'Druckdatei').strip()[:120]} CMYK.pdf"
         return web.Response(body=out, content_type="application/pdf", headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
             "X-Signage-Report": json.dumps(report),
             "Cache-Control": "no-store",
         })
+
+
+class PrintCmykChunkView(HomeAssistantView):
+    """Stückweise Übertragung für die CMYK-Umwandlung.
+
+    POST ?i=n  – Stück n der PDF hochladen (Rohdaten, höchstens CMYK_CHUNK)
+    GET ?i=n&v=s|p – Stück n des Ergebnisses abholen (s = einfach, p = mit Profil)
+    DELETE     – Auftrag aufräumen
+    """
+
+    url = URL_API + "/print/cmyk/{job}"
+    name = f"api:{DOMAIN}:print_cmyk_chunk"
+
+    async def post(self, request: web.Request, job: str) -> web.Response:
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        path = _job_path(sig, job, "pdf")
+        if not path:
+            return self.json_message("Ungültiger Auftrag", HTTPStatus.BAD_REQUEST)
+        try:
+            idx = int(request.query.get("i", "0"))
+        except ValueError:
+            return self.json_message("Ungültiges Stück", HTTPStatus.BAD_REQUEST)
+        data = await request.read()
+        if len(data) > CMYK_CHUNK:
+            return self.json_message("Stück zu groß", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        if idx == 0:
+            await hass.async_add_executor_job(_cmyk_cleanup, _cmyk_dir(sig))
+        else:
+            have = await hass.async_add_executor_job(_file_size, path)
+            if have == idx * CMYK_CHUNK + len(data):  # Wiederholung: Stück kam schon an, nur die Antwort fehlte
+                return self.json({"ok": True, "size": have})
+            if have != idx * CMYK_CHUNK:
+                return self.json_message("Übertragung unterbrochen – bitte noch einmal ablegen.", HTTPStatus.CONFLICT)
+        size = await hass.async_add_executor_job(_write_bytes, path, data, idx > 0)
+        if size > MAX_PART_BYTES:
+            await hass.async_add_executor_job(_remove, path)
+            return self.json_message(f"Datei zu groß (über {MAX_PART_BYTES // (1024 * 1024)} MB).",
+                                     HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        return self.json({"ok": True, "size": size})
+
+    async def get(self, request: web.Request, job: str) -> web.Response:
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        path = _job_path(sig, job, f"{'p' if request.query.get('v') == 'p' else 's'}.out")
+        if not path:
+            return self.json_message("Ungültiger Auftrag", HTTPStatus.BAD_REQUEST)
+        try:
+            idx = max(0, int(request.query.get("i", "0")))
+        except ValueError:
+            return self.json_message("Ungültiges Stück", HTTPStatus.BAD_REQUEST)
+
+        def read() -> tuple[bytes, int] | None:
+            if not os.path.exists(path):
+                return None
+            with open(path, "rb") as fh:
+                fh.seek(idx * CMYK_CHUNK)
+                return fh.read(CMYK_CHUNK), os.path.getsize(path)
+
+        res = await hass.async_add_executor_job(read)
+        if res is None:
+            return self.json_message("Ergebnis nicht mehr vorhanden – bitte noch einmal umwandeln.", HTTPStatus.NOT_FOUND)
+        return web.Response(body=res[0], content_type="application/octet-stream",
+                            headers={"X-Total": str(res[1]), "Cache-Control": "no-store"})
+
+    async def delete(self, request: web.Request, job: str) -> web.Response:
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        paths = [p for p in (_job_path(sig, job, e) for e in ("pdf", "s.out", "p.out")) if p]
+        await hass.async_add_executor_job(_remove, *paths)
+        return self.json({"ok": True})
+
+
+class PrintProfileView(HomeAssistantView):
+    """Druckprofil (ICC) für die CMYK-Umwandlung: .icc/.icm oder eine PDF/AI-Datei mit eingebettetem Profil."""
+
+    url = f"{URL_API}/print/profile"
+    name = f"api:{DOMAIN}:print_profile"
+
+    async def post(self, request: web.Request) -> web.Response:
+        from . import pdf_cmyk
+
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        reader = await request.multipart()
+        data, fname = b"", ""
+        while (part := await reader.next()) is not None:
+            if part.name == "file":
+                fname = os.path.basename(part.filename or "")
+                data = await _read_part(part, 100 * 1024 * 1024)
+        try:
+            icc = await hass.async_add_executor_job(pdf_cmyk.extract_icc, data)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Druckprofil aus %s nicht lesbar: %s", fname, err)
+            icc = None
+        info = pdf_cmyk.icc_info(icc) if icc else None
+        if not info:
+            return self.json_message("In der Datei wurde kein CMYK-Druckprofil gefunden (ICC-Profil, PDF oder AI).",
+                                     HTTPStatus.BAD_REQUEST)
+        try:
+            await hass.async_add_executor_job(pdf_cmyk.IccProfile, icc)  # lässt es sich verwenden?
+        except Exception as err:  # noqa: BLE001
+            return self.json_message(f"Das Profil lässt sich nicht verwenden: {err}", HTTPStatus.BAD_REQUEST)
+        await hass.async_add_executor_job(_write_bytes, _profile_path(sig), icc)
+        entry = {**info, "file": fname, "date": dt_util.now().date().isoformat()}
+        sig.data["settings"]["print_profile"] = entry
+        sig.store.save()
+        return self.json(entry)
+
+    async def delete(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        await hass.async_add_executor_job(_remove, _profile_path(sig))
+        sig.data["settings"].pop("print_profile", None)
+        sig.store.save()
+        return self.json({"ok": True})

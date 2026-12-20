@@ -1515,6 +1515,18 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     styleScale: (pk) => Math.round((stylesOf(pk).desc.size / stylesFor(1).desc.size) * 100) / 100,
     docChanged: (d) => { pending.add(d.id); thumbDirty.add(d.id); delete HIST[d.id]; setStatus("dirty"); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); },
     saveSignageSettings: (patch) => ws({ type: "restaurant_signage/settings", settings: patch }),
+    uploadProfile: async (file) => {
+      const fd = new FormData(); fd.append("file", file, file.name);
+      const r = await getHass().fetchWithAuth(API + "/print/profile", { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || "HTTP " + r.status);
+      DATA.settings.print_profile = j; return j;
+    },
+    removeProfile: async () => {
+      const r = await getHass().fetchWithAuth(API + "/print/profile", { method: "DELETE" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      delete DATA.settings.print_profile;
+    },
   });
 
   /* ---------- Bildauswahl aus der Medienbibliothek ---------- */
@@ -1700,8 +1712,11 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   }
 
   /* ---------- PDF für die Druckerei: Browser-PDF (RGB) in Home Assistant nach CMYK umwandeln ---------- */
+  // Übertragung in Stücken: der Fernzugang (Nabu Casa) bricht große Einzelanfragen ab („Failed to fetch“).
+  const CMYK_CHUNK = 2 * 1024 * 1024;
+  const cmykProfile = () => (DATA.settings && DATA.settings.print_profile) || null;
   function cmykDlg() {
-    const d = doc();
+    const d = doc(), prof = cmykProfile();
     const bk = dlg(`PDF für die Druckerei (CMYK): ${esc(d.name)}`, `
       <p style="margin-top:0"><b>1.</b> Druckdialog öffnen und als PDF speichern:</p>
       <ul class="hint" style="margin:-4px 0 8px;padding-left:20px">
@@ -1711,45 +1726,92 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       </ul>
       <button class="btn" data-step1><svg class="i"><use href="#i-print"/></svg>Druckdialog öffnen</button>
       <p style="margin:16px 0 6px"><b>2.</b> Die gespeicherte PDF hier ablegen – Home Assistant wandelt sie nach CMYK um:</p>
+      ${prof ? `<div class="cmyk-vars">
+        <label class="chk"><input type="checkbox" data-var="s" checked>CMYK (einfache Umrechnung)</label>
+        <label class="chk"><input type="checkbox" data-var="p" checked>CMYK mit Druckprofil „${esc(prof.name)}“</label></div>` : ""}
       <label class="cmyk-drop" data-drop><input type="file" accept="application/pdf,.pdf" hidden data-file>
         <svg class="i"><use href="#i-cmyk"/></svg><span>PDF hierher ziehen oder <u>auswählen</u></span></label>
       <div data-res></div>
-      <p class="hint">Schrift und Logos bleiben Vektoren. Das Format entspricht genau der sichtbaren Fläche (ohne Beschnitt und Schnittmarken). Hausfarben wie das Antonio-Grün werden mit den CMYK-Werten aus Einstellungen → Farbpalette umgerechnet, Schwarz wird reines K.</p>`, [["Schließen", ""]]);
+      <p class="hint">Schrift und Logos bleiben Vektoren. Das Format entspricht genau der sichtbaren Fläche (ohne Beschnitt und Schnittmarken). Hausfarben wie das Antonio-Grün werden mit den CMYK-Werten aus Druckkarten → Einstellungen → Druckerei umgerechnet, Schwarz und Grau werden reines K.${prof ? " Mit Druckprofil werden Fotos und alle übrigen Farben farbrichtig für dieses Profil umgerechnet, und das Profil wird als Ausgabebedingung in die PDF geschrieben." : " Für Fotos kann in Druckkarten → Einstellungen → Druckerei ein Druckprofil hinterlegt werden."}</p>`, [["Schließen", ""]]);
     bk.querySelector("[data-step1]").onclick = () => browserPrint();
     const drop = bk.querySelector("[data-drop]"), inp = bk.querySelector("[data-file]"), res = bk.querySelector("[data-res]");
-    const take = (f) => { if (f) convertCmyk(d, f, res); };
+    let busy = false;
+    const take = async (f) => {
+      if (!f || busy) return;
+      const vars = prof ? [...bk.querySelectorAll("[data-var]:checked")].map((c) => c.dataset.var) : ["s"];
+      if (!vars.length) { res.innerHTML = `<div class="pinfo err"><b>Nichts ausgewählt</b>Bitte mindestens eine Fassung ankreuzen.</div>`; return; }
+      busy = true; drop.classList.add("busy");
+      try { await convertCmyk(d, f, res, vars); } finally { busy = false; drop.classList.remove("busy"); }
+    };
     inp.onchange = () => { take(inp.files[0]); inp.value = ""; };
     drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
     drop.addEventListener("dragleave", () => drop.classList.remove("over"));
     drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); });
   }
 
-  async function convertCmyk(d, file, box) {
-    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { box.innerHTML = `<div class="pinfo err"><b>Keine PDF-Datei</b>Bitte die im Druckdialog gespeicherte PDF ablegen.</div>`; return; }
-    box.innerHTML = `<div class="pinfo">Wird umgewandelt …</div>`;
-    const base = file.name.replace(/\.pdf$/i, "") || docFileName(d);
-    const fd = new FormData();
-    fd.append("w_mm", String(d.w)); fd.append("h_mm", String(d.h)); fd.append("title", base);
-    fd.append("pdf", file, file.name);
-    let r, blob, rep = {};
-    try {
-      r = await getHass().fetchWithAuth(API + "/print/cmyk", { method: "POST", body: fd });
-      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || "HTTP " + r.status); }
-      blob = await r.blob();
-      try { rep = JSON.parse(r.headers.get("X-Signage-Report") || "{}"); } catch { rep = {}; }
-    } catch (e) {
-      box.innerHTML = `<div class="pinfo err"><b>Umwandlung fehlgeschlagen</b>${esc(e.message || String(e))}</div>`;
-      return;
+  // Anfrage mit Wiederholung bei Verbindungsabbruch oder Gateway-Fehler (Fernzugang)
+  async function cmykFetch(url, opt, what) {
+    let last;
+    for (let n = 0; n < 4; n++) {
+      if (n) await new Promise((ok) => setTimeout(ok, 1000 * 2 ** (n - 1)));
+      let r;
+      try { r = await getHass().fetchWithAuth(url, opt); } catch (e) { last = e; continue; }
+      if (r.ok) return r;
+      if ([502, 503, 504].includes(r.status)) { last = new Error("HTTP " + r.status); continue; }
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.message || "HTTP " + r.status);
     }
-    const name = base + " CMYK.pdf";
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = name; host.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    throw new Error(`${what}: Verbindung zu Home Assistant abgebrochen (${(last && last.message) || "unbekannt"}).`);
+  }
+
+  async function convertCmyk(d, file, box, vars) {
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { box.innerHTML = `<div class="pinfo err"><b>Keine PDF-Datei</b>Bitte die im Druckdialog gespeicherte PDF ablegen.</div>`; return; }
+    const base = file.name.replace(/\.pdf$/i, "") || docFileName(d);
+    const prof = cmykProfile();
+    const job = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, "0")).join("");
+    const url = `${API}/print/cmyk/${job}`;
+    const mb = (n) => (n / 1048576).toLocaleString("de-AT", { maximumFractionDigits: 1 });
+    const status = (txt, part) => { box.innerHTML = `<div class="pinfo"><b>${esc(txt)}</b>${part != null ? `<div class="cmyk-bar"><i style="width:${Math.round(part * 100)}%"></i></div>` : ""}</div>`; };
+    const out = [];
+    try {
+      const buf = await file.arrayBuffer(), n = Math.max(1, Math.ceil(buf.byteLength / CMYK_CHUNK));
+      for (let i = 0; i < n; i++) {
+        status(`Hochladen … ${mb(Math.min((i + 1) * CMYK_CHUNK, buf.byteLength))} von ${mb(buf.byteLength)} MB`, i / n);
+        await cmykFetch(`${url}?i=${i}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: buf.slice(i * CMYK_CHUNK, (i + 1) * CMYK_CHUNK) }, "Hochladen");
+      }
+      for (const v of vars) {
+        const label = v === "p" ? `mit Profil ${prof ? prof.short || prof.name : ""}` : "einfach";
+        status(`Wird umgewandelt (${label}) …`, null);
+        const r = await cmykFetch(API + "/print/cmyk", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ job, w_mm: d.w, h_mm: d.h, title: base, profile: v === "p" }) }, "Umwandeln");
+        const j = await r.json(), parts = [], cnt = Math.max(1, Math.ceil(j.size / j.chunk));
+        for (let i = 0; i < cnt; i++) {
+          status(`Herunterladen (${label}) … ${mb(Math.min((i + 1) * j.chunk, j.size))} von ${mb(j.size)} MB`, i / cnt);
+          parts.push(await (await cmykFetch(`${url}?i=${i}&v=${v}`, {}, "Herunterladen")).arrayBuffer());
+        }
+        const blob = new Blob(parts, { type: "application/pdf" });
+        if (blob.size !== j.size) throw new Error("Die heruntergeladene Datei ist unvollständig – bitte noch einmal versuchen.");
+        const name = `${base} CMYK${v === "p" ? " " + ((prof && prof.short) || "Profil") : ""}.pdf`;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = name; host.appendChild(a); a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+        out.push([name, j.report || {}]);
+      }
+    } catch (e) {
+      box.innerHTML = out.map(cmykReport).join("") + `<div class="pinfo err"><b>Umwandlung fehlgeschlagen</b>${esc(e.message || String(e))}</div>`;
+      return;
+    } finally {
+      getHass().fetchWithAuth(url, { method: "DELETE" }).catch(() => {});
+    }
+    box.innerHTML = out.map(cmykReport).join("");
+  }
+
+  function cmykReport([name, rep]) {
     const warn = [...(rep.warnings || [])];
     if (rep.rgb_left) warn.push(`${rep.rgb_left} Stelle(n) konnten nicht umgewandelt werden und sind noch RGB.`);
     const sz = rep.size_mm ? `${rep.size_mm[0]} × ${rep.size_mm[1]} mm` : "";
     const facts = [rep.pages ? `${rep.pages} Seite(n)` : "", sz, `${rep.colors || 0} Farbangaben`, `${rep.images || 0} Bild(er)`, rep.shadings ? `${rep.shadings} Verläufe` : ""].filter(Boolean).join(" · ");
-    box.innerHTML = `<div class="pinfo ${warn.length ? "warn" : ""}"><b>Gespeichert: „${esc(name)}“</b>${esc(facts)} – alles in CMYK.${warn.length ? `<ul style="margin:6px 0 0;padding-left:18px">${warn.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
+    return `<div class="pinfo ${warn.length ? "warn" : ""}"><b>Gespeichert: „${esc(name)}“</b>${esc(facts)} – alles in CMYK${rep.profile ? `, Profil ${esc(rep.profile)}` : ""}.${warn.length ? `<ul style="margin:6px 0 0;padding-left:18px">${warn.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div>`;
   }
 
   /* ---------- Export / Import (Standardeinstellungen, optional Dokumente) ---------- */

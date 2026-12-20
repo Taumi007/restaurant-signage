@@ -10,12 +10,17 @@ darin Vektoren. Hier werden alle Farben des PDFs nach DeviceCMYK umgerechnet, oh
 
 Farben: eigene CMYK-Werte aus der Farbpalette (Einstellungen) haben Vorrang; Schwarz/Grau wird reines K
 (kein „Buntschwarz“, das beim Druck passgenau liegen müsste); sonst einfache Umrechnung mit voller
-Unbuntaufbau (GCR) – höchstens 300 % Gesamtfarbauftrag. Ein ICC-Profil wird nicht verwendet.
+Unbuntaufbau (GCR) – höchstens 300 % Gesamtfarbauftrag.
+
+Mit Druckprofil (ICC, z. B. Coated FOGRA27 aus den Logo-Dateien der Designerin): Bilder werden farbmetrisch
+umgerechnet (wahrnehmungsorientiert), übrige Vektorfarben relativ farbmetrisch mit Tiefenkompensierung.
+Palettenfarben und Schwarz/Grau bleiben wie oben. Das Profil wird als Ausgabebedingung (OutputIntent) eingebettet.
 """
 from __future__ import annotations
 
 import io
 import math
+import re
 import zlib
 from dataclasses import dataclass, field
 from typing import Any
@@ -57,8 +62,9 @@ def _hex(r: float, g: float, b: float) -> str:
     return "#%02x%02x%02x" % tuple(max(0, min(255, round(v * 255))) for v in (r, g, b))
 
 
-def rgb_to_cmyk(r: float, g: float, b: float, table: dict[str, tuple] | None = None) -> tuple[float, float, float, float]:
-    """RGB 0..1 -> CMYK 0..1 (Vektorfarben: Tabelle, Grau als reines K, sonst GCR)."""
+def rgb_to_cmyk(r: float, g: float, b: float, table: dict[str, tuple] | None = None,
+                prof: IccProfile | None = None) -> tuple[float, float, float, float]:
+    """RGB 0..1 -> CMYK 0..1 (Vektorfarben: Tabelle, Grau als reines K, sonst Profil oder GCR)."""
     r, g, b = (max(0.0, min(1.0, float(v))) for v in (r, g, b))
     if table:
         hit = table.get(_hex(r, g, b))
@@ -70,13 +76,118 @@ def rgb_to_cmyk(r: float, g: float, b: float, table: dict[str, tuple] | None = N
         if k >= 1 - BLACK_SNAP:
             k = 1.0
         return (0.0, 0.0, 0.0, round(k, 4))
+    if prof is not None:
+        return prof.vector(r, g, b)
     k = 1 - mx
     d = 1 - k
     return (round((1 - r - k) / d, 4), round((1 - g - k) / d, 4), round((1 - b - k) / d, 4), round(k, 4))
 
 
-def _image_rgb_to_cmyk(raw: bytes) -> bytes:
-    """Pixel (RGB, 8 Bit) -> CMYK mit GCR, vektorisiert."""
+# ---------------------------------------------------------------- Druckprofil (ICC)
+def icc_info(data: bytes) -> dict[str, Any] | None:
+    """Name und Eckdaten eines ICC-Profils; None wenn es kein CMYK-Ausgabeprofil ist."""
+    if len(data) < 132 or data[36:40] != b"acsp":
+        return None
+    if data[16:20] != b"CMYK" or data[12:16] not in (b"prtr", b"spac"):
+        return None
+    name = ""
+    count = int.from_bytes(data[128:132], "big")
+    for i in range(min(count, 100)):
+        sig = data[132 + i * 12:136 + i * 12]
+        off = int.from_bytes(data[136 + i * 12:140 + i * 12], "big")
+        ln = int.from_bytes(data[140 + i * 12:144 + i * 12], "big")
+        if sig != b"desc":
+            continue
+        tag = data[off:off + ln]
+        if tag[:4] == b"desc":  # ICC v2
+            n = int.from_bytes(tag[8:12], "big")
+            name = tag[12:12 + n].split(b"\0")[0].decode("latin-1", "replace")
+        elif tag[:4] == b"mluc" and len(tag) >= 28:  # ICC v4
+            ln0, off0 = int.from_bytes(tag[20:24], "big"), int.from_bytes(tag[24:28], "big")
+            name = tag[off0:off0 + ln0].decode("utf-16-be", "replace")
+        break
+    name = name.strip() or "CMYK-Profil"
+    m = re.search(r"(FOGRA\s?\d+|PSO[ \w]*?v\d|GRACoL\w*|SWOP\w*|ISO Coated v\d)", name, re.IGNORECASE)
+    return {"name": name, "short": (m.group(1) if m else "Profil").strip(), "size": len(data)}
+
+
+def extract_icc(data: bytes) -> bytes | None:
+    """CMYK-Profil aus einer .icc/.icm-Datei oder eingebettet in einer PDF/AI-Datei (Ausgabebedingung oder Farbraum)."""
+    if icc_info(data):
+        return data
+    if not data.startswith(b"%PDF"):
+        return None
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    for oi in reader.trailer["/Root"].get("/OutputIntents") or []:
+        prof = oi.get_object().get("/DestOutputProfile")
+        if prof is not None and icc_info(raw := prof.get_object().get_data()):
+            return raw
+    seen: set[int] = set()
+    stack: list[Any] = [reader.trailer["/Root"]]
+    while stack:  # Objektbaum durchsuchen: erster ICCBased-Farbraum mit 4 Kanälen
+        obj = stack.pop()
+        ref = getattr(obj, "indirect_reference", None) or (obj if hasattr(obj, "idnum") else None)
+        if ref is not None:
+            if ref.idnum in seen:
+                continue
+            seen.add(ref.idnum)
+        try:
+            obj = obj.get_object()
+        except Exception:  # noqa: BLE001
+            obj = None  # defekter Verweis: überspringen
+        if isinstance(obj, list):
+            if len(obj) == 2 and str(obj[0]) == "/ICCBased":
+                st = obj[1].get_object()
+                if int(st.get("/N", 0)) == 4 and icc_info(raw := st.get_data()):
+                    return raw
+            stack.extend(obj)
+        elif hasattr(obj, "items"):
+            for k, v in obj.items():
+                if k not in ("/Parent", "/Contents", "/Thumb"):
+                    stack.append(v)
+        if len(seen) > 20000:
+            break
+    return None
+
+
+class IccProfile:
+    """sRGB -> CMYK über ein Druckprofil (Pillow/LittleCMS)."""
+
+    def __init__(self, data: bytes) -> None:
+        from PIL import ImageCms
+
+        info = icc_info(data)
+        if not info:
+            raise ValueError("Kein CMYK-Druckprofil")
+        self.data, self.name, self.short = data, info["name"], info["short"]
+        dst, src = ImageCms.ImageCmsProfile(io.BytesIO(data)), ImageCms.createProfile("sRGB")
+        bpc = ImageCms.Flags.BLACKPOINTCOMPENSATION
+        self._img = ImageCms.buildTransform(src, dst, "RGB", "CMYK", renderingIntent=ImageCms.Intent.PERCEPTUAL, flags=bpc)
+        self._vec = ImageCms.buildTransform(src, dst, "RGB", "CMYK",
+                                            renderingIntent=ImageCms.Intent.RELATIVE_COLORIMETRIC, flags=bpc)
+        self._cache: dict[tuple[int, int, int], tuple[float, float, float, float]] = {}
+
+    def vector(self, r: float, g: float, b: float) -> tuple[float, float, float, float]:
+        from PIL import Image, ImageCms
+
+        key = (round(r * 255), round(g * 255), round(b * 255))
+        if key not in self._cache:
+            px = ImageCms.applyTransform(Image.new("RGB", (1, 1), key), self._vec).getpixel((0, 0))
+            self._cache[key] = tuple(round(v / 255, 4) for v in px)  # type: ignore[assignment]
+        return self._cache[key]
+
+    def image(self, raw: bytes, w: int, h: int) -> bytes:
+        from PIL import Image, ImageCms
+
+        return ImageCms.applyTransform(Image.frombytes("RGB", (w, h), raw), self._img).tobytes()
+
+
+def _image_rgb_to_cmyk(raw: bytes, w: int = 0, h: int = 0, prof: IccProfile | None = None) -> bytes:
+    """Pixel (RGB, 8 Bit) -> CMYK: mit Druckprofil farbmetrisch, sonst GCR (vektorisiert)."""
+    if prof is not None:
+        return prof.image(raw, w, h)
     import numpy as np
 
     a = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.float32) / 255.0
@@ -199,6 +310,7 @@ class Report:
     groups: int = 0
     warnings: list[str] = field(default_factory=list)
     rgb_left: int = 0
+    profile: str = ""
 
     def warn(self, msg: str) -> None:
         if msg not in self.warnings:
@@ -208,16 +320,17 @@ class Report:
         return {
             "pages": self.pages, "size_mm": self.size_mm, "source_mm": self.source_mm, "colors": self.colors,
             "images": self.images, "shadings": self.shadings, "groups": self.groups, "warnings": self.warnings,
-            "rgb_left": self.rgb_left,
+            "rgb_left": self.rgb_left, "profile": self.profile,
         }
 
 
 class _Converter:
-    def __init__(self, writer: Any, table: dict[str, tuple], report: Report) -> None:
+    def __init__(self, writer: Any, table: dict[str, tuple], report: Report, prof: IccProfile | None = None) -> None:
         from pypdf.generic import NameObject
 
         self.w = writer
         self.table = table
+        self.prof = prof
         self.rep = report
         self.done: set[int] = set()
         self.masks: set[int] = set()
@@ -241,7 +354,7 @@ class _Converter:
         from pypdf.generic import FloatObject
 
         self.rep.colors += 1
-        return [FloatObject(v) for v in rgb_to_cmyk(*[float(x) for x in vals], table=self.table)]
+        return [FloatObject(v) for v in rgb_to_cmyk(*[float(x) for x in vals], self.table, self.prof)]
 
     @staticmethod
     def kind(cs: Any) -> str:
@@ -426,7 +539,7 @@ class _Converter:
             prog = _ps_parse(fn.get_data().decode("latin-1"))
 
             def at(*xs: float) -> tuple:
-                return rgb_to_cmyk(*ps_eval(prog, list(xs), 3), table=self.table)
+                return rgb_to_cmyk(*ps_eval(prog, list(xs), 3), self.table, self.prof)
 
             def axis(i: int, n: int) -> list[float]:
                 a, b = dom[2 * i], dom[2 * i + 1]
@@ -484,7 +597,7 @@ class _Converter:
                 return False
             out = bytearray()
             for i in range(0, len(data), 3):
-                c = rgb_to_cmyk(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255, self.table)
+                c = rgb_to_cmyk(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255, self.table, self.prof)
                 out += bytes(round(v * 255) for v in c)
             self._set_stream(fn, bytes(out))
             fn[NameObject("/Range")] = ArrayObject([NumberObject(v) for v in (0, 1, 0, 1, 0, 1, 0, 1)])
@@ -519,7 +632,7 @@ class _Converter:
             cmyk = bytearray()
             for i in range(hival + 1):
                 r, g, b = data[i * 3:i * 3 + 3]
-                cmyk += bytes(round(v * 255) for v in rgb_to_cmyk(r / 255, g / 255, b / 255))
+                cmyk += bytes(round(v * 255) for v in rgb_to_cmyk(r / 255, g / 255, b / 255, prof=self.prof))
             im[NameObject("/ColorSpace")] = ArrayObject([NameObject("/Indexed"), self.CMYK, NumberObject(hival),
                                                          ByteStringObject(bytes(cmyk))])
             self.rep.images += 1
@@ -545,7 +658,7 @@ class _Converter:
         if len(rgb) < w * h * 3:
             self.rep.warn("Ein Bild konnte nicht gelesen werden und blieb RGB.")
             return
-        self._set_stream(im, _image_rgb_to_cmyk(rgb[: w * h * 3]))
+        self._set_stream(im, _image_rgb_to_cmyk(rgb[: w * h * 3], w, h, self.prof))
         im[NameObject("/ColorSpace")] = self.CMYK
         im[NameObject("/BitsPerComponent")] = NumberObject(8)
         if "/Decode" in im:
@@ -568,16 +681,42 @@ def _count_rgb(writer: Any) -> int:
     return n
 
 
+def _add_output_intent(writer: Any, prof: IccProfile) -> None:
+    """Druckprofil als Ausgabebedingung einbetten (die Druckerei sieht, wofür die Datei separiert ist)."""
+    from pypdf.generic import (
+        ArrayObject,
+        DecodedStreamObject,
+        DictionaryObject,
+        NameObject,
+        NumberObject,
+        TextStringObject,
+    )
+
+    icc = DecodedStreamObject()
+    icc.set_data(prof.data)
+    icc[NameObject("/N")] = NumberObject(4)
+    icc = icc.flate_encode()
+    intent = DictionaryObject({
+        NameObject("/Type"): NameObject("/OutputIntent"),
+        NameObject("/S"): NameObject("/GTS_PDFX"),
+        NameObject("/OutputConditionIdentifier"): TextStringObject(prof.name),
+        NameObject("/Info"): TextStringObject(prof.name),
+        NameObject("/DestOutputProfile"): writer._add_object(icc),
+    })
+    writer._root_object[NameObject("/OutputIntents")] = ArrayObject([writer._add_object(intent)])
+
+
 def convert(data: bytes, settings: dict[str, Any], w_mm: float | None = None, h_mm: float | None = None,
-            title: str = "") -> tuple[bytes, dict[str, Any]]:
-    """RGB-PDF (aus dem Browser) -> CMYK-PDF. Gibt (pdf, bericht) zurück."""
+            title: str = "", profile: bytes | None = None) -> tuple[bytes, dict[str, Any]]:
+    """RGB-PDF (aus dem Browser) -> CMYK-PDF. Gibt (pdf, bericht) zurück; profile = ICC-Druckprofil (optional)."""
     from pypdf import PdfReader, PdfWriter, Transformation
     from pypdf.generic import NameObject, RectangleObject
 
     reader = PdfReader(io.BytesIO(data))
     writer = PdfWriter(clone_from=reader)
     rep = Report(pages=len(writer.pages))
-    conv = _Converter(writer, color_table(settings), rep)
+    prof = IccProfile(profile) if profile else None
+    conv = _Converter(writer, color_table(settings), rep, prof)
     for page in writer.pages:
         box = page.mediabox
         sw, shh = float(box.width) / MM_PT, float(box.height) / MM_PT
@@ -623,6 +762,9 @@ def convert(data: bytes, settings: dict[str, Any], w_mm: float | None = None, h_
     rep.rgb_left = _count_rgb(writer)
     if rep.rgb_left:
         rep.warn(f"{rep.rgb_left} Farbangaben blieben RGB.")
+    if prof is not None:
+        _add_output_intent(writer, prof)
+        rep.profile = prof.name
     writer.add_metadata({"/Title": title or "Druckdatei", "/Producer": "Restaurant Signage (CMYK)",
                          "/Creator": "Restaurant Signage – Druckkarten-Editor"})
     writer.compress_identical_objects()  # Standard: Doppelte zusammenfassen, Verwaistes entfernen (pypdf 5–7)

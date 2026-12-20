@@ -100,6 +100,12 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b36 (vorbereitet): CMYK-Umwandlung überträgt in 2-MB-Stücken (`/print/cmyk/{job}` POST/GET/DELETE,
+  dann `/print/cmyk` mit JSON) mit Wiederholung – über Nabu Casa brach die 22-MB-PDF als Einzelanfrage ab
+  („Failed to fetch“). Neu: Druckprofil (ICC) in Druckkarten → Einstellungen → Druckerei; lässt sich direkt
+  aus .ai/.pdf der Designerin lesen (Coated FOGRA27). Zweite Fassung „CMYK FOGRA27“: Fotos wahrnehmungsorientiert,
+  übrige Farben relativ farbmetrisch, Hausfarben/Grau wie gehabt, Profil als OutputIntent. Profil liegt in
+  `<config>/restaurant_signage…/print_profile.icc` (nicht im Repo – Adobe-Profil).
 - b35: Uploads (CMYK-Umwandlung, Direktdruck, Bilder, Import) werden stückweise eingelesen
   (`_read_part`, Grenze 300 MB). Neuere aiohttp-Versionen wandten die 16-MB-Grenze von HA auch auf
   `part.read()` an – große Druck-PDFs scheiterten mit HTTP 413.
