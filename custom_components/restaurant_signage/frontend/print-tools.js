@@ -82,7 +82,7 @@ export function itemOptions(cur, placeholder) {
   const cats = DATA.categories.slice().sort((a, c) => (a.sort ?? 0) - (c.sort ?? 0));
   const groups = cats.map((c) => {
     const its = DATA.items.filter((i) => i.category === c.id).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-    return its.length ? `<optgroup label="${esc(c.name)}">${its.map((i) => `<option value="${i.id}"${i.id === cur ? " selected" : ""}>${esc(i.name)}${i.show_on === "tv" ? " (nur Fernseher)" : !active(i) ? " (inaktiv)" : seasonal(i) ? " (Saison)" : i.no_list ? " (nur einzeln)" : ""}</option>`).join("")}</optgroup>` : "";
+    return its.length ? `<optgroup label="${esc(c.name)}">${its.map((i) => `<option value="${i.id}"${i.id === cur ? " selected" : ""}>${esc(i.name)}${i.show_on === "tv" ? " (nur Fernseher)" : !active(i) ? " (inaktiv)" : seasonal(i) ? " (Saison)" : i.no_list ? " (nicht auf Speisekarte)" : ""}</option>`).join("")}</optgroup>` : "";
   }).join("");
   return (placeholder ? `<option value="">${placeholder}</option>` : "") + groups;
 }

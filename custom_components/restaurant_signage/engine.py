@@ -510,6 +510,7 @@ def _group_desired_power_legacy(data: dict[str, Any], group: dict[str, Any], now
 # ---------------------------------------------------------------------- playlist
 PROMO_MODES = ("promo_items", "promo_cat")
 HIGHLIGHT_MODES = ("highlight", *PROMO_MODES)
+FEATURED_EVERY = 4  # Produkt „dauerhaft hervorheben“: eine eigene Folie alle n Folien
 
 
 def in_season(item: dict[str, Any], today: date) -> bool:
@@ -924,6 +925,11 @@ def build_playlist(
         if ev.get("mode") in HIGHLIGHT_MODES:
             for item_id in event_item_ids(ev, data):
                 highlight.setdefault(item_id, ev)
+    # Produkte mit „Dauerhaft hervorheben“ verhalten sich wie eine Hervorhebung ohne Datum (Events haben Vorrang)
+    featured_ev = {"mode": "highlight", "title": "Dauerhaft hervorgehoben", "every_n": FEATURED_EVERY}
+    featured = [i for i in data.get("items", []) if i.get("featured") and on_tv(i, today)]
+    for item in featured:
+        highlight.setdefault(item["id"], featured_ev)
 
     def item_slide(item: dict[str, Any], base: dict[str, Any], force_layout: str = "") -> dict[str, Any]:
         fields = item_fields(item, data, media_url, now.date())
@@ -1048,7 +1054,7 @@ def build_playlist(
         elif kind == "category":
             members = [
                 i for i in data.get("items", [])
-                if on_tv(i, today)
+                if on_tv(i, today) and not i.get("no_list")
                 and (i.get("category") == slide.get("category") or (
                     not slide.get("category") and slide.get("item_type") in (None, "", i.get("type"))
                 ))
@@ -1131,6 +1137,13 @@ def build_playlist(
                     hl_slides.append(extra)
             if hl_slides:
                 rules.append((every, hl_slides))
+    if featured and not exclusive:
+        hl_slides = []
+        for item in featured:
+            extra = item_slide(item, {})
+            extra["why"] = {"src": "highlight", "text": f"Produkt dauerhaft hervorgehoben · {_every_text(FEATURED_EVERY)}"}
+            hl_slides.append(extra)
+        rules.append((FEATURED_EVERY, hl_slides))
 
     slides: list[dict[str, Any]] = []
     cursors = [0] * len(rules)

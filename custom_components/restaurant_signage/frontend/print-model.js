@@ -22,7 +22,7 @@ export const S = { doc: null, lang: "de", date: today(), mode: "dark", zoom: 0.7
 // „Erscheint auf: nur Fernseher“ wird nie gedruckt; Saisonprodukte nur, wenn sie ausdrücklich ausgewählt sind (z. B. Aktionsflyer)
 export const active = (i) => i && i.active !== false && i.show_on !== "tv";
 export const seasonal = (i) => (i.seasons || []).some((r) => r && (r.from || r.to));
-// no_list: Produkt nur einzeln (Highlight, Auswahl, Aktionen), nie in Kategorielisten
+// no_list („Nicht auf Speisekarte“): nie in Kategorielisten, nur einzeln (Highlight, Produktauswahl)
 export const itemsOf = (cat) => DATA.items.filter((i) => i.category === cat && active(i) && !seasonal(i) && !i.no_list).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
 export const tr = (o, k) => (S.lang === "en" && o && o[k + "_en"]) || (o && o[k]) || "";
 export const missingEn = (o, k) => S.lang === "en" && o && o[k] && !o[k + "_en"];
