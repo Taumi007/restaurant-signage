@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b40** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b41** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b41: Sondertage-Listen (`{special_days}`, `{special_days_with_notes}`) fassen aufeinanderfolgende Tage mit gleichen Zeiten und Notiz zu einem Zeitraum zusammen („Di, 24.08. – Di, 14.09.2027“), auch über das Listenfenster hinaus; gleiche Regel in `engine.upcoming_special_days` und `frontend/specialdays.js` (Druckeditor, Panel).
 - b40: Produkt-Einstellungen „Nicht auf Speisekarte“ (`no_list`: nicht in Druck-Kategorielisten, Gäste-Speisekarte, TV-Kategorie-Folien/-Listen; einzeln weiter druckbar) und „Dauerhaft hervorheben“ (`featured`: Hervorhebungs-Folie alle `FEATURED_EVERY`=4 Folien, ohne Event). Highlight-Block: eigene Inhalte `ovName`/`ovDesc`/`ovPrice`/`ovImg`, auch ohne Produkt, `noDesc`/`noPrice`, Bildausschnitt `imX`/`imY`.
 - b39: Druckeditor: Dokument-Option „Falzmarken drucken“ (`foldMarks`, Klasse `.fmark`): kurze Striche oben/unten an jeder Spaltengrenze, Standard beim Format Flyer (fly3).
 - b38: Neue Entities aus Öffnungszeiten + Sondertagen (`engine.opening_periods`, `engine.special_note`): `calendar.restaurant_signage_offnungszeiten` (ein Termin „Geöffnet“ pro Intervall, Sondertag-Notiz als Beschreibung, über Mitternacht ein Termin) und `binary_sensor.restaurant_signage_offnungstag` (ganztägig an, wenn der Tag ein Intervall hat; Attribute `heute`, `sondertag`; Timer schaltet exakt um Mitternacht).
