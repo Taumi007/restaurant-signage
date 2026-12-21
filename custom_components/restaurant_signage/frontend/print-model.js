@@ -140,7 +140,7 @@ export const st = (size, font, color, before = 0, after = 0, upper = false) => (
 export const PRESETS = {
   a4p: { n: "A4 hoch", w: 210, h: 297, cols: 1, margin: { t: 17, r: 18, b: 14, l: 20 }, scale: 1 },
   a4l2: { n: "A4 quer, 2 Spalten", w: 297, h: 210, cols: 2, margin: { t: 14, r: 14, b: 12, l: 14 }, scale: .85, rules: true },
-  fly3: { n: "Flyer A4 quer, 3 Spalten (Wickelfalz)", w: 297, h: 210, cols: 3, colGap: 16, margin: { t: 10, r: 8, b: 8, l: 8 }, scale: .66, folds: true },
+  fly3: { n: "Flyer A4 quer, 3 Spalten (Wickelfalz)", w: 297, h: 210, cols: 3, colGap: 16, margin: { t: 10, r: 8, b: 8, l: 8 }, scale: .66, folds: true, foldMarks: true },
   sk: { n: "Schaukasten A4 quer, 5 Spalten", w: 297, h: 210, cols: 5, colGap: 7, margin: { t: 5, r: 7, b: 4, l: 7 }, scale: .57, rules: true, lh: 1.16 },
   a0sk: { n: "Schaukasten A0 quer, 5 Spalten", w: 1189, h: 841, cols: 5, colGap: 28, margin: { t: 20, r: 28, b: 16, l: 28 }, scale: 1, rules: true },
   a3p: { n: "A3 hoch (Aushang)", w: 297, h: 420, cols: 2, margin: { t: 20, r: 20, b: 18, l: 20 }, scale: 1.2, rules: true },

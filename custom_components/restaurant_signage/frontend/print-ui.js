@@ -326,6 +326,8 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .col.over{box-shadow:0 0 0 2px var(--ui-err)}
 .rules .col+.col::before{content:"";position:absolute;left:calc(var(--cg) / -2);top:0;bottom:0;border-left:.4pt solid var(--rule)}
 .fold{position:absolute;top:0;bottom:0;border-left:1px dashed #ff4fa399;z-index:4;pointer-events:none}
+.fmark{position:absolute;width:0;height:5mm;border-left:.25mm solid var(--muted);margin-left:-.125mm;z-index:4;pointer-events:none}
+.fmark.t{top:2.5mm}.fmark.b{bottom:2.5mm}
 .blk{position:relative;border-radius:1.2mm;margin:0 -1.2mm;padding:0 1.2mm;cursor:pointer}
 .blk:hover{outline:1px dashed color-mix(in srgb,var(--green) 55%,transparent)}
 .blk.sel{outline:1.5px solid var(--green)}

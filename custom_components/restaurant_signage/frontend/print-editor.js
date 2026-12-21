@@ -132,7 +132,7 @@ function startEditor(host, getHass) {
   const txt = (x, y, w, de, en, o = {}) => ({ k: "text", x, y, w, text: { de, en }, fs: 9.5, font: R, color: "ink", align: "center", ...o });
   function mkDoc(name, pk, blocks) {
     const p = PRESETS[pk] || PRESETS.a4p, nd = SET.newDoc || {};
-    const d = { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesOf(pk), tags: clone(nd.tags || []), blocks };
+    const d = { id: newId("pd_"), name, preset: pk, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, foldMarks: !!p.foldMarks, lh: p.lh || 1.28, margin: { ...p.margin }, styles: stylesOf(pk), tags: clone(nd.tags || []), blocks };
     // Standards für neue Dokumente (Druck-Einstellungen)
     if (nd.tagIcons) d.tagIcons = true;
     if (nd.tagPos) d.tagPos = nd.tagPos;
@@ -605,7 +605,9 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       }).join("");
       const head = pi === 0 && header ? `<div class="head${isLight(header.bg) ? " light" : ""}" data-id="${header.id}" style="height:${header.h}mm;--hbg:${header.bg}"><div class="free" style="left:0;right:0" data-id="${header.id}">${freeEls(header)}</div></div>` : "";
       const folds = d.folds ? Array.from({ length: d.cols - 1 }, (_, i) => `<div class="fold" style="left:${(i + 1) * panelW}mm"></div>`).join("") : "";
-      return `<div class="pwrap"><div class="pnum">${pi + 1}</div><div class="page" style="${vars}">${head}<div class="cols${d.rules ? " rules" : ""}" style="grid-template-columns:repeat(${d.cols},minmax(0,1fr))">${colHtml}</div>${frees}${folds}</div></div>`;
+      // Falzmarken: kurze Striche am oberen/unteren Papierrand an jeder Falzposition (werden gedruckt)
+      const marks = d.foldMarks ? Array.from({ length: d.cols - 1 }, (_, i) => `<div class="fmark t" style="left:${(i + 1) * panelW}mm"></div><div class="fmark b" style="left:${(i + 1) * panelW}mm"></div>`).join("") : "";
+      return `<div class="pwrap"><div class="pnum">${pi + 1}</div><div class="page" style="${vars}">${head}<div class="cols${d.rules ? " rules" : ""}" style="grid-template-columns:repeat(${d.cols},minmax(0,1fr))">${colHtml}</div>${frees}${folds}${marks}</div></div>`;
     }).join("");
     alignCols(el);
     wrapDesc(el);
@@ -1286,6 +1288,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       <div class="f2"><label class="f"><span>Spalten</span>${num("d.cols", d.cols, 1, 'min="1" max="8"')}</label><label class="f"><span>Spaltenabstand (mm)</span>${num("d.colGap", d.colGap, 0.5)}</label></div>
       <label class="chk"><input type="checkbox" data-k="d.rules"${d.rules ? " checked" : ""}>Trennlinien zwischen Spalten (werden gedruckt)</label>
       <label class="chk"><input type="checkbox" data-k="d.folds"${d.folds ? " checked" : ""}>Falzlinien anzeigen (nur Vorschau)</label>
+      <label class="chk"><input type="checkbox" data-k="d.foldMarks"${d.foldMarks ? " checked" : ""}>Falzmarken drucken (kurze Striche oben und unten an den Spaltengrenzen)</label>
       <label class="f"><span>Zeilenabstand (Faktor der Schriftgröße)</span>${num("d.lh", d.lh || 1.28, 0.02, 'min="0.9" max="2"')}</label>
       <h4>Seitenränder (mm)</h4>
       <div class="f4">${[["t", "Oben"], ["r", "Rechts"], ["b", "Unten"], ["l", "Links"]].map(([k, n]) => `<label class="f"><span>${n}</span>${num("d.margin." + k, d.margin[k], 1)}</label>`).join("")}</div>
@@ -1408,7 +1411,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
           else if (path === "ls" || path === "upper" || path === "lh") e[path] = v;
           else setPath(e, path, v);
         }
-        else if (scope === "d") { if (["rules", "folds", "tagIcons"].includes(path)) d[path] = v; else setPath(d, path, v); if (path === "cols") d.cols = Math.max(1, Math.min(8, Math.round(v) || 1)); }
+        else if (scope === "d") { if (["rules", "folds", "foldMarks", "tagIcons"].includes(path)) d[path] = v; else setPath(d, path, v); if (path === "cols") d.cols = Math.max(1, Math.min(8, Math.round(v) || 1)); }
         else if (scope === "s") {
           const [sk, prop] = path.split(".");
           if (prop === "tcase") { d.styles[sk].upper = v === "upper"; if (v === "asis") d.styles[sk].case = "asis"; else delete d.styles[sk].case; }
@@ -1446,7 +1449,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     const ps = root.querySelector("[data-act-sel=preset]");
     if (ps) ps.onchange = () => {
       const p = PRESETS[ps.value];
-      Object.assign(d, { preset: ps.value, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, margin: { ...p.margin } });
+      Object.assign(d, { preset: ps.value, w: p.w, h: p.h, cols: p.cols, colGap: p.colGap ?? 8, rules: !!p.rules, folds: !!p.folds, foldMarks: !!p.foldMarks, margin: { ...p.margin } });
       if (p.lh) d.lh = p.lh;
       render();
     };
