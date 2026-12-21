@@ -93,6 +93,34 @@ def day_intervals(settings: dict[str, Any], day: date) -> list[tuple[int, int]]:
     return result
 
 
+def special_note(settings: dict[str, Any], day: date) -> str:
+    """Note of the special day entry for a calendar day ('' if none)."""
+    iso = day.isoformat()
+    for special in settings.get("special_days", []):
+        if special.get("date") == iso:
+            return str(special.get("note") or "").strip()
+    return ""
+
+
+def opening_periods(settings: dict[str, Any], start: datetime, end: datetime) -> list[tuple[datetime, datetime, str]]:
+    """Opening intervals overlapping [start, end) as (begin, finish, special-day note).
+
+    An interval past midnight stays one period (it belongs to the day it starts on).
+    """
+    tz = start.tzinfo
+    result = []
+    day = start.date() - timedelta(days=1)  # catch an interval from the previous evening
+    while day <= end.date():
+        note = special_note(settings, day)
+        for a, b in day_intervals(settings, day):
+            begin, finish = _at(day, a, tz), _at(day, b, tz)
+            if finish > start and begin < end:
+                result.append((begin, finish, note))
+        day += timedelta(days=1)
+    result.sort(key=lambda p: p[0])
+    return result
+
+
 def is_open(settings: dict[str, Any], now: datetime, pre: int = 0, post: int = 0) -> bool:
     """True when now lies within opening hours extended by pre/post minutes."""
     for offset in (-1, 0, 1):

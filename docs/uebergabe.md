@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b37** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b38** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b38: Neue Entities aus Öffnungszeiten + Sondertagen (`engine.opening_periods`, `engine.special_note`): `calendar.restaurant_signage_offnungszeiten` (ein Termin „Geöffnet“ pro Intervall, Sondertag-Notiz als Beschreibung, über Mitternacht ein Termin) und `binary_sensor.restaurant_signage_offnungstag` (ganztägig an, wenn der Tag ein Intervall hat; Attribute `heute`, `sondertag`; Timer schaltet exakt um Mitternacht).
 - b37: Highlight-Block: Option „Ohne Verlauf vom Foto zum Hintergrund“ (`noFade`, Klasse `.hlr.nf`).
   Bei zwei CMYK-Fassungen je ein Knopf „Herunterladen“ statt zwei automatischer Downloads
   (die kamen als zweimal dieselbe Datei an). Eine Fassung wird weiter automatisch gespeichert.
