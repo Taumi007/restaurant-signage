@@ -42,7 +42,7 @@ export class ItemsPart {
     const schedIn = (i, k) => plannedPrices(i).filter((e) => num_(e[k]) !== null).map((e) => h("div", null, h("span", { class: "sched", style: { marginLeft: 0 }, title: "Geplante Preisänderung" + (e.label ? " – " + e.label : "") },
       ii(I.clock), `ab ${fmtDate(e.valid_from).slice(0, 6)}: ${this.formatPrice(e[k])}`)));
     const dm = (v) => (v ? v.slice(8, 10).replace(/^0/, "") + "." + v.slice(5, 7).replace(/^0/, "") + "." + v.slice(2, 4) : "…");
-    const whereOf = (i) => [i.show_on === "tv" ? "nur TV" : i.show_on === "print" ? "nur Druck" : "",
+    const whereOf = (i) => [i.show_on === "tv" ? "nur TV" : i.show_on === "print" ? "nur Druck" : "", i.no_list ? "nur einzeln" : "",
       ...(i.seasons || []).filter((r) => r && (r.from || r.to)).map((r) => `${dm(r.from)}–${dm(r.to)}`)].filter(Boolean).join(" · ");
     const COLS = [
       { k: "photo", l: "Foto", sort: (i) => (hasPhoto(i) ? 0 : 1),
@@ -731,6 +731,8 @@ export class ItemsPart {
       });
       box.append(
         field("Erscheint auf", sel(it, "show_on", [["", "Fernseher und Druck"], ["tv", "nur Fernseher (wird nie gedruckt)"], ["print", "nur Druck (nie auf den Fernsehern)"]], { onChange: render })),
+        check(it, "no_list", "Nur einzeln zeigen – nicht in Speisekarten und Kategorielisten"),
+        h("p", { class: "muted", style: { fontSize: "12px", margin: "2px 0 10px" } }, "Fehlt dann in den Kategorien der Druckkarten, in der Gäste-Speisekarte und auf den Kategorie-Folien der Fernseher. Weiter möglich: Highlight-Block, Produktauswahl im Druck, Aktionen und Einzelfolien auf den Fernsehern."),
         h("div", { class: "field" }, h("span", { class: "lbl" }, "Saison (Zeiträume mit Jahr)")),
         ...rows,
         h("div", { class: "row", style: { gap: "8px", marginBottom: "4px" } },

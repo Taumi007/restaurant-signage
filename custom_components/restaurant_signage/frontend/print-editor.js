@@ -369,16 +369,25 @@ function startEditor(host, getHass) {
     if (b.t === "tent") return renderTent(b);
     return "";
   }
+  // Eigene Inhalte im Highlight-Block (überschreiben Name, Beschreibung, Preis, Foto des Produkts) – nur bei höchstens einem Produkt
+  const hlOvOk = (b) => (b.ids || []).filter((id) => id !== "|").length <= 1;
+  const hlOvAny = (b) => !!(b.ovName?.de || b.ovName?.en || b.ovDesc?.de || b.ovDesc?.en || b.ovPrice || b.ovImg);
   function renderHl(b) {
-    const its = blockItems(b);
-    if (!its.length) return `<div class="empty">Highlight: Produkt auswählen (Auswahl → Produkte)</div>`;
+    let its = blockItems(b);
+    const ov = hlOvOk(b);
+    if (!its.length && ov && hlOvAny(b)) its = [null]; // ganz ohne Produkt, nur eigene Inhalte
+    if (!its.length) return `<div class="empty">Highlight: Produkt auswählen (Auswahl → Produkte) oder eigene Inhalte eintragen</div>`;
     const side = hlv(b, "side");
     const title = b.title && (b.title.de || b.title.en) ? `<div class="h2">${esc(T(b.title))}</div>` : "";
     return title + `<div class="hl" style="--hbg:${hlv(b, "bg")};--hac:${hlv(b, "ac")};--iw:${hlv(b, "iw")}%;--hfs:${hlv(b, "fs")}pt;--hfc:${hlv(b, "fsC")}pt;--hfd:${hlv(b, "fsD")}pt;--hft:${hlv(b, "fsT")}pt;--hfp:${hlv(b, "fsP")}pt;--hgap:${hlv(b, "gap")}mm">` + its.map((it, n) => {
-      const m = mediaById[it.image_id], src = mediaUrl(m), top = side === "T", right = !top && (side === "R" || ((side === "alt" || side === "altL") && n % 2 === 1) || (side === "altR" && n % 2 === 0));
-      const cat = catById[it.category], d = tr(it, "description"), p = priceAt(it);
-      return `<div class="hlr${top ? " t" : right ? " r" : ""}${src ? "" : " noimg"}${b.noFade ? " nf" : ""}" style="height:${hlv(b, "rh")}mm">${src ? `<div class="im" style="background-image:url('${src}')"></div>` : ""}
-        <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(tr(it, "name"))}</div><div class="ln"></div>${hlTags(b, it)}${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}<div class="p" style="${fontCss("price", 800)}">${hlPrice(it, p.p)}</div></div></div>`;
+      const m = (ov && b.ovImg && mediaById[b.ovImg]) || (it && mediaById[it.image_id]), src = m ? mediaUrl(m) : "", top = side === "T", right = !top && (side === "R" || ((side === "alt" || side === "altL") && n % 2 === 1) || (side === "altR" && n % 2 === 0));
+      const cat = it && catById[it.category];
+      const name = (ov && T(b.ovName)) || (it ? tr(it, "name") : "");
+      const d = b.noDesc ? "" : (ov && T(b.ovDesc)) || (it ? tr(it, "description") : "");
+      const price = b.noPrice ? "" : ov && b.ovPrice ? esc(b.ovPrice) : it ? hlPrice(it, priceAt(it).p) : "";
+      const pos = b.imX != null || b.imY != null ? `;background-position:${b.imX ?? 50}% ${b.imY ?? 50}%` : "";
+      return `<div class="hlr${top ? " t" : right ? " r" : ""}${src ? "" : " noimg"}${b.noFade ? " nf" : ""}" style="height:${hlv(b, "rh")}mm">${src ? `<div class="im" style="background-image:url('${src}')${pos}"></div>` : ""}
+        <div class="tx">${b.noCat ? "" : `<div class="c" style="${fontCss("h")}">${esc(T(b.cl) || (cat ? tr(cat, "name") : ""))}</div>`}<div class="n" style="${fontCss("h", 700)}">${esc(name)}</div><div class="ln"></div>${it ? hlTags(b, it) : ""}${d ? `<div class="d" style="${fontCss("desc", 400)}">${esc(d)}</div>` : ""}${price ? `<div class="p" style="${fontCss("price", 800)}">${price}</div>` : ""}</div></div>`;
     }).join("") + `</div>`;
   }
   /* ---------- Block „Signage-Layout“: Druck-Layouts aus dem Layout-Editor (1200 dpi) als Bild je Produkt ---------- */
@@ -998,6 +1007,21 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
     h += `<p class="hint" style="margin-top:-4px">Ein Abschnitt je Produkt mit großem Foto, Kategorie, Name, Beschreibung und Preis – wie das Signage-Layout „Antonio (Foto links)“. Foto und Texte kommen vom Produkt.</p>`;
     h += psumHtml(b);
     h += `<div class="f2"><label class="f"><span>Kategoriezeile DE</span><input type="text" data-k="b.cl.de" value="${esc(b.cl?.de || "")}" placeholder="leer = Kategorie des Produkts"></label><label class="f"><span>Kategoriezeile EN</span><input type="text" data-k="b.cl.en" value="${esc(b.cl?.en || "")}"></label></div>`;
+    h += `<h4>Eigene Inhalte</h4>`;
+    if (!hlOvOk(b)) h += `<p class="hint">Eigene Texte und eigenes Foto gibt es nur bei einem einzelnen Produkt (oder ganz ohne Produkt).</p>`;
+    else {
+      const it = blockItems(b)[0], mi = b.ovImg && mediaById[b.ovImg], pm = it && mediaById[it.image_id];
+      h += `<p class="hint" style="margin-top:-4px">Leere Felder nehmen die Werte des Produkts. Ohne Produkt erscheint nur, was hier steht – z. B. für „Verschiedene Flaschenweine“.</p>`;
+      h += `<div class="f2"><label class="f"><span>Name DE</span><input type="text" data-k="b.ovName.de" value="${esc(b.ovName?.de || "")}" placeholder="${esc(it ? it.name || "" : "")}"></label><label class="f"><span>Name EN</span><input type="text" data-k="b.ovName.en" value="${esc(b.ovName?.en || "")}" placeholder="${esc(it ? it.name_en || "" : "")}"></label></div>`;
+      h += `<label class="f"><span>Beschreibung DE</span><textarea rows="2" data-k="b.ovDesc.de" placeholder="${esc(it ? it.description || "" : "")}">${esc(b.ovDesc?.de || "")}</textarea></label>`;
+      h += `<label class="f"><span>Beschreibung EN</span><textarea rows="2" data-k="b.ovDesc.en" placeholder="${esc(it ? it.description_en || "" : "")}">${esc(b.ovDesc?.en || "")}</textarea></label>`;
+      h += `<label class="f"><span>Preis (Text)</span><input type="text" data-k="b.ovPrice" value="${esc(b.ovPrice || "")}" placeholder="${it ? "leer = Preis des Produkts" : "z. B. ab 24,00 €"}"></label>`;
+      h += `<label class="chk"><input type="checkbox" data-k="b.noDesc"${b.noDesc ? " checked" : ""}>Beschreibung ausblenden</label><label class="chk"><input type="checkbox" data-k="b.noPrice"${b.noPrice ? " checked" : ""}>Preis ausblenden</label>`;
+      h += `<div class="f"><span>Foto</span><div class="imgprev">${mi ? `<img src="${mediaUrl(mi)}" alt="">` : pm ? `<img src="${mediaUrl(pm)}" alt="">` : `<span class="hint">Kein Foto</span>`}</div>
+        <div class="btns"><button class="btn sm" data-act="hlImg"><svg class="i s"><use href="#i-img"/></svg>${mi ? "Anderes Foto …" : "Eigenes Foto wählen …"}</button>${mi ? `<button class="btn sm" data-act="hlImgDel"><svg class="i s"><use href="#i-x"/></svg>${it ? "Produktfoto verwenden" : "Foto entfernen"}</button>` : ""}</div></div>`;
+    }
+    h += `<div class="f2"><label class="f"><span>Bildausschnitt waagrecht (%)</span><input type="number" min="0" max="100" step="5" data-k="b.imX" value="${b.imX ?? ""}" placeholder="50"></label><label class="f"><span>Bildausschnitt senkrecht (%)</span><input type="number" min="0" max="100" step="5" data-k="b.imY" value="${b.imY ?? ""}" placeholder="50"></label></div>`;
+    h += `<p class="hint" style="margin-top:-4px">0 = linker bzw. oberer Rand des Fotos sichtbar, 100 = rechter bzw. unterer, 50 = Mitte. Das Foto füllt die Fläche weiterhin automatisch aus.</p>`;
     return h + optFields("hl", b, "b");
   }
   // Darstellungs-Optionen – dieselben Felder in „Auswahl“ (sc "b") und in den Block-Vorlagen (sc "t").
@@ -1404,6 +1428,10 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
           else setPath(b, path, v);
           if (b.title && !b.title.de && !b.title.en) delete b.title;
           if (b.cl && !b.cl.de && !b.cl.en) delete b.cl;
+          for (const k of ["ovName", "ovDesc"]) if (b[k] && !b[k].de && !b[k].en) delete b[k];
+          if (b.ovPrice === "") delete b.ovPrice;
+          for (const k of ["imX", "imY"]) if (path === k) { if (inp.value === "") delete b[k]; else b[k] = Math.max(0, Math.min(100, +inp.value)); }
+          for (const k of ["noDesc", "noPrice"]) if (b[k] === false) delete b[k];
         }
         else if (scope === "e") {
           if (path.startsWith("text")) e.text[path.split(".")[1]] = v;
@@ -1474,6 +1502,8 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       else if (a === "printSetup") { printSetup(); return; }
       else if (a === "addQr") { const ne = { id: newId("e"), k: "qr", qr_mode: "url", qr_text: "", x: 10, y: 10, w: 25 }; b.els.push(ne); S.el = ne.id; }
       else if (a === "pickImg") { pickMedia((id) => { e.src = id; render(); }); return; }
+      else if (a === "hlImg") { pickMedia((id) => { b.ovImg = id; render(); }); return; }
+      else if (a === "hlImgDel") delete b.ovImg;
       else if (a === "pickDark") { pickMedia((id) => { e.srcDark = id; render(); }); return; }
       else if (a === "noDark") delete e.srcDark;
       else if (a === "resetBox") delete b.box;

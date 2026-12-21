@@ -997,7 +997,7 @@ def build_playlist(
             cats = [c for c in cats if (c.get("type") or "food") == slide["item_type"]]
         out = []
         for cat in cats:
-            members = [i for i in data.get("items", []) if on_tv(i, today) and i.get("category") == cat.get("id")]
+            members = [i for i in data.get("items", []) if on_tv(i, today) and not i.get("no_list") and i.get("category") == cat.get("id")]
             if not members:
                 continue
             members.sort(key=lambda i: (i.get("sort", 0) or 0, i.get("name", "")))

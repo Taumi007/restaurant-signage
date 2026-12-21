@@ -55,7 +55,7 @@ def key_ok(settings: dict[str, Any], key: str) -> bool:
 
 
 def _visible(item: dict[str, Any], day: date, hide: set[str]) -> bool:
-    if item.get("active", True) is False or item.get("show_on") == "tv" or not engine.in_season(item, day):
+    if item.get("active", True) is False or item.get("show_on") == "tv" or item.get("no_list") or not engine.in_season(item, day):
         return False
     tags = {t.strip().lower() for t in re.split(r"[,;]", str(item.get("tags") or "")) if t.strip()}
     return not (tags & hide)
