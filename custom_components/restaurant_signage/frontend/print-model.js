@@ -3,6 +3,7 @@
 import { priceEntryAt, formatNumber, PRICE_FROM } from "./prices.js";
 import { tagKey } from "./tags.js";
 import { MEDIA_URL } from "./urls.js";
+import { groupSpecialDays, rangeLabel } from "./specialdays.js";
 
 // Leseansicht (von „Signage Handy“): /restaurant-signage-print?view=<Dokument-ID> – kein Editor, nur ansehen,
 // Sprache und Hell/Dunkel wechseln. Die Adresse steht im übergeordneten Fenster (Panel läuft im iframe).
@@ -73,12 +74,14 @@ function hourVars() {
   const lead = Number(set.special_days_lead ?? 7), win = Math.max(lead, Number(set.special_days_window ?? 21));
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
   const day = (iso) => { const [y, m, d] = String(iso).split("-").map(Number); return new Date(y, m - 1, d); };
-  const days = (set.special_days || []).map((x) => ({ x, d: day(x.date) })).filter(({ d }) => !isNaN(d) && d >= t0 && (d - t0) / 864e5 <= win).sort((a, b) => a.d - b.d);
+  const all = (set.special_days || []).map((x) => ({ x, d: day(x.date) })).filter(({ d }) => !isNaN(d));
+  const days = all.filter(({ d }) => d >= t0 && (d - t0) / 864e5 <= win).sort((a, b) => a.d - b.d);
   const show = days.some(({ d }) => (d - t0) / 864e5 <= lead);
-  const lbl = (d) => `${DSH[L][(d.getDay() + 6) % 7]}, ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+  const lbl = (d, y) => `${DSH[L][(d.getDay() + 6) % 7]}, ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${y ? d.getFullYear() : ""}`;
   const hrs = (x) => { const ivs = x.closed ? [] : ivsOf(x); return ivs.length ? (en ? "open " : "geöffnet von ") + phrase(ivs) : en ? "closed" : "geschlossen"; };
-  out.special_days = show ? days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}`).join("\n") : "";
-  out.special_days_with_notes = show ? days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}${x.note ? " - " + x.note : ""}`).join("\n") : "";
+  const grp = groupSpecialDays(all, days, (x) => `${hrs(x)}|${String(x.note || "").trim()}`);
+  out.special_days = show ? grp.map((g) => `${rangeLabel(g, lbl)} - ${hrs(g.x)}`).join("\n") : "";
+  out.special_days_with_notes = show ? grp.map((g) => `${rangeLabel(g, lbl)} - ${hrs(g.x)}${g.x.note ? " - " + g.x.note : ""}`).join("\n") : "";
   return out;
 }
 const VARS = ["stand", "heute", "opening_hours_line", "opening_hours", "opening_hours_compact", "special_days", "special_days_with_notes", "restaurant"];

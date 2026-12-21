@@ -5,6 +5,7 @@ import { toast, h, confirmBox, setPalette, STYLE, icon, I, icoBtn, iconBtn, clon
 import { englishItemFields, categoryFields, setOpening, loadFonts } from "./render.js";
 import { tagItems } from "./tags.js";
 import { formatPrice, PRICE_FROM } from "./prices.js";
+import { groupSpecialDays, rangeLabel } from "./specialdays.js";
 import { uploadFiles, UPLOAD_STYLE } from "./upload.js";
 import { specialIntervals, hoursPhrase, parseAllergens, TABS, iconSvg } from "./panel-shared.js";
 import { OverviewPart } from "./panel-overview.js";
@@ -142,14 +143,15 @@ class SignagePanel extends HTMLElement {
     const lead = Number(s.special_days_lead ?? 7), win = Math.max(lead, Number(s.special_days_window ?? 21));
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const day = (iso) => { const [y, m, d] = String(iso).split("-").map(Number); return new Date(y, m - 1, d); };
-    const days = (s.special_days || []).map((x) => ({ x, d: day(x.date) }))
-      .filter(({ d }) => !isNaN(d) && d >= today && (d - today) / 86400000 <= win).sort((a, b) => a.d - b.d);
+    const all = (s.special_days || []).map((x) => ({ x, d: day(x.date) })).filter(({ d }) => !isNaN(d));
+    const days = all.filter(({ d }) => d >= today && (d - today) / 86400000 <= win).sort((a, b) => a.d - b.d);
     if (!days.some(({ d }) => (d - today) / 86400000 <= lead)) return { special_days: "", special_days_with_notes: "" };
-    const lbl = (d) => `${["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d.getDay()]}, ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+    const lbl = (d, y) => `${["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d.getDay()]}, ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${y ? d.getFullYear() : ""}`;
     const hrs = (x) => { const ivs = x.closed ? [] : specialIntervals(x); return ivs.length ? "geöffnet von " + hoursPhrase(ivs) : "geschlossen"; };
+    const grp = groupSpecialDays(all, days, (x) => `${hrs(x)}|${String(x.note || "").trim()}`);
     return {
-      special_days: days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}`).join("\n"),
-      special_days_with_notes: days.map(({ x, d }) => `${lbl(d)} - ${hrs(x)}${x.note ? " - " + x.note : ""}`).join("\n"),
+      special_days: grp.map((g) => `${rangeLabel(g, lbl)} - ${hrs(g.x)}`).join("\n"),
+      special_days_with_notes: grp.map((g) => `${rangeLabel(g, lbl)} - ${hrs(g.x)}${g.x.note ? " - " + g.x.note : ""}`).join("\n"),
     };
   }
   openingHoursFields(settings = this.data.settings) {

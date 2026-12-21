@@ -205,23 +205,34 @@ def upcoming_special_days(settings: dict[str, Any], today: date) -> list[dict[st
     """Special days from today on within the list window, only if one lies within the lead time."""
     lead = int(settings.get("special_days_lead", 7) or 0)
     window = max(lead, int(settings.get("special_days_window", 21) or 0))
-    days = []
+    every: dict[date, dict[str, Any]] = {}
     for sd in settings.get("special_days", []) or []:
         try:
-            d = date.fromisoformat(str(sd.get("date")))
+            every[date.fromisoformat(str(sd.get("date")))] = sd
         except ValueError:
             continue
-        if today <= d <= today + timedelta(days=window):
-            days.append((d, sd))
-    days.sort(key=lambda x: x[0])
-    if not any(d <= today + timedelta(days=lead) for d, _ in days):
+    days = sorted(d for d in every if today <= d <= today + timedelta(days=window))
+    if not any(d <= today + timedelta(days=lead) for d in days):
         return []
-    out = []
-    for d, sd in days:
+
+    def info(sd: dict[str, Any]) -> tuple[str, str]:
         ivs = [] if sd.get("closed") else special_intervals(sd)
-        hours = f"geöffnet von {_hours_phrase(ivs)}" if ivs else "geschlossen"
-        out.append({"date": d, "label": f"{WEEKDAY_SHORT[d.weekday()]}, {d.day:02d}.{d.month:02d}.{d.year}", "hours": hours,
-                    "note": str(sd.get("note") or "").strip()})
+        return (f"geöffnet von {_hours_phrase(ivs)}" if ivs else "geschlossen", str(sd.get("note") or "").strip())
+
+    def lbl(d: date, year: bool = True) -> str:
+        return f"{WEEKDAY_SHORT[d.weekday()]}, {d.day:02d}.{d.month:02d}." + (str(d.year) if year else "")
+
+    # aufeinanderfolgende Tage mit gleichen Zeiten und gleicher Notiz = ein Zeitraum (auch über das Fenster hinaus)
+    out: list[dict[str, Any]] = []
+    for d in days:
+        if out and out[-1]["end"] >= d:
+            continue
+        hours, note = info(every[d])
+        end = d
+        while end + timedelta(days=1) in every and info(every[end + timedelta(days=1)]) == (hours, note):
+            end += timedelta(days=1)
+        label = lbl(d) if end == d else f"{lbl(d, d.year != end.year)} – {lbl(end)}"
+        out.append({"date": d, "end": end, "label": label, "hours": hours, "note": note})
     return out
 
 
