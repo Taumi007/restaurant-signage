@@ -936,12 +936,11 @@ def build_playlist(
         if ev.get("mode") in HIGHLIGHT_MODES:
             for item_id in event_item_ids(ev, data):
                 highlight.setdefault(item_id, ev)
-    # Produkte mit „Dauerhaft hervorheben“ verhalten sich wie eine Hervorhebung ohne Datum (Events haben Vorrang)
-    # ohne Badge: nur zusätzliche Folien, highlighted bleibt False (kein „Dauerhaft hervorgehoben“ am Fernseher)
-    featured_ev = {"mode": "highlight", "title": "Dauerhaft hervorgehoben", "every_n": FEATURED_EVERY, "featured": True}
+    # Produkte mit „Dauerhaft hervorheben“: Hervorhebung ohne Datum (Kalender-Events haben Vorrang).
+    # Badge-Text kommt vom Produkt (featured_label); leer = kein Badge.
     featured = [i for i in data.get("items", []) if i.get("featured") and on_tv(i, today)]
     for item in featured:
-        highlight.setdefault(item["id"], featured_ev)
+        highlight.setdefault(item["id"], {"mode": "highlight", "featured": True})
 
     def item_slide(item: dict[str, Any], base: dict[str, Any], force_layout: str = "") -> dict[str, Any]:
         fields = item_fields(item, data, media_url, now.date())
@@ -969,9 +968,10 @@ def build_playlist(
             lay = _by_id(data.get("layouts", []), lay_id)
             if lay:
                 layout_tags |= _tags(lay) & themes
-        if hl and not hl.get("featured"):
+        label = str(item.get("featured_label") or "").strip() if hl and hl.get("featured") else ""
+        if hl and (label or not hl.get("featured")):
             fields["highlighted"] = True
-            fields["highlight_label"] = hl.get("label") or hl.get("title", "")
+            fields["highlight_label"] = label or hl.get("label") or hl.get("title", "")
             if hl.get("mode") in PROMO_MODES:
                 regular, regular2 = prices.effective_prices(item, now.date())
                 promo = promo_price(hl, item["id"], regular)
