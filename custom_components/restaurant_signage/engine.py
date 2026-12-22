@@ -937,7 +937,8 @@ def build_playlist(
             for item_id in event_item_ids(ev, data):
                 highlight.setdefault(item_id, ev)
     # Produkte mit „Dauerhaft hervorheben“ verhalten sich wie eine Hervorhebung ohne Datum (Events haben Vorrang)
-    featured_ev = {"mode": "highlight", "title": "Dauerhaft hervorgehoben", "every_n": FEATURED_EVERY}
+    # ohne Badge: nur zusätzliche Folien, highlighted bleibt False (kein „Dauerhaft hervorgehoben“ am Fernseher)
+    featured_ev = {"mode": "highlight", "title": "Dauerhaft hervorgehoben", "every_n": FEATURED_EVERY, "featured": True}
     featured = [i for i in data.get("items", []) if i.get("featured") and on_tv(i, today)]
     for item in featured:
         highlight.setdefault(item["id"], featured_ev)
@@ -968,7 +969,7 @@ def build_playlist(
             lay = _by_id(data.get("layouts", []), lay_id)
             if lay:
                 layout_tags |= _tags(lay) & themes
-        if hl:
+        if hl and not hl.get("featured"):
             fields["highlighted"] = True
             fields["highlight_label"] = hl.get("label") or hl.get("title", "")
             if hl.get("mode") in PROMO_MODES:
