@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b42** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b43** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b43: Medien (Originale, optimierte Bilder, Schriften, Videos) liegen unter `/config/.cache/restaurant_signage` und sind nicht mehr im HA-Backup (Umzug beim Start). Eigene Sicherung: `backup_on_change` (einige Minuten nach jeder Änderung, Fehler alle 30 min neu), `backup_optimized` (aus = nur Originale, Schriften, Videos). Fehlende Dateien werden beim Start aus der neuesten Sicherung zurückgeholt, optimierte Bilder neu erzeugt. Markerdatei `.restaurant_signage_backup` schützt vor Schreiben in eine nicht verbundene Freigabe. Export-Zwischenspeicher von `.storage` nach `.cache`. Produktiv: `/share/SignageBackup` (Netzfreigabe auf der Antonio UNAS).
 - b42: „Dauerhaft hervorheben“ zeigt kein festes Badge „Dauerhaft hervorgehoben“ mehr; Badge-Text kommt aus dem Produktfeld `featured_label` („Text der Hervorhebung“), leer = kein Badge. Kalender-Events haben Vorrang.
 - b41: Sondertage-Listen (`{special_days}`, `{special_days_with_notes}`) fassen aufeinanderfolgende Tage mit gleichen Zeiten und Notiz zu einem Zeitraum zusammen („Di, 24.08. – Di, 14.09.2027“), auch über das Listenfenster hinaus; gleiche Regel in `engine.upcoming_special_days` und `frontend/specialdays.js` (Druckeditor, Panel).
 - b40: Produkt-Einstellungen „Nicht auf Speisekarte“ (`no_list`: nicht in Druck-Kategorielisten, Gäste-Speisekarte, TV-Kategorie-Folien/-Listen; einzeln weiter druckbar) und „Dauerhaft hervorheben“ (`featured`: Hervorhebungs-Folie alle `FEATURED_EVERY`=4 Folien, ohne Event). Highlight-Block: eigene Inhalte `ovName`/`ovDesc`/`ovPrice`/`ovImg`, auch ohne Produkt, `noDesc`/`noPrice`, Bildausschnitt `imX`/`imY`.
