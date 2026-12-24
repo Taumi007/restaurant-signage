@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import random
+import shutil
 import time
 from datetime import datetime, timedelta
 from typing import Any
@@ -27,8 +28,11 @@ class Signage:
         self.hass = hass
         self.store = SignageStore(hass)
         self.base_dir = hass.config.path(MEDIA_DIR)
-        self.media_dir = os.path.join(self.base_dir, "media")
-        self.original_dir = os.path.join(self.base_dir, "originals")
+        # Bilder, Originale, Schriften, Videos: unter .cache, das Home Assistant nicht ins Backup nimmt.
+        # Gesichert werden sie von der eigenen Sicherung (backup.py), fehlende Dateien holt sie zurück.
+        self.file_dir = hass.config.path(".cache", MEDIA_DIR)
+        self.media_dir = os.path.join(self.file_dir, "media")
+        self.original_dir = os.path.join(self.file_dir, "originals")
         self.font_dir = os.path.join(self.media_dir, "fonts")
         self.last_seen: dict[str, float] = {}
         self.player_info: dict[str, dict[str, Any]] = {}
@@ -68,8 +72,14 @@ class Signage:
                 self.messages.setdefault(key, {"text": old["text"], "until": old.get("until")})
 
         def _mkdirs() -> None:
+            for sub in ("media", "originals"):  # Umzug aus /config/restaurant_signage (bis 1.30.0b42)
+                moved = _move_tree(os.path.join(self.base_dir, sub), os.path.join(self.file_dir, sub))
+                if moved:
+                    _LOGGER.info("%s Dateien nach %s verschoben", moved, os.path.join(self.file_dir, sub))
             for directory in (self.media_dir, self.original_dir, self.font_dir):
                 os.makedirs(directory, exist_ok=True)
+            # alter Zwischenspeicher für Exporte (lag bis 1.30.0b42 in .storage und damit im HA-Backup)
+            shutil.rmtree(self.hass.config.path(".storage", "restaurant_signage_export"), ignore_errors=True)
 
         await self.hass.async_add_executor_job(_mkdirs)
         now = dt_util.now()
@@ -85,9 +95,29 @@ class Signage:
         self.hass.async_create_background_task(self.async_ensure_thumbs(), "restaurant_signage_thumbs")
 
     async def async_ensure_thumbs(self) -> None:
-        """Create missing thumbnails (existing libraries, imports)."""
+        """After start / import: fetch missing files from the backup, re-create optimized images, thumbnails."""
+        await self.async_check_files()
+
+    async def async_check_files(self, fetch: bool = True) -> None:
         from . import media as media_util
 
+        if fetch:
+            try:
+                await self.backup.async_fetch_missing()
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Fehlende Dateien aus der Sicherung holen")
+
+        def lacking() -> list[dict[str, Any]]:
+            return [dict(m) for m in self.data["media"] if m.get("kind") != "video" and m.get("original")
+                    and not (m.get("optimized") and os.path.isfile(os.path.join(self.media_dir, m["optimized"])))
+                    and os.path.isfile(os.path.join(self.original_dir, m["original"]))]
+
+        todo = await self.hass.async_add_executor_job(lacking)
+        for obj in todo:
+            await self.async_media_restored(obj)
+        if todo:
+            _LOGGER.info("%s optimierte Bilder aus den Originalen neu erzeugt", len(todo))
+            self.reload_players()
         names = [m.get("optimized") for m in self.data["media"] if m.get("optimized")]
         created = await self.hass.async_add_executor_job(media_util.ensure_thumbs, self.media_dir, names)
         if created:
@@ -598,7 +628,7 @@ class Signage:
                 await self.async_purge_trash(older_than=time.time() - TRASH_DAYS * 86400)
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Papierkorb leeren")
-        if self.backup.due(now):
+        if self.backup.due(now) or self.backup.missing:
             self.hass.async_create_background_task(self.backup.async_tick(now), "restaurant_signage_backup")
         try:
             await self.notifier.async_tick(now)
@@ -667,3 +697,24 @@ class Signage:
                 e.get("id") for e in self.data["events"] if engine.event_active(e, now)
             ],
         }
+
+
+def _move_tree(src: str, dst: str) -> int:
+    """Move all files of src into dst (same file system: rename, no copying). Returns the number moved."""
+    if not os.path.isdir(src):
+        return 0
+    if not os.path.exists(dst):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        count = sum(len(files) for _, _, files in os.walk(src))
+        shutil.move(src, dst)
+        return count
+    count = 0
+    for name in os.listdir(src):
+        s, d = os.path.join(src, name), os.path.join(dst, name)
+        if os.path.isdir(s) and not os.path.islink(s):
+            count += _move_tree(s, d)
+        elif not os.path.exists(d):
+            shutil.move(s, d)
+            count += 1
+    shutil.rmtree(src, ignore_errors=True)
+    return count

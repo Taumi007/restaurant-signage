@@ -558,7 +558,7 @@ class ExportView(HomeAssistantView):
         include_media = request.query.get("media", "1") != "0"
         include_originals = request.query.get("originals", "1") != "0"
         # written to a temporary file and streamed – never the whole ZIP in memory
-        tmp_dir = os.path.join(hass.config.config_dir, ".storage", f"{DOMAIN}_export")
+        tmp_dir = os.path.join(hass.config.config_dir, ".cache", f"{DOMAIN}_export")  # nicht ins HA-Backup
         await hass.async_add_executor_job(shutil.rmtree, tmp_dir, True)
         path = os.path.join(tmp_dir, "signage-export.zip")
         await hass.async_add_executor_job(write_export, sig, export_json(sig), path, include_media, include_originals)

@@ -73,6 +73,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "backup_media": True,
     "backup_originals": False,
     "backup_incremental": True,  # media once in <backup_dir>/media, each ZIP only data + list
+    "backup_optimized": True,  # False: optimized images (re-created from the originals) are not backed up
+    "backup_on_change": False,  # back up a few minutes after every change
     "backup_notify": True,
 }
 

@@ -14,8 +14,17 @@ ZIP in the classic export format (e.g. for moving to another system). Complete b
 readable and importable.
 
 settings: backup_enabled, backup_every (days: 1, 7, 30), backup_time "HH:MM", backup_dir, backup_keep,
-          backup_media, backup_originals, backup_incremental, backup_notify (on failure to all notification recipients)
-runtime["backup"]: {last_ok, last_try, last_error, last_path, last_bytes, last_added_files, last_added_bytes}
+          backup_media, backup_originals, backup_incremental, backup_notify (on failure to all notification recipients),
+          backup_optimized (False: optimized images that can be re-created from their original are left out),
+          backup_on_change (back up CHANGE_DELAY seconds after the last change, failures retried every RETRY seconds)
+runtime["backup"]: {last_ok, last_try, last_error, last_path, last_bytes, last_added_files, last_added_bytes,
+                    last_version, target, notified}
+
+The media files live in /config/.cache/restaurant_signage (Home Assistant leaves .cache out of its backups).
+Missing originals, fonts and videos are fetched back from the newest backup in the backup folder
+(``restore_missing``); optimized images are then re-created from the originals.
+A backup folder that was written to once carries a marker file (TARGET_MARKER): if it is missing later
+(network share not mounted), nothing is written there, so the backup never ends up on the local disk.
 
 The module-level functions only use the standard library (testable without Home Assistant).
 """
@@ -40,6 +49,9 @@ INDEX = ".index.json"
 MANIFEST = "manifest.json"
 FORMAT = "restaurant_signage.incremental"
 CHUNK = 1024 * 1024
+TARGET_MARKER = ".restaurant_signage_backup"
+CHANGE_DELAY = 300  # seconds after the last change
+RETRY = 1800  # seconds between attempts after a failure (backup on change / fetching missing files)
 
 
 # ---------------------------------------------------------------- helpers
@@ -66,14 +78,18 @@ def _blob_ok(name: str) -> bool:
     return len(stem) == 64 and all(c in "0123456789abcdef" for c in stem) and ext == _ext(name) and "/" not in name
 
 
-def _iter_sources(sources: Iterable[tuple[str, str]]) -> Iterable[tuple[str, str, str]]:
-    """(sub, name, full path) for every regular, non-hidden file directly in the source folders."""
-    for sub, src_dir in sources:
+def _iter_sources(sources: Iterable[tuple]) -> Iterable[tuple[str, str, str]]:
+    """(sub, name, full path) for every regular, non-hidden file directly in the source folders.
+
+    A source is (sub, folder) or (sub, folder, names): with names only these files of the folder.
+    """
+    for sub, src_dir, *only in sources:
         if not os.path.isdir(src_dir):
             continue
+        wanted = set(only[0]) if only and only[0] is not None else None
         for name in sorted(os.listdir(src_dir)):
             full = os.path.join(src_dir, name)
-            if os.path.isfile(full) and not name.startswith("."):
+            if (wanted is None or name in wanted) and os.path.isfile(full) and not name.startswith("."):
                 yield sub, name, full
 
 
@@ -106,7 +122,21 @@ def _save_index(pool: str, index: dict[str, list]) -> None:
 
 
 # ---------------------------------------------------------------- write
-def write_incremental(data_json: str, sources: list[tuple[str, str]], directory: str, path: str) -> dict[str, Any]:
+def target_ok(directory: str, known: bool) -> bool:
+    """May we write into the backup folder? A folder used before must still carry the marker file."""
+    if os.path.isfile(os.path.join(directory, TARGET_MARKER)):
+        return True
+    return not known
+
+
+def mark_target(directory: str) -> None:
+    path = os.path.join(directory, TARGET_MARKER)
+    if not os.path.isfile(path):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("Sicherungsordner von Restaurant Signage – nicht löschen\n")
+
+
+def write_incremental(data_json: str, sources: list[tuple], directory: str, path: str) -> dict[str, Any]:
     """Store new/changed files in the pool, then write the small backup ZIP (data.json + manifest.json).
 
     sources: [("media", media_dir), ("originals", original_dir), ("fonts", font_dir)] – the sub folder names are
@@ -217,6 +247,49 @@ def collect_garbage(directory: str) -> dict[str, int]:
 
 
 # ---------------------------------------------------------------- read / restore
+def restore_missing(directory: str, targets: dict[str, str], wanted: list[tuple[str, str]]) -> dict[str, Any]:
+    """Copy missing local files back from the backups in `directory` (newest backup first, hash checked).
+
+    wanted: [(sub, name)] that should exist in targets[sub]. Returns {"restored": n, "missing": [path, ...]}.
+    Only incremental backups are used; files that are there already are never touched.
+    """
+    todo = {f"{sub}/{name}" for sub, name in wanted
+            if sub in targets and name and "/" not in name and not name.startswith(".")
+            and not os.path.isfile(os.path.join(targets[sub], name))}
+    restored = 0
+    if not todo or not os.path.isdir(directory):
+        return {"restored": 0, "missing": sorted(todo)}
+    pool = pool_dir(directory)
+    for zname in sorted((f for f in _zips(directory) if f.startswith(PREFIX)), reverse=True):
+        if not todo:
+            break
+        try:
+            with zipfile.ZipFile(os.path.join(directory, zname)) as zf:
+                manifest = read_manifest(zf)
+        except (OSError, ValueError, zipfile.BadZipFile):
+            continue
+        for entry in (manifest or {}).get("files") or []:
+            rel, blob = str(entry.get("path") or ""), str(entry.get("blob") or "")
+            if rel not in todo or not _blob_ok(blob) or not os.path.isfile(os.path.join(pool, blob)):
+                continue
+            sub, name = rel.split("/", 1)
+            dst = os.path.join(targets[sub], name)
+            os.makedirs(targets[sub], exist_ok=True)
+            h = hashlib.sha256()
+            with open(os.path.join(pool, blob), "rb") as fi, open(dst + ".part", "wb") as fo:
+                while chunk := fi.read(CHUNK):
+                    h.update(chunk)
+                    fo.write(chunk)
+            if h.hexdigest() != blob[:64]:
+                os.remove(dst + ".part")
+                _LOGGER.warning("Sicherungsdatei beschädigt: %s", blob)
+                continue
+            os.replace(dst + ".part", dst)
+            todo.discard(rel)
+            restored += 1
+    return {"restored": restored, "missing": sorted(todo)}
+
+
 def restore_media(manifest: dict[str, Any], pools: list[str], targets: dict[str, str]) -> int:
     """Copy the files of an incremental backup from the pool to the target folders (checks the hash).
 
@@ -331,6 +404,17 @@ class Backup:
         self.sig = sig
         self.hass = sig.hass
         self.running = False
+        self.changed_at = 0.0  # time of the last change of the data (backup on change)
+        self.seen_version: int | None = None
+        self.missing: list[str] = []  # local files still missing after the last fetch from the backups
+        self.fetch_try = 0.0
+        sig.store.add_listener(self._on_store)
+
+    def _on_store(self) -> None:
+        version = self.sig.data.get("version")
+        if self.seen_version is not None and version != self.seen_version:
+            self.changed_at = time.time()
+        self.seen_version = version
 
     @property
     def settings(self) -> dict[str, Any]:
@@ -354,17 +438,67 @@ class Backup:
             pass
         return list(dict.fromkeys(out))
 
-    def sources(self, originals: bool) -> list[tuple[str, str]]:
-        out = [("media", self.sig.media_dir), ("fonts", self.sig.font_dir)]
+    def _unique_media(self) -> list[str]:
+        """Media files that cannot be re-created from an original (videos with poster, images without original)."""
+        out: list[str] = []
+        for obj in self.sig.data.get("media", []):
+            if obj.get("kind") == "video" or not obj.get("original"):
+                out += [n for n in (obj.get("optimized"), obj.get("poster")) if n]
+        return out
+
+    def sources(self, originals: bool) -> list[tuple]:
+        optimized = self.settings.get("backup_optimized", True)
+        out: list[tuple] = [("media", self.sig.media_dir, None if optimized else self._unique_media()),
+                            ("fonts", self.sig.font_dir)]
         if originals:
             out.insert(1, ("originals", self.sig.original_dir))
         return out
+
+    def wanted_files(self) -> list[tuple[str, str]]:
+        """Local files the data refers to and that cannot be re-created (fetched back from the backups if missing)."""
+        out = [("originals", o["original"]) for o in self.sig.data.get("media", []) if o.get("original")]
+        out += [("media", n) for n in self._unique_media()]
+        out += [("fonts", f["file"]) for f in self.sig.data.get("fonts", []) if f.get("file")]
+        return out
+
+    async def async_fetch_missing(self) -> int:
+        """Fetch missing originals / fonts / videos back from the backup folder. Returns the number restored."""
+        self.fetch_try = time.time()
+        targets = {"media": self.sig.media_dir, "originals": self.sig.original_dir, "fonts": self.sig.font_dir}
+        wanted = self.wanted_files()
+
+        def run() -> dict[str, Any]:
+            todo = [(s, n) for s, n in wanted if not os.path.isfile(os.path.join(targets[s], n))]
+            if not todo:
+                return {"restored": 0, "missing": []}
+            try:
+                directory = self.directory()
+            except ValueError:
+                return {"restored": 0, "missing": [f"{s}/{n}" for s, n in todo]}
+            if not os.path.isfile(os.path.join(directory, TARGET_MARKER)) and self.state.get("target") == directory:
+                return {"restored": 0, "missing": [f"{s}/{n}" for s, n in todo]}  # share not mounted
+            return restore_missing(directory, targets, todo)
+
+        res = await self.hass.async_add_executor_job(run)
+        self.missing = res["missing"]
+        if res["restored"]:
+            _LOGGER.info("%s fehlende Dateien aus der Sicherung zurückgeholt", res["restored"])
+        if self.missing:
+            _LOGGER.warning("%s Dateien fehlen und sind (noch) nicht in der Sicherung erreichbar, z. B. %s",
+                            len(self.missing), self.missing[0])
+        return res["restored"]
 
     def due(self, now: datetime) -> bool:
         from . import engine
 
         if not self.settings.get("backup_enabled") or self.running:
             return False
+        if self.settings.get("backup_on_change"):
+            version = self.sig.data.get("version")
+            if version != self.state.get("last_version") and time.time() - self.changed_at >= CHANGE_DELAY:
+                last_try, last_ok = self.state.get("last_try") or 0, self.state.get("last_ok") or 0
+                if last_ok >= last_try or time.time() - last_try >= RETRY:
+                    return True
         m = engine.parse_hm(self.settings.get("backup_time") or "03:30") or 0
         at = now.replace(hour=m // 60, minute=m % 60, second=0, microsecond=0)
         if now < at:
@@ -387,8 +521,14 @@ class Backup:
         self.running = True
         st = self.state
         st["last_try"] = time.time()
+        version = self.sig.data.get("version")
         try:
             directory = await self.hass.async_add_executor_job(self.directory)
+            known = self.state.get("target") == directory
+            if not await self.hass.async_add_executor_job(target_ok, directory, known):
+                raise ValueError(f"Sicherungsordner {directory} nicht erreichbar (Netzlaufwerk nicht verbunden?)")
+            await self.hass.async_add_executor_job(lambda: (os.makedirs(directory, exist_ok=True), mark_target(directory)))
+            self.state["target"] = directory
             path = os.path.join(directory, f"{PREFIX}{dt_util.now().strftime('%Y%m%d-%H%M%S')}.zip")
             media = self.settings.get("backup_media", True)
             originals = bool(media and self.settings.get("backup_originals", False))
@@ -399,7 +539,8 @@ class Backup:
             else:
                 res = await self.hass.async_add_executor_job(write_export, self.sig, data_json, path, media, originals)
             removed = await self.hass.async_add_executor_job(rotate, directory, int(self.settings.get("backup_keep") or 0))
-            st.update({"last_ok": time.time(), "last_error": "", "last_path": path, "last_bytes": res.get("bytes", 0),
+            st.update({"last_ok": time.time(), "last_error": "", "last_version": version, "notified": False,
+                       "last_path": path, "last_bytes": res.get("bytes", 0),
                        "last_added_files": res.get("added_files"), "last_added_bytes": res.get("added_bytes")})
             _LOGGER.info("Automatische Sicherung: %s (%.1f MB, %s neue Mediendateien), %s alte entfernt",
                          path, res.get("bytes", 0) / 1e6, res.get("added_files", "-"), len(removed))
@@ -407,7 +548,8 @@ class Backup:
         except Exception as err:  # noqa: BLE001
             st["last_error"] = str(err)
             _LOGGER.warning("Automatische Sicherung fehlgeschlagen: %s", err)
-            if self.settings.get("backup_notify", True):
+            if self.settings.get("backup_notify", True) and not st.get("notified"):
+                st["notified"] = True  # once per failure streak (backup on change retries often)
                 await self._notify_failure(str(err))
             raise
         finally:
@@ -442,6 +584,9 @@ class Backup:
                 "title": "Restaurant Signage: Sicherung fehlgeschlagen", "message": error, "notification_id": "restaurant_signage_backup"})
 
     async def async_tick(self, now: datetime) -> None:
+        if self.missing and time.time() - self.fetch_try >= RETRY:
+            if await self.async_fetch_missing():
+                await self.sig.async_check_files(fetch=False)
         if self.due(now):
             try:
                 await self.async_run()
