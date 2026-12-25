@@ -1581,62 +1581,101 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
   const LANG_DE = { de: "Deutsch", en: "Englisch" };
   const fmtTs = (v) => new Date(v).toLocaleString("de-AT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   let PUB = {};
-  const pubInfo = () => PUB;
   const loadPub = async () => {
     try { const r = await getHass().fetchWithAuth(API + "/publish"); if (r.ok) PUB = (await r.json()).pdf || {}; } catch (e) { /* offline: ohne Angaben */ }
   };
+  // Gäste-PDF: je Sprache Einträge {valid_from, file, doc_name, date, bytes, version}; gezeigt wird der späteste gültige
+  const pubList = (lang) => (Array.isArray(PUB[lang]) ? PUB[lang] : []);
+  const pubActive = (lang) => pubList(lang).filter((e) => e.valid_from <= today()).pop();
   async function publishDlg() {
     await loadPub();
-    const d = doc(), lang = S.lang === "en" ? "en" : "de", cur = pubInfo()[lang], gm = (DATA.settings && DATA.settings.guest_menu) || {};
-    const curTxt = cur ? `Aktuell veröffentlicht: <b>${esc(cur.doc_name || cur.doc_id)}</b> vom ${esc(fmtTs(cur.date))} (${Math.round((cur.bytes || 0) / 1024)} kB)` : "Für diese Sprache ist noch keine PDF veröffentlicht.";
+    const d = doc(), lang = S.lang === "en" ? "en" : "de", t = today(), gm = (DATA.settings && DATA.settings.guest_menu) || {};
+    const vf = S.date > t ? S.date : t, act = pubActive(lang), fut = futureDates(3).filter((x) => x !== vf);
+    const row = (e) => {
+      const on = act && e.valid_from === act.valid_from;
+      return `<div class="vrow"><div style="flex:1;min-width:0"><b>${on ? "Online" : `Ab ${esc(fmtDate(e.valid_from))}`}</b>
+        <span class="badge ${on ? "info" : "warn"}">${on ? "aktuell" : "geplant"}</span>
+        <div class="hint">${esc(e.doc_name || e.doc_id)} · veröffentlicht ${esc(fmtTs(e.date))} · ${Math.round((e.bytes || 0) / 1024)} kB${e.kind === "img" ? " · Bild-PDF" : ""}</div></div>
+        <button class="ib" data-rm="${esc(e.valid_from)}" title="Zurücknehmen"><svg class="i s"><use href="#i-trash"/></svg></button></div>`;
+    };
+    const list = pubList(lang).filter((e) => !act || e.valid_from >= act.valid_from);
     const bk = dlg(`Als Gäste-Speisekarte veröffentlichen: ${esc(d.name)}`, `
-      <p style="margin-top:0">Die Seiten werden so, wie sie hier in der Vorschau stehen (${LANG_DE[lang]}, Preise vom ${esc(fmtDate(S.date))}), als PDF erzeugt.
-        Gäste können sie auf der Gäste-Speisekarte über „Speisekarte als PDF“ öffnen und herunterladen. Eine frühere Veröffentlichung in dieser Sprache wird ersetzt.</p>
-      <p class="hint">Der Stand des Dokuments wird dabei als Version „Veröffentlicht“ gespeichert (siehe „Versionen“). Für die andere Sprache oben auf ${lang === "de" ? "English" : "Deutsch"} umschalten und noch einmal veröffentlichen.</p>
-      ${S.date !== today() ? `<div class="pinfo warn"><b>Vorschau-Datum ist nicht heute</b>Die PDF zeigt die Preise vom ${esc(fmtDate(S.date))}. Für die aktuellen Preise oben das Datum auf heute stellen.</div>` : ""}
+      <div class="vlist" style="margin-bottom:12px">${list.length ? list.map(row).join("") : `<p class="hint" style="margin:0">Für ${LANG_DE[lang]} ist noch keine PDF veröffentlicht.</p>`}</div>
+      ${vf === t
+        ? `<p style="margin-top:0">Diese Fassung (${LANG_DE[lang]}, Preise von heute) wird <b>sofort</b> die Gäste-Speisekarte als PDF und ersetzt die aktuelle.</p>`
+        : `<p style="margin-top:0">Diese Fassung (${LANG_DE[lang]}, Preise ab ${esc(fmtDate(vf))}) erscheint <b>am ${esc(fmtDate(vf))} automatisch</b> auf der Gäste-Speisekarte. Bis dahin bleibt die aktuelle online.</p>`}
+      ${S.date < t ? `<div class="pinfo warn"><b>Vorschau-Datum liegt in der Vergangenheit</b>Die PDF zeigt die Preise vom ${esc(fmtDate(S.date))}, gilt aber ab heute. Oben das Datum auf heute stellen.</div>` : ""}
+      ${vf === t && fut.length ? `<p class="hint">Geplante Preisänderung am ${fut.map((x) => esc(fmtDate(x))).join(", ")}: oben das Datum darauf stellen und noch einmal veröffentlichen, dann wechselt die PDF an dem Tag von selbst.</p>` : ""}
       ${gm.enabled ? "" : `<div class="pinfo warn"><b>Gäste-Speisekarte ist ausgeschaltet</b>Die PDF wird gespeichert, ist aber erst erreichbar, wenn die Gäste-Speisekarte in den Einstellungen eingeschaltet ist.</div>`}
-      <div class="pinfo" data-pst>${curTxt}</div>`, [
-      ...(cur ? [["Veröffentlichung zurücknehmen", "", () => { unpublish(lang); }]] : []),
-      ["Abbrechen", ""],
-      [`Jetzt veröffentlichen (${LANG_DE[lang]})`, "primary", (b) => { runPublish(d, lang, b.querySelector("[data-pst]"), b); return false; }]]);
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>1.</b> <button class="btn" data-print><svg class="i s"><use href="#i-print"/></svg>Drucken / PDF</button>
+        <span class="hint">als Ziel „Als PDF speichern“ wählen</span></div>
+      <p style="margin:10px 0 6px"><b>2.</b> Die gespeicherte PDF hier ablegen:</p>
+      <label class="cmyk-drop" data-drop><input type="file" accept="application/pdf,.pdf" hidden data-file>
+        <svg class="i"><use href="#i-pub"/></svg><span>PDF hierher ziehen oder <u>auswählen</u></span></label>
+      <div class="pinfo" data-pst style="display:none"></div>
+      <p class="hint">So bleibt der Text in der PDF echter Text: scharf, durchsuchbar und klein. Der Stand des Dokuments wird als Version „Veröffentlicht“ gespeichert. Für ${lang === "de" ? "Englisch oben auf English" : "Deutsch oben auf Deutsch"} umschalten und noch einmal veröffentlichen.
+        Ohne Druckdialog geht es mit <a href="#" data-img style="color:inherit">Seiten als Bild erzeugen</a> (größer, Text nicht durchsuchbar).</p>`, [["Schließen", ""]]);
+    const box = bk.querySelector("[data-pst]"), drop = bk.querySelector("[data-drop]"), inp = bk.querySelector("[data-file]");
+    const go = (src) => { box.style.display = ""; runPublish(d, lang, vf, src, box, bk); };
+    bk.querySelector("[data-print]").onclick = () => browserPrint();
+    bk.querySelector("[data-img]").onclick = (e) => { e.preventDefault(); go(null); };
+    bk.querySelectorAll("[data-rm]").forEach((b) => { b.onclick = async () => {
+      const at = b.dataset.rm;
+      if (!confirm(`Veröffentlichung ${at <= t ? "(aktuell online)" : `ab ${fmtDate(at)}`} zurücknehmen? ` + (at <= t ? "Die Gäste-Speisekarte zeigt dann keine PDF mehr in dieser Sprache." : "Die aktuelle PDF bleibt dann auch nach diesem Tag online."))) return;
+      if (await unpublish(lang, at)) { bk.remove(); publishDlg(); }
+    }; });
+    inp.onchange = () => { if (inp.files[0]) go(inp.files[0]); inp.value = ""; };
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) go(e.dataTransfer.files[0]); });
     return bk;
   }
 
-  async function unpublish(lang) {
+  async function unpublish(lang, valid_from) {
     try {
-      const r = await cmykFetch(API + "/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: true, lang }) }, "Zurücknehmen");
+      const r = await cmykFetch(API + "/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: true, lang, valid_from }) }, "Zurücknehmen");
       PUB = (await r.json()).pdf || {};
       flash(`Veröffentlichung (${LANG_DE[lang]}) zurückgenommen`);
-    } catch (e) { dlg("Zurücknehmen fehlgeschlagen", `<p>${esc(e.message)}</p>`, [["OK", "primary"]]); }
+      return true;
+    } catch (e) { dlg("Zurücknehmen fehlgeschlagen", `<p>${esc(e.message)}</p>`, [["OK", "primary"]]); return false; }
   }
 
   let publishing = false;
-  async function runPublish(d, lang, box, bk) {
+  // src: vom Browser gespeicherte Text-PDF (File) oder null = Seiten hier als Bild erzeugen
+  async function runPublish(d, lang, vf, src, box, bk) {
     if (publishing) return;
-    if (!(await confirmOverflow())) return;
+    if (!src && !(await confirmOverflow())) return;
     publishing = true;
     const status = (txt, part) => { box.className = "pinfo"; box.innerHTML = `<b>${esc(txt)}</b>${part != null ? `<div class="cmyk-bar"><i style="width:${Math.round(part * 100)}%"></i></div>` : ""}`; };
-    bk.querySelectorAll(".mf button").forEach((b) => { b.disabled = true; });
+    const drop = bk.querySelector("[data-drop]");
+    drop.classList.add("busy");
     try {
-      status("Seiten werden aufbereitet …", 0);
-      const pdf = await renderPdf(d, (i, n) => status(`Seite ${Math.min(i + 1, n)} von ${n} wird aufbereitet …`, i / n), () => !bk.isConnected, PUB_DPI, PUB_Q);
-      if (!pdf) { if (bk.isConnected) status("Abgebrochen"); return; }
+      let buf;
+      if (src) {
+        buf = await src.arrayBuffer();
+        if (new TextDecoder().decode(new Uint8Array(buf, 0, 5)) !== "%PDF-") throw new Error("Das ist keine PDF-Datei.");
+      } else {
+        status("Seiten werden aufbereitet …", 0);
+        const pdf = await renderPdf(d, (i, n) => status(`Seite ${Math.min(i + 1, n)} von ${n} wird aufbereitet …`, i / n), () => !bk.isConnected, PUB_DPI, PUB_Q);
+        if (!pdf) { if (bk.isConnected) status("Abgebrochen"); return; }
+        buf = await pdf.arrayBuffer();
+      }
       const job = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, "0")).join("");
-      const buf = await pdf.arrayBuffer(), n = Math.max(1, Math.ceil(buf.byteLength / CMYK_CHUNK));
+      const n = Math.max(1, Math.ceil(buf.byteLength / CMYK_CHUNK));
       for (let i = 0; i < n; i++) {
         status(`Hochladen … ${Math.round(Math.min((i + 1) * CMYK_CHUNK, buf.byteLength) / 1024)} von ${Math.round(buf.byteLength / 1024)} kB`, i / n);
         await cmykFetch(`${API}/print/cmyk/${job}?i=${i}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: buf.slice(i * CMYK_CHUNK, (i + 1) * CMYK_CHUNK) }, "Hochladen");
       }
       status("Wird veröffentlicht …", null);
-      const r = await cmykFetch(API + "/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, doc_id: d.id, lang }) }, "Veröffentlichen");
+      const r = await cmykFetch(API + "/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, doc_id: d.id, lang, valid_from: vf, kind: src ? "text" : "img" }) }, "Veröffentlichen");
       PUB = (await r.json()).pdf || {};
       if (bk.isConnected) bk.remove();
-      flash(`„${d.name}“ als Gäste-Speisekarte (${LANG_DE[lang]}) veröffentlicht – ${Math.round(buf.byteLength / 1024)} kB`);
+      flash(`„${d.name}“ als Gäste-Speisekarte (${LANG_DE[lang]}) ${vf === today() ? "veröffentlicht" : `ab ${fmtDate(vf)} geplant`} – ${Math.round(buf.byteLength / 1024)} kB`);
     } catch (e) {
       if (bk.isConnected) { box.className = "pinfo err"; box.innerHTML = `<b>Veröffentlichen fehlgeschlagen</b>${esc(e instanceof Event ? "Ein Bild oder eine Schrift konnte nicht geladen werden – Seite neu laden und noch einmal versuchen." : e.message || String(e))}`; }
     } finally {
       publishing = false;
-      bk.querySelectorAll(".mf button").forEach((b) => { b.disabled = false; });
+      drop.classList.remove("busy");
     }
   }
 
@@ -1653,7 +1692,7 @@ ${s.tag && s.tag.frame === false ? ".page .tag{border-color:transparent;padding:
       <div class="vlist" data-vlist><div class="hint">Wird geladen …</div></div>`, [["Schließen", ""]], false);
     const list = bk.querySelector("[data-vlist]");
     const call = (o) => ws({ type: "restaurant_signage/doc_versions", doc_id: d.id, ...o });
-    const pubTs = new Set(Object.values(pubInfo()).filter((p) => p && p.doc_id === d.id).map((p) => p.version));
+    const pubTs = new Set(["de", "en"].map(pubActive).filter((p) => p && p.doc_id === d.id).map((p) => p.version));
     const draw = async () => {
       let vs;
       try { vs = (await call({ action: "list" })).versions || []; } catch (e) { list.innerHTML = `<div class="pinfo err"><b>Versionen nicht lesbar</b>${esc(e.message)}</div>`; return; }

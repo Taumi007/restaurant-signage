@@ -10,8 +10,10 @@ Versionen liegen als JSON-Dateien unter ``<config>/restaurant_signage/versions/<
 - ``manual``: von Hand mit Namen gespeichert, ``published``: als Gäste-Speisekarte veröffentlicht,
   ``restore``: Stand unmittelbar vor einer Wiederherstellung. Diese bleiben, bis sie gelöscht werden.
 
-Die veröffentlichte PDF liegt unter ``<config>/restaurant_signage/published/speisekarte-<lang>.pdf``,
-die Angaben dazu in ``settings.guest_menu.pdf[<lang>]``.
+Veröffentlichte PDFs liegen unter ``<config>/restaurant_signage/published/speisekarte-<lang>-<gültig ab>.pdf``,
+die Angaben in ``runtime.guest_pdf[<lang>]`` als Liste ``[{valid_from, file, doc_id, doc_name, date, bytes, version}]``.
+Gezeigt wird je Sprache der Eintrag mit dem spätesten ``valid_from`` <= heute; so kann die Karte zur nächsten
+Preisänderung schon vorher veröffentlicht werden und erscheint an dem Tag von selbst. Ältere Einträge fallen weg.
 
 Die Funktionen nutzen nur die Standardbibliothek (ohne Home Assistant testbar).
 """
@@ -146,23 +148,56 @@ def _remove(path: str) -> None:
 
 
 # ---------------------------------------------------------------- veröffentlichte PDF
-def published_path(base: str, lang: str) -> str:
-    if lang not in LANGS:
-        raise ValueError(f"Ungültige Sprache: {lang}")
-    return os.path.join(base, "published", f"speisekarte-{lang}.pdf")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_FILE = re.compile(r"^speisekarte-(de|en)(-\d{4}-\d{2}-\d{2})?\.pdf$")
 
 
-def store_published(base: str, lang: str, src: str) -> int:
-    """Hochgeladene PDF (Zwischendatei) als veröffentlichte Speisekarte übernehmen."""
+def published_path(base: str, file: str) -> str:
+    if not _FILE.match(file or ""):
+        raise ValueError(f"Ungültiger Dateiname: {file}")
+    return os.path.join(base, "published", file)
+
+
+def pub_entries(guest_pdf: dict[str, Any] | None, lang: str) -> list[dict[str, Any]]:
+    """Einträge einer Sprache, sortiert nach valid_from (älteres Format {doc_id, …} wird übernommen)."""
+    raw = (guest_pdf or {}).get(lang)
+    if isinstance(raw, dict):  # bis 1.30.0b44: ein Eintrag, Datei speisekarte-<lang>.pdf, sofort gültig
+        raw = [{**raw, "valid_from": str(raw.get("date") or "")[:10], "file": f"speisekarte-{lang}.pdf"}]
+    out = [e for e in raw or [] if isinstance(e, dict) and _DATE.match(str(e.get("valid_from") or ""))
+           and _FILE.match(str(e.get("file") or ""))]
+    return sorted(out, key=lambda e: e["valid_from"])
+
+
+def active_entry(entries: list[dict[str, Any]], today: str) -> dict[str, Any] | None:
+    """Der heute gültige Eintrag (spätestes valid_from <= heute)."""
+    now = [e for e in entries if e["valid_from"] <= today]
+    return now[-1] if now else None
+
+
+def prune(base: str, entries: list[dict[str, Any]], today: str) -> list[dict[str, Any]]:
+    """Einträge, die nie mehr gezeigt werden (älter als der aktive), samt Datei entfernen."""
+    act = active_entry(entries, today)
+    keep = [e for e in entries if not act or e["valid_from"] >= act["valid_from"]]
+    for e in entries:
+        if e not in keep and not any(k["file"] == e["file"] for k in keep):
+            _remove(published_path(base, e["file"]))
+    return keep
+
+
+def store_published(base: str, lang: str, valid_from: str, src: str) -> tuple[str, int]:
+    """Hochgeladene PDF (Zwischendatei) als Speisekarte ab valid_from übernehmen. Gibt (Datei, Größe) zurück."""
+    if lang not in LANGS or not _DATE.match(valid_from or ""):
+        raise ValueError("Ungültige Sprache oder ungültiges Datum")
     with open(src, "rb") as fh:
         if fh.read(5) != b"%PDF-":
             raise ValueError("Keine PDF-Datei")
-    dst = published_path(base, lang)
+    file = f"speisekarte-{lang}-{valid_from}.pdf"
+    dst = published_path(base, file)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     shutil.copyfile(src, dst + ".part")
     os.replace(dst + ".part", dst)
-    return os.path.getsize(dst)
+    return file, os.path.getsize(dst)
 
 
-def remove_published(base: str, lang: str) -> None:
-    _remove(published_path(base, lang))
+def remove_published(base: str, file: str) -> None:
+    _remove(published_path(base, file))

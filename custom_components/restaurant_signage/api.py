@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import zipfile
 from http import HTTPStatus
@@ -1027,20 +1028,30 @@ class PrintCmykView(HomeAssistantView):
 
 
 class PublishView(HomeAssistantView):
-    """Druckdokument als PDF der Gäste-Speisekarte veröffentlichen.
+    """Druckdokument als PDF der Gäste-Speisekarte veröffentlichen, sofort oder ab einem Datum.
 
     Die PDF wird vorher stückweise über PrintCmykChunkView hochgeladen (Fernzugang), dann
-    POST {job, doc_id, lang} übernimmt sie; POST {remove: true, lang} nimmt die Veröffentlichung zurück;
-    GET liefert die Angaben. Beim Veröffentlichen wird der Stand des Dokuments als Version „published“ gesichert.
+    POST {job, doc_id, lang, valid_from} übernimmt sie (valid_from = Preisdatum im Editor; leer/vergangen = heute);
+    POST {remove: true, lang, valid_from} entfernt einen Eintrag; GET liefert alle Einträge.
+    Beim Veröffentlichen wird der Stand des Dokuments als Version „published“ gesichert.
     Angaben in runtime["guest_pdf"] (nicht in den Einstellungen: das Einstellungs-Panel speichert diese ganz).
     """
 
-    async def get(self, request: web.Request) -> web.Response:
-        _require_admin(request)
-        return self.json({"pdf": _sig(request.app["hass"]).data["runtime"].get("guest_pdf") or {}})
-
     url = f"{URL_API}/publish"
     name = f"api:{DOMAIN}:publish"
+
+    @staticmethod
+    def _all(sig, today: str) -> dict[str, list]:
+        from . import versions
+
+        gp = sig.data["runtime"].get("guest_pdf") or {}
+        return {lang: versions.pub_entries(gp, lang) for lang in versions.LANGS}
+
+    async def get(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        sig = _sig(request.app["hass"])
+        today = dt_util.now().date().isoformat()
+        return self.json({"pdf": self._all(sig, today), "today": today})
 
     async def post(self, request: web.Request) -> web.Response:
         import copy
@@ -1054,33 +1065,47 @@ class PublishView(HomeAssistantView):
         lang = str(body.get("lang") or "de")
         if lang not in versions.LANGS:
             return self.json_message("Ungültige Sprache", HTTPStatus.BAD_REQUEST)
-        pdfs = dict(sig.data["runtime"].get("guest_pdf") or {})
+        today = dt_util.now().date().isoformat()
+        valid_from = str(body.get("valid_from") or "")[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", valid_from) or valid_from < today:
+            valid_from = today
+        allp = self._all(sig, today)
+        entries = allp[lang]
         if body.get("remove"):
-            await hass.async_add_executor_job(versions.remove_published, sig.base_dir, lang)
-            pdfs.pop(lang, None)
-            sig.data["runtime"]["guest_pdf"] = pdfs
-            sig.store.save(bump=False)
-            return self.json({"ok": True, "pdf": pdfs})
-        doc_id = str(body.get("doc_id") or "")
-        doc = sig.store.get("print_docs", doc_id)
-        src = _job_path(sig, str(body.get("job") or ""), "pdf")
-        if not doc or not src:
-            return self.json_message("Dokument oder Upload nicht gefunden", HTTPStatus.BAD_REQUEST)
-        try:
-            size = await hass.async_add_executor_job(versions.store_published, sig.base_dir, lang, src)
-            ver = await hass.async_add_executor_job(
-                versions.save_version, sig.base_dir, doc_id, copy.deepcopy(doc), "published",
-                f"Gäste-Speisekarte ({lang.upper()})")
-        except (OSError, ValueError) as err:
-            return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
-        finally:
-            await hass.async_add_executor_job(_remove, src)
-        pdfs[lang] = {"doc_id": doc_id, "doc_name": doc.get("name") or "", "date": dt_util.now().isoformat(timespec="seconds"),
-                      "bytes": size, "version": ver["ts"]}
-        sig.data["runtime"]["guest_pdf"] = pdfs
+            gone = [e for e in entries if e["valid_from"] == valid_from]
+            entries = [e for e in entries if e["valid_from"] != valid_from]
+            for e in gone:
+                if not any(k["file"] == e["file"] for k in entries):
+                    await hass.async_add_executor_job(versions.remove_published, sig.base_dir, e["file"])
+        else:
+            doc_id = str(body.get("doc_id") or "")
+            doc = sig.store.get("print_docs", doc_id)
+            src = _job_path(sig, str(body.get("job") or ""), "pdf")
+            if not doc or not src:
+                return self.json_message("Dokument oder Upload nicht gefunden", HTTPStatus.BAD_REQUEST)
+            try:
+                file, size = await hass.async_add_executor_job(versions.store_published, sig.base_dir, lang, valid_from, src)
+                ver = await hass.async_add_executor_job(
+                    versions.save_version, sig.base_dir, doc_id, copy.deepcopy(doc), "published",
+                    f"Gäste-Speisekarte {lang.upper()}" + ("" if valid_from == today else f" ab {valid_from}"))
+            except (OSError, ValueError) as err:
+                return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
+            finally:
+                await hass.async_add_executor_job(_remove, src)
+            for e in entries:  # ersetzte Fassung mit anderem Dateinamen (älteres Format) wegräumen
+                if e["valid_from"] == valid_from and e["file"] != file:
+                    await hass.async_add_executor_job(versions.remove_published, sig.base_dir, e["file"])
+            entries = [e for e in entries if e["valid_from"] != valid_from]
+            entries.append({"valid_from": valid_from, "file": file, "doc_id": doc_id, "doc_name": doc.get("name") or "",
+                            "date": dt_util.now().isoformat(timespec="seconds"), "bytes": size, "version": ver["ts"],
+                            "kind": str(body.get("kind") or "")[:10]})
+            entries.sort(key=lambda e: e["valid_from"])
+            _LOGGER.info("Gäste-Speisekarte (%s, ab %s) veröffentlicht: %s, %d kB", lang, valid_from, doc.get("name"), size // 1024)
+        entries = await hass.async_add_executor_job(versions.prune, sig.base_dir, entries, today)
+        allp[lang] = entries
+        sig.data["runtime"]["guest_pdf"] = allp
         sig.store.save(bump=False)
-        _LOGGER.info("Gäste-Speisekarte (%s) veröffentlicht: %s, %d kB", lang, doc.get("name"), size // 1024)
-        return self.json({"ok": True, "pdf": pdfs})
+        return self.json({"ok": True, "pdf": allp, "today": today})
 
 
 class PrintCmykChunkView(HomeAssistantView):

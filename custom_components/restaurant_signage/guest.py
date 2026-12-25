@@ -192,11 +192,25 @@ def build_menu(data: dict[str, Any], now: datetime) -> dict[str, Any]:
         "date": day.isoformat(),
         "categories": out_cats,
         # veröffentlichte PDF je Sprache (Datum für den Hinweis „Stand …“); Link relativ wie die Bilder
-        "pdf": {lang: {"url": f"speisekarte-{lang}.pdf", "date": str(p.get("date") or "")[:10]}
-                for lang, p in ((data.get("runtime") or {}).get("guest_pdf") or {}).items()
-                if lang in ("de", "en") and isinstance(p, dict)},
+        "pdf": _pdf_info(data, day.isoformat()),
         "_images": images,  # intern: erlaubte Bilddateien (wird vor der Auslieferung entfernt)
     }
+
+
+def _active_pdf(data: dict[str, Any], lang: str, today: str) -> dict[str, Any] | None:
+    """Heute gültige veröffentlichte PDF einer Sprache (versions.py)."""
+    from . import versions
+
+    return versions.active_entry(versions.pub_entries((data.get("runtime") or {}).get("guest_pdf"), lang), today)
+
+
+def _pdf_info(data: dict[str, Any], today: str) -> dict[str, Any]:
+    out = {}
+    for lang in ("de", "en"):
+        e = _active_pdf(data, lang, today)
+        if e:  # „Stand“: ab wann diese Fassung gilt
+            out[lang] = {"url": f"speisekarte-{lang}.pdf", "date": e["valid_from"]}
+    return out
 
 
 def _menu(request: web.Request) -> dict[str, Any] | None:
@@ -294,9 +308,10 @@ class GuestPdfView(HomeAssistantView):
         sig = _menu(request)
         if sig is None or not key_ok(sig.data["settings"], key) or lang not in versions.LANGS:
             return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
-        if lang not in (sig.data["runtime"].get("guest_pdf") or {}):
+        entry = _active_pdf(sig.data, lang, dt_util.now().date().isoformat())
+        if not entry:
             return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
-        path = versions.published_path(sig.base_dir, lang)
+        path = versions.published_path(sig.base_dir, entry["file"])
         if not await request.app["hass"].async_add_executor_job(os.path.isfile, path):
             return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
         name = re.sub(r"[^A-Za-z0-9 ._-]+", "", str(sig.data["settings"].get("restaurant_name") or "")).strip()
