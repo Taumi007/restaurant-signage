@@ -191,6 +191,10 @@ def build_menu(data: dict[str, Any], now: datetime) -> dict[str, Any]:
         "today": _today(settings, day),
         "date": day.isoformat(),
         "categories": out_cats,
+        # veröffentlichte PDF je Sprache (Datum für den Hinweis „Stand …“); Link relativ wie die Bilder
+        "pdf": {lang: {"url": f"speisekarte-{lang}.pdf", "date": str(p.get("date") or "")[:10]}
+                for lang, p in ((data.get("runtime") or {}).get("guest_pdf") or {}).items()
+                if lang in ("de", "en") and isinstance(p, dict)},
         "_images": images,  # intern: erlaubte Bilddateien (wird vor der Auslieferung entfernt)
     }
 
@@ -277,4 +281,29 @@ class GuestImageView(HomeAssistantView):
         return web.FileResponse(path, headers=headers)
 
 
-VIEWS = (GuestPageView, GuestDataView, GuestImageView)
+class GuestPdfView(HomeAssistantView):
+    """Veröffentlichte Speisekarte als PDF (im Druckeditor „Als Gäste-Speisekarte veröffentlichen“)."""
+
+    url = URL_GUEST + "/{key}/speisekarte-{lang}.pdf"
+    name = f"{DOMAIN}:guest_menu_pdf"
+    requires_auth = False
+
+    async def get(self, request: web.Request, key: str, lang: str) -> web.StreamResponse:
+        from . import versions
+
+        sig = _menu(request)
+        if sig is None or not key_ok(sig.data["settings"], key) or lang not in versions.LANGS:
+            return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
+        if lang not in (sig.data["runtime"].get("guest_pdf") or {}):
+            return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
+        path = versions.published_path(sig.base_dir, lang)
+        if not await request.app["hass"].async_add_executor_job(os.path.isfile, path):
+            return web.Response(text="Nicht gefunden", status=404, headers=_HEADERS)
+        name = re.sub(r"[^A-Za-z0-9 ._-]+", "", str(sig.data["settings"].get("restaurant_name") or "")).strip()
+        fname = f"Speisekarte {name}".strip() + (" (English)" if lang == "en" else "") + ".pdf"
+        return web.FileResponse(path, headers={
+            **_HEADERS, "Cache-Control": "no-cache", "Content-Type": "application/pdf",
+            "Content-Disposition": f'inline; filename="{fname}"'})
+
+
+VIEWS = (GuestPageView, GuestDataView, GuestImageView, GuestPdfView)

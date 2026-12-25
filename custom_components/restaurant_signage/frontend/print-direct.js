@@ -86,7 +86,7 @@ async function canvasJpeg(c, q = 0.92) {
 }
 
 /** Alle Seiten rastern -> PDF-Blob. onProgress(i, n); shouldStop() bricht ab (null). */
-export async function buildPdf(pageNodes, { wMm, hMm, dpi = 300, fonts = [], title = "", onProgress, shouldStop } = {}) {
+export async function buildPdf(pageNodes, { wMm, hMm, dpi = 300, quality = 0.92, fonts = [], title = "", onProgress, shouldStop } = {}) {
   if (document.fonts) await document.fonts.ready;
   const css = await fontCss(fonts, pageNodes);
   const out = [];
@@ -94,7 +94,7 @@ export async function buildPdf(pageNodes, { wMm, hMm, dpi = 300, fonts = [], tit
     if (shouldStop && shouldStop()) return null;
     if (onProgress) onProgress(i, pageNodes.length);
     const c = await rasterPage(pageNodes[i], wMm, hMm, dpi, css);
-    out.push(await canvasJpeg(c));
+    out.push(await canvasJpeg(c, quality));
     c.width = c.height = 0; // Speicher freigeben
   }
   if (onProgress) onProgress(pageNodes.length, pageNodes.length);

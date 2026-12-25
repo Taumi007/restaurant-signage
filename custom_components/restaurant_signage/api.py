@@ -46,7 +46,7 @@ def register_views(hass: HomeAssistant) -> None:
         DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
         ActionView, ExportView, ImportView, StatusView,
         PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView, PlayerRemoteView, PlayerNowView,
-        PlayerSocketView, PrintView, PrintCmykView, PrintCmykChunkView, PrintProfileView, *guest.VIEWS,
+        PlayerSocketView, PrintView, PrintCmykView, PrintCmykChunkView, PrintProfileView, PublishView, *guest.VIEWS,
     ):
         hass.http.register_view(view())
 
@@ -1024,6 +1024,63 @@ class PrintCmykView(HomeAssistantView):
             "X-Signage-Report": json.dumps(report),
             "Cache-Control": "no-store",
         })
+
+
+class PublishView(HomeAssistantView):
+    """Druckdokument als PDF der Gäste-Speisekarte veröffentlichen.
+
+    Die PDF wird vorher stückweise über PrintCmykChunkView hochgeladen (Fernzugang), dann
+    POST {job, doc_id, lang} übernimmt sie; POST {remove: true, lang} nimmt die Veröffentlichung zurück;
+    GET liefert die Angaben. Beim Veröffentlichen wird der Stand des Dokuments als Version „published“ gesichert.
+    Angaben in runtime["guest_pdf"] (nicht in den Einstellungen: das Einstellungs-Panel speichert diese ganz).
+    """
+
+    async def get(self, request: web.Request) -> web.Response:
+        _require_admin(request)
+        return self.json({"pdf": _sig(request.app["hass"]).data["runtime"].get("guest_pdf") or {}})
+
+    url = f"{URL_API}/publish"
+    name = f"api:{DOMAIN}:publish"
+
+    async def post(self, request: web.Request) -> web.Response:
+        import copy
+
+        from . import versions
+
+        _require_admin(request)
+        hass = request.app["hass"]
+        sig = _sig(hass)
+        body = await request.json()
+        lang = str(body.get("lang") or "de")
+        if lang not in versions.LANGS:
+            return self.json_message("Ungültige Sprache", HTTPStatus.BAD_REQUEST)
+        pdfs = dict(sig.data["runtime"].get("guest_pdf") or {})
+        if body.get("remove"):
+            await hass.async_add_executor_job(versions.remove_published, sig.base_dir, lang)
+            pdfs.pop(lang, None)
+            sig.data["runtime"]["guest_pdf"] = pdfs
+            sig.store.save(bump=False)
+            return self.json({"ok": True, "pdf": pdfs})
+        doc_id = str(body.get("doc_id") or "")
+        doc = sig.store.get("print_docs", doc_id)
+        src = _job_path(sig, str(body.get("job") or ""), "pdf")
+        if not doc or not src:
+            return self.json_message("Dokument oder Upload nicht gefunden", HTTPStatus.BAD_REQUEST)
+        try:
+            size = await hass.async_add_executor_job(versions.store_published, sig.base_dir, lang, src)
+            ver = await hass.async_add_executor_job(
+                versions.save_version, sig.base_dir, doc_id, copy.deepcopy(doc), "published",
+                f"Gäste-Speisekarte ({lang.upper()})")
+        except (OSError, ValueError) as err:
+            return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
+        finally:
+            await hass.async_add_executor_job(_remove, src)
+        pdfs[lang] = {"doc_id": doc_id, "doc_name": doc.get("name") or "", "date": dt_util.now().isoformat(timespec="seconds"),
+                      "bytes": size, "version": ver["ts"]}
+        sig.data["runtime"]["guest_pdf"] = pdfs
+        sig.store.save(bump=False)
+        _LOGGER.info("Gäste-Speisekarte (%s) veröffentlicht: %s, %d kB", lang, doc.get("name"), size // 1024)
+        return self.json({"ok": True, "pdf": pdfs})
 
 
 class PrintCmykChunkView(HomeAssistantView):

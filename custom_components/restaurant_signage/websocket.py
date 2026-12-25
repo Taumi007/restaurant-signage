@@ -32,7 +32,7 @@ def async_register(hass: HomeAssistant) -> None:
     """Register all commands (once per HA run)."""
     for handler in (
         ws_help, ws_data, ws_upsert, ws_delete, ws_settings, ws_files, ws_import, ws_assign,
-        ws_preview, ws_pdf, ws_action, ws_subscribe, ws_print_thumb, ws_print_thumbs,
+        ws_preview, ws_pdf, ws_action, ws_subscribe, ws_print_thumb, ws_print_thumbs, ws_doc_versions,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -129,6 +129,8 @@ def ws_data(hass, connection, msg) -> None:
 def ws_upsert(hass, connection, msg) -> None:
     """Create or update objects."""
     sig = _sig(hass)
+    if msg["collection"] == "print_docs":
+        _snapshot_docs(hass, sig, msg["items"])
     result = [sig.store.upsert(msg["collection"], obj, save=False) for obj in msg["items"]]
     sig.store.save(bump=msg["collection"] not in QUIET_COLLECTIONS)
     connection.send_result(msg["id"], [{"id": o["id"], "name": o.get("name") or o.get("title")} for o in result])
@@ -456,3 +458,78 @@ async def ws_print_thumbs(hass, connection, msg) -> None:
         return out
 
     connection.send_result(msg["id"], await hass.async_add_executor_job(scan))
+
+
+# ---------------------------------------------------------------------------- print doc versions
+def _snapshot_docs(hass, sig, objs: list[dict[str, Any]]) -> None:
+    """Vor dem Speichern: alten Stand geänderter Druckdokumente als automatische Version sichern (gedrosselt)."""
+    import copy
+
+    from . import versions
+
+    for obj in objs:
+        old = sig.store.get("print_docs", obj.get("id"))
+        if not old or old.get("kind") == "settings" or old.get("id") == "pd__settings":
+            continue
+        if all(old.get(k) == v for k, v in obj.items()):
+            continue
+        hass.async_add_executor_job(versions.auto_snapshot, sig.base_dir, old["id"], copy.deepcopy(old))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/doc_versions",
+    vol.Required("doc_id"): str,
+    vol.Optional("action", default="list"): vol.In(["list", "get", "save", "restore", "delete", "update"]),
+    vol.Optional("ts"): int,
+    vol.Optional("label"): str,
+    vol.Optional("keep"): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_doc_versions(hass, connection, msg) -> None:
+    """Versionen eines Druckdokuments: auflisten, ansehen, von Hand speichern, wiederherstellen, löschen.
+
+    restore: der aktuelle Stand wird vorher als Version „restore“ gesichert; Antwort = wiederhergestelltes Dokument.
+    """
+    import copy
+
+    from . import versions
+
+    sig = _sig(hass)
+    doc_id, action, base = msg["doc_id"], msg["action"], sig.base_dir
+    job = hass.async_add_executor_job
+    try:
+        if action == "list":
+            res: Any = {"versions": await job(versions.list_versions, base, doc_id)}
+        elif action == "get":
+            res = await job(versions.get_version, base, doc_id, msg["ts"])
+        elif action == "save":
+            cur = sig.store.get("print_docs", doc_id)
+            if not cur:
+                raise ValueError("Dokument nicht gefunden")
+            res = await job(versions.save_version, base, doc_id, copy.deepcopy(cur), "manual", msg.get("label") or "")
+        elif action == "update":
+            res = await job(versions.update_version, base, doc_id, msg["ts"], msg.get("label"),
+                            "manual" if msg.get("keep") else None)
+        elif action == "delete":
+            res = {"deleted": await job(versions.delete_version, base, doc_id, msg["ts"])}
+        else:  # restore
+            data = await job(versions.get_version, base, doc_id, msg["ts"])
+            cur = sig.store.get("print_docs", doc_id)
+            if cur:
+                when = data.get("label") or str(data.get("ts"))
+                await job(versions.save_version, base, doc_id, copy.deepcopy(cur), "restore",
+                          f"Vor Wiederherstellung ({when})" if data.get("label") else "Vor Wiederherstellung")
+            doc = dict(data.get("doc") or {})
+            doc["id"] = doc_id
+            if cur is not None:  # ganz ersetzen (Felder, die es in der Version noch nicht gab, fallen weg)
+                cur.clear()
+                cur.update(doc)
+            else:  # gelöschtes Dokument zurückholen
+                sig.store.upsert("print_docs", doc, save=False)
+            sig.store.save(bump=False)
+            res = sig.store.get("print_docs", doc_id)
+    except (KeyError, ValueError) as err:
+        _err(connection, msg, "doc_versions_failed", err)
+        return
+    connection.send_result(msg["id"], res)

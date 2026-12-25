@@ -30,6 +30,9 @@ header.top .hl{flex:1;min-width:0}
 .today .dot{width:9px;height:9px;border-radius:50%;background:#2e7d32;flex:none}
 .today.closed .dot{background:#c62828}
 .today b{font-weight:600}
+.pdfl{display:flex;align-items:center;gap:8px;margin:8px 12px 0;padding:8px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:14px;color:var(--ink);text-decoration:none}
+.pdfl .i{width:18px;height:18px;fill:var(--g);flex:none}
+.pdfl small{color:var(--mut);margin-left:auto;white-space:nowrap}
 .promo{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#1d1d1b;background:var(--acc);border-radius:6px;padding:2px 7px;margin-top:6px}
 s.was{color:var(--mut);font-weight:400;font-size:12.5px;margin-right:5px}
 .lang{display:flex;background:rgba(255,255,255,.14);border-radius:999px;padding:3px}
@@ -101,6 +104,7 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
 <header class="top" id="top"><div class="hl" id="hl"><h1 id="title"></h1></div><div class="lang" id="lang"><button data-l="de">DE</button><button data-l="en">EN</button></div></header>
 <div class="bar" id="bar">
   <div class="today" id="today" hidden></div>
+  <a class="pdfl" id="pdfl" hidden target="_blank" rel="noopener"></a>
   <div class="types" id="types"></div>
   <label class="srch" id="srch"><svg class="i" viewBox="0 0 24 24"><path d="M9.5 3a6.5 6.5 0 015.2 10.4l5.4 5.4-1.4 1.4-5.4-5.4A6.5 6.5 0 119.5 3m0 2a4.5 4.5 0 100 9 4.5 4.5 0 000-9z"/></svg>
     <input id="q" type="search" autocomplete="off"><button class="x" id="qx" aria-label="x"><svg class="i" viewBox="0 0 24 24"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button></label>
@@ -118,11 +122,13 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
     de: { food: "Speisen", drink: "Getränke", search: "Suchen …", none: "Nichts gefunden.", loading: "Speisekarte wird geladen …",
       error: "Die Speisekarte kann gerade nicht geladen werden. Bitte versuchen Sie es später noch einmal.", from: "ab", allergens: "Allergene",
       note: "Über allergene Zutaten informieren wir Sie gerne. Alle Preise in Euro inkl. Steuern und Abgaben.", close: "Schließen", menu: "Speisekarte",
-      price: "Preis", offer: "Aktion", openToday: "Heute geöffnet", closedToday: "Heute geschlossen", restDay: "Heute Ruhetag" },
+      price: "Preis", offer: "Aktion", openToday: "Heute geöffnet", closedToday: "Heute geschlossen", restDay: "Heute Ruhetag",
+      pdf: "Speisekarte als PDF", asOf: "Stand" },
     en: { food: "Food", drink: "Drinks", search: "Search …", none: "Nothing found.", loading: "Loading menu …",
       error: "The menu cannot be loaded right now. Please try again later.", from: "from", allergens: "Allergens",
       note: "Please ask us about allergenic ingredients. All prices in euro incl. taxes.", close: "Close", menu: "Menu", price: "Price",
-      offer: "Special offer", openToday: "Open today", closedToday: "Closed today", restDay: "Closed today" },
+      offer: "Special offer", openToday: "Open today", closedToday: "Closed today", restDay: "Closed today",
+      pdf: "Menu as PDF", asOf: "as of" },
   };
   const ALG = {
     de: { A: "Glutenhaltiges Getreide", B: "Krebstiere", C: "Eier", D: "Fisch", E: "Erdnüsse", F: "Soja", G: "Milch / Laktose", H: "Schalenfrüchte",
@@ -172,6 +178,15 @@ section.cat .cd{margin:0 2px 10px;color:var(--mut);font-size:14px}
       el.classList.toggle("closed", !td.open);
       const note = lang === "de" && td.note ? ` (${esc(td.note)})` : "";
       el.innerHTML = `<span class="dot"></span><span>${td.open ? `<b>${t.openToday}</b> ${esc(td.hours)}${note}` : `<b>${td.special ? t.closedToday : t.restDay}</b>${note}`}</span>`;
+    }
+    // veröffentlichte PDF (Druckeditor), in der gewählten Sprache, sonst die deutsche
+    const pdf = (M.pdf || {})[lang] || (M.pdf || {}).de, pl = $("pdfl");
+    pl.hidden = !pdf;
+    if (pdf) {
+      const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(pdf.date || "");
+      pl.href = BASE + pdf.url;
+      const other = !(M.pdf || {})[lang] && lang === "en" ? " (German)" : "";
+      pl.innerHTML = `<svg class="i" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6m-1 7V3.5L18.5 9H13M8 13h8v2H8v-2m0 4h5v2H8v-2z"/></svg><span>${esc(t.pdf + other)}</span>${d ? `<small>${esc(t.asOf)} ${d[3]}.${d[2]}.${d[1]}</small>` : ""}`;
     }
     $("lang").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.l === lang));
     const hasDrink = M.categories.some((c) => c.type === "drink"), hasFood = M.categories.some((c) => c.type !== "drink");

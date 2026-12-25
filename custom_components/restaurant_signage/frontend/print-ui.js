@@ -297,7 +297,11 @@ input[type=color]{height:30px;width:38px;padding:2px;background:none;border:1px 
 .pages{display:flex;flex-direction:column;align-items:center;gap:22px;zoom:var(--z,0.75);width:max-content;min-width:100%;padding:60px 60px 80px 70px}
 /* Leseansicht (Handy) */
 .ro .main{grid-template-columns:minmax(0,1fr)}
-.ro .side,.ro .ptools,.ro .sbar,.ro .ginfo,.ro #directBtn,.ro #exportBtn,.ro #cmykBtn{display:none!important}
+.ro .side,.ro .ptools,.ro .sbar,.ro .ginfo,.ro #directBtn,.ro #exportBtn,.ro #cmykBtn,.ro #pubBtn,.ro #versBtn{display:none!important}
+.vlist{display:flex;flex-direction:column;gap:4px;max-height:52vh;overflow:auto;margin:8px 0}
+.vrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--ui-line);border-radius:8px}
+.vrow .vt{flex:1;min-width:0}.vrow .vt b{display:block;font-weight:600}.vrow .vt span{color:var(--ui-muted);font-size:12px}
+.vrow .badge{white-space:nowrap}
 .ro .top{display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px}
 .ro .top > .grp:first-child{flex:1 1 100%;display:flex;align-items:center;gap:6px}
 .ro .top > .grp{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -528,6 +532,8 @@ export const SYMBOLS = `<svg width="0" height="0" style="position:absolute">
   <symbol id="i-brush" viewBox="0 0 24 24"><rect x="4" y="3" width="14" height="6" rx="1.5"/><path d="M18 6h2v5h-8v3"/><rect x="10.5" y="14" width="3" height="7" rx="1"/></symbol>
   <symbol id="i-tpl" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+<symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></symbol>
+<symbol id="i-pub" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/></symbol>
   <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
   <symbol id="i-page" viewBox="0 0 24 24"><path d="M6 2h9l4 4v16H6z"/><path d="M15 2v4h4M9 11h7M9 15h7"/></symbol>
 </svg>`;
@@ -565,6 +571,8 @@ export const MARKUP = `<div class="home" id="home" hidden>
       <button class="btn" id="directBtn" title="Ohne Dialog direkt an den Drucker – nur die Anzahl Kopien wird abgefragt" style="display:none"><svg class="i"><use href="#i-print"/></svg>Direkt-Druck</button>
       <button class="btn primary" id="exportBtn" title="Druckdialog öffnen – dort „Als PDF speichern“ wählen, Ränder: Keine"><svg class="i"><use href="#i-print"/></svg>Drucken / PDF</button>
       <button class="btn" id="cmykBtn" title="PDF für die Druckerei: im Browser als PDF speichern, Home Assistant wandelt es nach CMYK um"><svg class="i"><use href="#i-cmyk"/></svg>Druckerei (CMYK)</button>
+      <button class="btn" id="pubBtn" title="Dieses Dokument als PDF der Gäste-Speisekarte veröffentlichen (zum Herunterladen)"><svg class="i"><use href="#i-pub"/></svg>Veröffentlichen</button>
+      <button class="btn" id="versBtn" title="Frühere Stände dieses Dokuments ansehen und wiederherstellen"><svg class="i"><use href="#i-hist"/></svg>Versionen</button>
     </div>
   </header>
   <div class="main" id="main">
