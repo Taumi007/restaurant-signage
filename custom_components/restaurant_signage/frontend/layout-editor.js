@@ -5,6 +5,10 @@ import { usedTags } from "./tags.js";
 import { PRINT_SIZES, PRINT_DPI, printSizeKey, mm, toMm } from "./print-templates.js";
 import { qrPayload, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
+import { ELEMENT_ANIM_OPTIONS } from "./transitions.js";
+import { LAYER_PARTICLES } from "./particles.js";
+
+const ANIMATABLE = ["text", "image", "rect", "ellipse", "line", "tags", "qr", "list"];
 
 const TYPE_LABEL = { text: "Text", image: "Bild", rect: "Rechteck", ellipse: "Ellipse", line: "Linie", effect: "Effekt", list: "Produktliste", tags: "Tags", qr: "QR-Code", video: "Video" };
 const SIZE_PRESETS = [
@@ -830,6 +834,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (l.type === "tags") tabs.push(["tags", "Tags"]);
     if (l.type === "qr") tabs.push(["qr", "QR-Code"]);
     if (l.type === "video") tabs.push(["video", "Video"]);
+    if (ANIMATABLE.includes(l.type)) tabs.push(["anim", "Animation"]);
     tabs.push(["pos", "Position"]);
     if (!tabs.some(([k]) => k === propTab)) propTab = tabs[0][0];
     propPane.append(h("div", { class: "tabs" }, tabs.map(([k, label]) =>
@@ -846,6 +851,24 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     if (propTab === "tags") body.append(...tagsTab(l));
     if (propTab === "qr") body.append(...qrTab(l));
     if (propTab === "video") body.append(...videoTab(l));
+    if (propTab === "anim") body.append(...animTab(l));
+  }
+
+  // Einblenden und Partikel je Element – nur auf den Fernsehern sichtbar (nicht im Editor, Vorschau oder Druck)
+  function animTab(l) {
+    const re = () => { onCh(); renderProps(); };
+    return [
+      field("Einblenden", sel(l, "anim", ELEMENT_ANIM_OPTIONS, { onChange: re })),
+      l.anim ? h("div", { class: "row" },
+        field("Verzögerung (s)", num(l, "anim_delay", { step: 0.1, min: 0, placeholder: "auto", width: "80px", onChange: onCh })),
+        field("Dauer (s)", num(l, "anim_duration", { step: 0.1, min: 0.1, placeholder: "auto", width: "80px", onChange: onCh }))) : null,
+      l.anim ? h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } },
+        "Verzögerung ab Beginn des Folienübergangs. „auto“: die Elemente erscheinen nacheinander in der Reihenfolge der Ebenen.") : null,
+      field("Partikeleffekt am Element", sel(l, "particles", LAYER_PARTICLES, { onChange: re })),
+      l.particles ? field("Partikel starten nach (s)", num(l, "particles_delay", { step: 0.1, min: 0, placeholder: "auto", width: "80px", onChange: onCh })) : null,
+      h("p", { class: "muted", style: { fontSize: "12px" } },
+        "Die Animationen laufen nur auf den Fernsehern bei jedem Folienwechsel. Partikel beziehen sich auf den Rahmen des Elements, z. B. eine Wunderkerze rund um den Preis."),
+    ].filter(Boolean);
   }
 
   function videoTab(l) {
@@ -1171,6 +1194,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
               onchange: (e) => { lay.folder = app.normFolder(e.target.value); e.target.value = lay.folder; markDirty(); } }),
             h("datalist", { id: dl }, app.layoutFolders(lay.purpose || "item").map((x) => h("option", { value: x })))));
         })() : null,
+        ["item", "highlight", "list"].includes(lay.purpose || "item") ? check(lay, "only_chosen", "Nur in Präsentationen, die diesen Ordner wählen (nicht in der normalen Zufallsauswahl)", { onChange: markDirty }) : null,
         pr ? null : field("Tags", tagInput(lay.tags, markDirty, app.allTags(), "z. B. Advent")),
         pr ? null : h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } }, lay.purpose === "overlay"
           ? "Ein Overlay wird gezeigt, solange im Kalender einer dieser Tags aktiv ist oder ein Event es direkt unter „Overlays während des Events“ gewählt hat – über jedem Produkt-Layout, in jedem Format angepasst."

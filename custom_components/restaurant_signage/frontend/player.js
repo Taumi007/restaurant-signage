@@ -1,6 +1,8 @@
 // Signage player – runs on the UniFi Display Cast (or any browser).
 import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers, overlaysFor, setOpening, layoutAllowedNow, mirrorLayout, randomMirror } from "./render.js";
 import { runEffects, resolveEffectLayers } from "./effects.js";
+import { createParticles } from "./particles.js";
+import { TRANSITION_CSS, RANDOM_TRANSITIONS, transitionClasses, ELEMENT_ANIMS, elementAnimDefaults } from "./transitions.js";
 
 const API = window.SIGNAGE_API;
 const params = new URLSearchParams(location.search);
@@ -25,6 +27,7 @@ let index = -1;
 let lastLayout = null;
 let timer = null;
 let stage, front, back, fx, camBox, ticker, blank, debugBox, vidBox, lvidBox;
+let pfx, band, particles = null; // Partikel über der Folie, Lichtstreif des Übergangs „Lichtstreif“
 let layerVids = []; // Video-Ebenen der gezeigten Folie: [{key, v}]
 let video = null;     // <video> of the slide shown now (video slides)
 let vidSlide = null;
@@ -52,12 +55,17 @@ const isWatched = () => watched || Date.now() < watchUntil;
 
 const css = `
 #stage{position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#000}
-#stage canvas{position:absolute;left:0;top:0;width:100%;height:100%;will-change:opacity,transform;backface-visibility:hidden}
+#stage .sbox{position:absolute;inset:0;overflow:hidden;will-change:opacity,transform;backface-visibility:hidden}
+#stage .sbox>canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+#stage .sbox .els{position:absolute;inset:0;pointer-events:none}
+#stage .sbox .el{position:absolute;will-change:transform,opacity;backface-visibility:hidden}
+#stage .sbox .el>canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+#stage canvas#pfx{position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;pointer-events:none}
 #stage canvas#fx{z-index:3;pointer-events:none;transition:opacity 1s ease}
 #vid{position:absolute;inset:0;z-index:2;pointer-events:none}
 #lvid{position:absolute;inset:0;z-index:0;pointer-events:none}
 #lvid video{position:absolute;display:block}
-#stage canvas{z-index:1}
+#stage .sbox{z-index:1}
 #vid video{position:absolute;inset:0;width:100%;height:100%;opacity:0;background:transparent}
 #cam{position:absolute;inset:0;display:none;background:#000;gap:8px;opacity:0;transition:opacity 1s}
 #cam img{width:100%;height:100%;object-fit:cover;background:#111}
@@ -75,7 +83,7 @@ const css = `
 #ident{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;flex-direction:column;gap:2vh;background:#005737ee;color:#fff;font-family:sans-serif;text-align:center}
 #ident b{font-size:12vh;line-height:1.1}
 #ident span{font-size:4vh;opacity:.85}
-`;
+` + TRANSITION_CSS;
 
 function setup() {
   const style = document.createElement("style");
@@ -83,8 +91,18 @@ function setup() {
   document.head.appendChild(style);
   stage = document.createElement("div");
   stage.id = "stage";
-  front = document.createElement("canvas");
-  back = document.createElement("canvas");
+  // zwei Folien-Container (Leinwand + einzeln animierte Ebenen), abwechselnd vorne
+  const box = () => {
+    const b = document.createElement("div"), c = document.createElement("canvas"), els = document.createElement("div");
+    b.className = "sbox"; els.className = "els"; b.append(c, els);
+    return c;
+  };
+  front = box();
+  back = box();
+  pfx = document.createElement("canvas");
+  pfx.id = "pfx";
+  band = document.createElement("div");
+  band.className = "tband";
   fx = document.createElement("canvas");
   fx.id = "fx";
   camBox = document.createElement("div");
@@ -97,7 +115,8 @@ function setup() {
   vidBox.id = "vid";
   lvidBox = document.createElement("div");
   lvidBox.id = "lvid";
-  stage.append(lvidBox, back, front, vidBox, fx, camBox, ticker, blank);
+  stage.append(lvidBox, back.parentNode, front.parentNode, vidBox, fx, band, pfx, camBox, ticker, blank);
+  particles = createParticles(pfx, () => renderScale, () => ({ w: playlist ? playlist.display.width : 1920, h: playlist ? playlist.display.height : 1080 }));
   document.body.appendChild(stage);
   if (DEBUG) {
     debugBox = document.createElement("div");
@@ -247,7 +266,7 @@ function fitStage() {
   const newScale = Math.min(1, scale * dpr);
   if (Math.abs(newScale - renderScale) > 0.001 || front.width !== Math.round(W * newScale)) {
     renderScale = newScale;
-    for (const c of [front, back, fx]) {
+    for (const c of [front, back, fx, pfx]) {
       c.width = Math.round(W * renderScale);
       c.height = Math.round(H * renderScale);
     }
@@ -387,10 +406,17 @@ function pickLayout(slide, forced) {
   return lay;
 }
 
+// Rahmen einer Ebene (Linien können negative Breite/Höhe haben)
+function layerRect(l) {
+  const x = Math.min(l.x, l.x + l.w), y = Math.min(l.y, l.y + l.h);
+  return { x, y, w: Math.max(1, Math.abs(l.w)), h: Math.max(1, Math.abs(l.h)) };
+}
+
 async function drawSlide(canvas, slide, forced) {
   const ctx = canvas.getContext("2d");
   const W = playlist.display.width, H = playlist.display.height;
   ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+  canvas.parentNode.querySelector(".els").textContent = ""; // einzeln animierte Ebenen der vorigen Folie
   if (slide.kind === "media") {
     await renderMedia(ctx, W, H, slide.video ? slide.poster : slide.url, slide.fit, slide.background);
     return;
@@ -405,8 +431,62 @@ async function drawSlide(canvas, slide, forced) {
   ctx.translate(ox, oy);
   ctx.scale(s, s);
   const overlays = overlaysFor(layout, (playlist.overlays || []).map((id) => playlist.layouts[id]));
-  await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false, overlays, videoHoles: true });
-  return { layout, overlays, s, ox, oy };
+  // Ebenen mit Einblend-Animation: eigene Zeichenfläche im Folien-Container; Ebenen mit Partikeln: Rahmen merken
+  const els = canvas.parentNode.querySelector(".els");
+  const own = new Set((layout.layers || []).map((l) => l.id));
+  const fxs = [];
+  let order = 0, seg = null;
+  const k = renderScale * s;
+  // Ebenen über einer animierten Ebene: auf eine Zeichenfläche darüber, damit die Reihenfolge stimmt
+  const segment = () => {
+    if (seg) return seg;
+    const wrap = document.createElement("div"), c = document.createElement("canvas");
+    wrap.className = "el seg";
+    Object.assign(wrap.style, { left: ox + "px", top: oy + "px", width: layout.width * s + "px", height: layout.height * s + "px" });
+    c.width = Math.max(1, Math.round(layout.width * k)); c.height = Math.max(1, Math.round(layout.height * k));
+    wrap.appendChild(c); els.appendChild(wrap);
+    seg = c.getContext("2d");
+    seg.setTransform(k, 0, 0, k, 0, 0);
+    return seg;
+  };
+  const layerCtx = (l) => {
+    const mine = own.has(l.id) && l.type !== "effect" && l.type !== "video";
+    const r = mine ? layerRect(l) : null;
+    if (mine && l.particles) {
+      // ohne eigene Angabe: sobald das Element (zur Hälfte) eingeblendet ist
+      const a = l.anim && ELEMENT_ANIMS[l.anim] && l.anim !== "kenburns" ? elementAnimDefaults(l, order) : null;
+      const auto = a ? (a.delay + a.dur * 0.5) / 1000 : 0.6;
+      const dl = l.particles_delay === null || l.particles_delay === undefined || l.particles_delay === "" ? auto : l.particles_delay;
+      fxs.push({ kind: l.particles, delay: dl, rect: { x: ox + r.x * s, y: oy + r.y * s, w: r.w * s, h: r.h * s } });
+    }
+    if (!mine || !l.anim || !ELEMENT_ANIMS[l.anim]) return els.firstChild && l.type !== "video" ? segment() : null;
+    seg = null;
+    // Rand für Schatten und Text, der etwas über den Rahmen ragt
+    const m = l.anim === "kenburns" ? 0 : Math.max(40, Math.max(r.w, r.h) * (l.rotation ? 0.5 : 0.08));
+    const bx = r.x - m, by = r.y - m, bw = r.w + 2 * m, bh = r.h + 2 * m;
+    const wrap = document.createElement("div"), c = document.createElement("canvas");
+    wrap.className = "el";
+    Object.assign(wrap.style, { left: ox + bx * s + "px", top: oy + by * s + "px", width: bw * s + "px", height: bh * s + "px" });
+    const d = elementAnimDefaults(l, l.anim === "kenburns" ? 0 : order++);
+    wrap.dataset.anim = l.anim; wrap.dataset.delay = d.delay; wrap.dataset.dur = d.dur;
+    if (l.anim === "kenburns") { wrap.style.overflow = "hidden"; }
+    c.width = Math.max(1, Math.round(bw * k)); c.height = Math.max(1, Math.round(bh * k));
+    wrap.appendChild(c); els.appendChild(wrap);
+    const g = c.getContext("2d");
+    g.setTransform(k, 0, 0, k, -bx * k, -by * k);
+    return g;
+  };
+  await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false, overlays, videoHoles: true, layerCtx });
+  return { layout, overlays, s, ox, oy, fxs };
+}
+
+// Partikel der Folie (Folien-Einstellung) und ihrer Ebenen, verzögert ab Beginn des Übergangs
+function startParticles(slide, geo) {
+  if (!particles) return;
+  particles.cancel();
+  const sec = (v, d) => Math.max(0, Number(v ?? d) || 0) * 1000;
+  if (slide.particles) particles.run(slide.particles, null, sec(slide.particles_delay, 0));
+  for (const f of (geo && geo.fxs) || []) particles.run(f.kind, f.rect, sec(f.delay, 0.6));
 }
 
 function stopEffects() {
@@ -435,33 +515,42 @@ function startEffects(geo, slide, ms) {
   fx.style.opacity = "1";
 }
 
-function transitionTo(type, ms) {
-  const prev = front;
-  const next = back;
-  const initial = {
-    fade: ["0", "none"], zoom: ["0", "scale(1.06)"], slide: ["1", "translateX(100%)"],
-    slideup: ["1", "translateY(100%)"], kenburns: ["0", "scale(1)"], cut: ["1", "none"], none: ["1", "none"],
-  }[type] || ["0", "none"];
-  next.style.transition = "none";
-  next.style.opacity = initial[0];
-  next.style.transform = initial[1];
-  next.style.zIndex = "2";
-  prev.style.zIndex = "1";
-  void next.offsetWidth; // reflow
+// opts.pool: erlaubte Übergänge für „Zufällig“; opts.still: Ebenen ohne Einblend-Animation zeigen (Aktualisierung)
+function transitionTo(type, ms, opts = {}) {
+  const prevC = front, nextC = back;
+  const prev = prevC.parentNode, next = nextC.parentNode;
+  if (type === "random") {
+    const pool = (opts.pool || []).filter((t) => RANDOM_TRANSITIONS.includes(t));
+    const list = pool.length ? pool : RANDOM_TRANSITIONS;
+    type = list[Math.floor(Math.random() * list.length)];
+  }
   const dur = type === "cut" || type === "none" ? 0 : ms;
-  next.style.transition = `opacity ${dur}ms ease, transform ${dur}ms ease`;
-  next.style.opacity = "1";
-  next.style.transform = "none";
-  if (type === "slide") { prev.style.transition = `transform ${dur}ms ease`; prev.style.transform = "translateX(-100%)"; }
-  if (type === "slideup") { prev.style.transition = `transform ${dur}ms ease`; prev.style.transform = "translateY(-100%)"; }
-  front = next;
-  back = prev;
-  setTimeout(() => {
-    prev.style.transition = "none";
-    prev.style.opacity = "0";
-    prev.style.transform = "none";
-  }, dur + 50);
-  return next;
+  const [inCls, outCls] = transitionClasses(type);
+  for (const b of [prev, next]) { b.style.setProperty("--td", dur + "ms"); b.style.visibility = ""; }
+  next.className = "sbox";
+  prev.className = "sbox";
+  void next.offsetWidth; // Animation neu starten
+  next.className = "sbox in" + (inCls ? " " + inCls : "");
+  prev.className = "sbox out" + (outCls ? " " + outCls : "");
+  if (type === "light") { band.style.setProperty("--td", dur + "ms"); band.classList.remove("go"); void band.offsetWidth; band.classList.add("go"); }
+  // einzeln eingeblendete Ebenen der neuen Folie
+  for (const el of next.querySelectorAll(".el:not(.seg)")) {
+    el.className = "el";
+    if (opts.still) continue;
+    el.style.setProperty("--ed", el.dataset.dur + "ms");
+    el.style.setProperty("--dl", el.dataset.delay + "ms");
+    void el.offsetWidth;
+    el.className = "el run e-" + el.dataset.anim;
+  }
+  front = nextC;
+  back = prevC;
+  clearTimeout(transitionTo.t);
+  transitionTo.t = setTimeout(() => {
+    prev.className = "sbox";
+    prev.style.visibility = "hidden";
+    prevC.style.transition = "none"; prevC.style.transform = "none"; // Ken Burns zurücksetzen
+  }, dur + 80);
+  return nextC;
 }
 
 function kenburns(canvas, seconds) {
@@ -501,7 +590,7 @@ async function next(tries = 0) {
   if (!slideAllowed(playlist.slides[i])) {
     if (tries > playlist.slides.length) {
       // nothing fits right now (e.g. only "while open" slides) -> black, check again in a minute
-      index = -1; stopEffects(); stopVideo(); stopLayerVideos(); back.getContext("2d").clearRect(0, 0, back.width, back.height); transitionTo("fade", 800);
+      index = -1; stopEffects(); stopVideo(); stopLayerVideos(); back.getContext("2d").clearRect(0, 0, back.width, back.height); back.parentNode.querySelector(".els").textContent = ""; particles && particles.stop(); transitionTo("fade", 800);
       timer = setTimeout(() => next(), 60000);
       return;
     }
@@ -530,7 +619,8 @@ async function show(i, forcedLayout, push, at) {
       const geo = await drawSlide(back, slide, forcedLayout);
       layoutId = geo && geo.layout ? geo.layout.id : null;
       if (!(await syncPoint(seq, slide, layoutId, at))) return;
-      const shown = transitionTo(slide.transition, ms);
+      const shown = transitionTo(slide.transition, ms, { pool: slide.transition_pool });
+      startParticles(slide, geo);
       // joined late (mirror opened in the middle of a video): start the video where the TV is now
       const late = at !== undefined ? (serverNow() - at) / 1000 : 0;
       if (slide.kind === "media" && slide.video) playVideo(slide, ms, late > 0.5 ? late : 0); else stopVideo(ms);
@@ -643,7 +733,7 @@ async function refreshNow() {
   if (now && now.kind === "item" && !video && !layerVids.length && (JSON.stringify(now) !== old || layChanged)) {
     const forced = lastLayoutId && pl.layouts[lastLayoutId] ? lastLayoutId : null;
     const geo = await drawSlide(back, now, forced);
-    transitionTo("fade", 500);
+    transitionTo("fade", 500, { still: true });
     startEffects(geo, now, 500);
     reportNow(650, geo && geo.layout ? geo.layout.id : null);
   }
@@ -789,6 +879,11 @@ async function sendNow() {
         try { ctx.drawImage(v, parseFloat(v.style.left) * k, parseFloat(v.style.top) * k, parseFloat(v.style.width) * k, parseFloat(v.style.height) * k); } catch (e) { /* not drawable */ }
       }
       ctx.drawImage(front, 0, 0, c.width, c.height);
+      // einzeln eingeblendete Ebenen liegen auf eigenen Zeichenflächen (Endzustand der Animation)
+      for (const el of front.parentNode.querySelectorAll(".el")) {
+        const cv = el.firstChild;
+        try { ctx.drawImage(cv, parseFloat(el.style.left) * k, parseFloat(el.style.top) * k, parseFloat(el.style.width) * k, parseFloat(el.style.height) * k); } catch (e) { /* not drawable */ }
+      }
       if (video && video.readyState >= 2) {
         try { ctx.drawImage(video, 0, 0, c.width, c.height); } catch (e) { /* not drawable */ }
       }

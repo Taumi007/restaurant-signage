@@ -4,6 +4,11 @@ import { clone, h, withMenu, I, ii, iconBtn, lsGet, lsSet, icoBtn, btn, setDirty
 import { categoryFields, renderMedia, renderLayout, renderToCanvas, makeZip } from "./render.js";
 import { fmtDur } from "./upload.js";
 import { iconSvg, TRANSITIONS } from "./panel-shared.js";
+import { RANDOM_TRANSITIONS } from "./transitions.js";
+import { PARTICLES } from "./particles.js";
+
+const POOL_OPTIONS = TRANSITIONS.filter(([k]) => RANDOM_TRANSITIONS.includes(k));
+const particleName = (k) => (PARTICLES.find(([v]) => v === k) || [k, k])[1];
 
 export class PresentationsPart {
   // ================================================================== PRESENTATIONS
@@ -239,10 +244,48 @@ export class PresentationsPart {
         if (t === src) continue;
         if ((what === "layout" || what === "all") && ["item", "category"].includes(t.kind) && ["item", "category"].includes(src.kind)) t.layout_id = src.layout_id || "";
         if (what === "duration" || what === "all") t.duration = src.duration ?? null;
-        if (what === "transition" || what === "all") t.transition = src.transition || "";
+        if (what === "transition" || what === "all") { t.transition = src.transition || ""; t.transition_pool = [...(src.transition_pool || [])]; }
+        if (what === "fx" || what === "all") { t.particles = src.particles || ""; t.particles_delay = src.particles_delay ?? null; }
         if (what === "enabled" || what === "all") t.enabled = src.enabled !== false;
       }
       dirty(); renderSlides(); this.toast("Für alle übernommen");
+    };
+
+    // Präsentation: Auswahl für „Zufällig“ und Layout-Ordner für die automatische Layoutauswahl
+    const presFx = () => {
+      if (!Array.isArray(p.transition_pool)) p.transition_pool = [];
+      if (!Array.isArray(p.layout_folders)) p.layout_folders = [];
+      const folders = [...new Set(["item", "highlight", "list"].flatMap((pu) => (this.layoutFolders ? this.layoutFolders(pu) : [])))].sort();
+      const body = h("div", null,
+        field("Standard-Übergang „Zufällig“: auf diese Übergänge beschränken (leer = alle zulassen)",
+          multiCheck(p.transition_pool, POOL_OPTIONS, (v) => { p.transition_pool = v; dirty(); })),
+        h("h4", null, "Layouts"),
+        folders.length
+          ? field("Zufällige Layouts nur aus diesen Ordnern (leer = alle normalen Layouts)",
+            multiCheck(p.layout_folders, folders.map((f) => [f, f]), (v) => { p.layout_folders = v; dirty(); }))
+          : h("p", { class: "muted" }, "Es gibt noch keine Layout-Ordner."),
+        h("p", { class: "muted", style: { fontSize: "12px" } },
+          "Liegt in den gewählten Ordnern kein passendes Layout für ein Produkt, wird wie gewohnt aus allen Layouts gewählt. Layouts mit der Einstellung „Nur in Präsentationen, die diesen Ordner wählen“ erscheinen nur hier."));
+      modal(this.root, "Übergänge und Layouts", body, [["Fertig", (c) => c(), "primary"]]);
+    };
+
+    // Übergang „Zufällig“ einschränken und Partikeleffekt einer Folie
+    const fxLabel = (s) => {
+      const parts = [];
+      if (s.particles) parts.push(particleName(s.particles));
+      if ((s.transition_pool || []).length) parts.push(s.transition_pool.length + " Übergänge");
+      return parts.join(" · ") || "Keine";
+    };
+    const slideFx = (s) => {
+      if (!Array.isArray(s.transition_pool)) s.transition_pool = [];
+      const body = h("div", null,
+        field("Partikeleffekt", sel(s, "particles", PARTICLES, { onChange: dirty })),
+        field("Partikel starten nach (s ab Beginn des Übergangs)", num(s, "particles_delay", { step: 0.1, min: 0, placeholder: "0", width: "90px", onChange: dirty })),
+        h("p", { class: "muted", style: { fontSize: "12px", marginTop: "-4px" } },
+          "Der Übergang bleibt wie eingestellt (auch „Standard“ oder „Zufällig“). Partikel an einzelnen Elementen werden im Layout-Editor bei der Ebene eingestellt."),
+        field("Auf diese Übergänge beschränken (nur bei „Zufällig“ – leer = alle zulassen)",
+          multiCheck(s.transition_pool, POOL_OPTIONS, (v) => { s.transition_pool = v; dirty(); })));
+      modal(this.root, "Effekte der Folie", body, [["Fertig", (c) => { c(); renderSlides(); }, "primary"]]);
     };
 
     let dragIdx = null;
@@ -264,6 +307,7 @@ export class PresentationsPart {
           ["Für alle übernehmen: Layout", () => applyAll(s, "layout"), "", !["item", "category"].includes(s.kind)],
           ["Für alle übernehmen: Dauer", () => applyAll(s, "duration")],
           ["Für alle übernehmen: Übergang", () => applyAll(s, "transition")],
+          ["Für alle übernehmen: Partikeleffekt", () => applyAll(s, "fx")],
           ["Für alle übernehmen: " + (s.enabled === false ? "Inaktiv" : "Aktiv"), () => applyAll(s, "enabled")],
           "-",
           ["Duplizieren", () => { p.slides.splice(idx + 1, 0, { ...clone(s), id: Math.random().toString(36).slice(2, 10) }); dirty(); renderSlides(); }],
@@ -281,7 +325,8 @@ export class PresentationsPart {
           s.kind === "media" ? field("Einpassen", sel(s, "fit", [["contain", "Ganz zeigen"], ["cover", "Füllen"]], { onChange: dirty })) : null,
           s.kind === "media" ? field("Hintergrund", sel(s, "background", [["#000000", "Schwarz"], ["blur", "Unscharf"], ["#ffffff", "Weiß"]], { onChange: dirty })) : null,
           field("Dauer (s)", num(s, "duration", { placeholder: s.kind === "media" && this.mediaById(s.media_id)?.kind === "video" ? "Video" : String(p.default_duration || this.data.settings.default_duration), width: "70px", onChange: dirty })),
-          field("Übergang", sel(s, "transition", TRANSITIONS, { onChange: dirty })),
+          field("Übergang", sel(s, "transition", TRANSITIONS, { onChange: () => { dirty(); renderSlides(); } })),
+          field("Effekte", btn(fxLabel(s), () => slideFx(s), "small" + (s.particles || (s.transition_pool || []).length ? " primary" : ""))),
           h("label", { class: "check", title: "Aktiv" }, h("input", { type: "checkbox", checked: s.enabled !== false,
             onchange: (e) => { s.enabled = e.target.checked; dirty(); e.target.closest(".slide").classList.toggle("off", !s.enabled); } })),
           iconBtn(I.up, "Nach oben", () => moveTo(idx - 1)),
@@ -478,6 +523,7 @@ export class PresentationsPart {
         h("div", { class: "row", style: { marginTop: "12px" } },
           field("Standard-Dauer (s)", num(p, "default_duration", { width: "90px", onChange: dirty })),
           field("Standard-Übergang", sel(p, "default_transition", TRANSITIONS, { onChange: dirty })),
+          field("Übergänge und Layouts", btn("Einstellen …", () => presFx(), "small")),
           h("span", { style: { paddingTop: "16px" } }, check(p, "shuffle", "Bei jedem Durchlauf zufällige Reihenfolge", { onChange: dirty })),
           h("span", { style: { paddingTop: "16px" } }, this.data.settings.video_mute
             ? h("span", { class: "muted", title: "Einstellungen → Präsentationen" }, "Videos: Ton global aus")

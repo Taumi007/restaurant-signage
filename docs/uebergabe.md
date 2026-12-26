@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b45** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b46** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b46: Folienübergänge neu (`frontend/transitions.js`: CSS-Animationen auf zwei Folien-Containern `.sbox`, u. a. Wisch, Lichtstreif, Kreis, Vorhang, Umblättern, Uhrzeiger, Lamellen, 3D-Würfel/-Tür/-Klappe/-Wurf/-Zoomflug, Stern, Punkte, Glitch, „Zufällig“ mit `transition_pool` je Folie bzw. Präsentation). Partikel (`frontend/particles.js`, eigene Zeichenfläche `#pfx`): je Folie `particles` + `particles_delay` (ab Beginn des Übergangs), je Ebene `particles`/`particles_delay` am Rahmen des Elements. Ebenen-Animation `anim`/`anim_delay`/`anim_duration`: `renderLayout(..., {layerCtx})` zeichnet animierte Ebenen auf eigene Zeichenflächen, Ebenen darüber auf Zwischen-Flächen (`.el.seg`), damit die Reihenfolge stimmt. Präsentation `layout_folders` (Zufallslayouts nur aus diesen Ordnern, sonst normale Auswahl), Layout `only_chosen` (nur in Präsentationen, die den Ordner wählen).
 - b45: Gäste-PDF als Text-PDF (Druckdialog „Als PDF speichern“, dann in den Veröffentlichen-Dialog ziehen; Bild-PDF bleibt als Ausweg) und ab Datum: Preisdatum in der Zukunft = Fassung gilt ab diesem Tag, `runtime.guest_pdf[lang]` ist eine Liste mit `valid_from`, Dateien `published/speisekarte-<lang>-<datum>.pdf`, überholte werden entfernt.
 - b44: Druckeditor „Versionen“ (versions.py, ws `doc_versions`: automatisch vor Änderungen höchstens alle 30 min, letzte 40; gespeichert/veröffentlicht/vor Wiederherstellung bleiben; Ablage `restaurant_signage/versions/<doc_id>`) und „Veröffentlichen“: Dokument als PDF (150 dpi) der Gäste-Speisekarte je Sprache (`/api/restaurant_signage/publish`, Upload stückweise über `/print/cmyk/<job>`, Angaben in `runtime.guest_pdf`, Datei `restaurant_signage/published/speisekarte-<lang>.pdf`); Gäste-Seite zeigt „Speisekarte als PDF“.
 - b43: Medien (Originale, optimierte Bilder, Schriften, Videos) liegen unter `/config/.cache/restaurant_signage` und sind nicht mehr im HA-Backup (Umzug beim Start). Eigene Sicherung: `backup_on_change` (einige Minuten nach jeder Änderung, Fehler alle 30 min neu), `backup_optimized` (aus = nur Originale, Schriften, Videos). Fehlende Dateien werden beim Start aus der neuesten Sicherung zurückgeholt, optimierte Bilder neu erzeugt. Markerdatei `.restaurant_signage_backup` schützt vor Schreiben in eine nicht verbundene Freigabe. Export-Zwischenspeicher von `.storage` nach `.cache`. Produktiv: `/share/SignageBackup` (Netzfreigabe auf der Antonio UNAS).

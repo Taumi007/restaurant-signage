@@ -504,19 +504,23 @@ export function combinedLayers(layout, overlays = []) {
   return [...(layout.layers || []), ...extra];
 }
 
-export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
+/**
+ * opts.layerCtx(l): eigene Zeichenfläche für eine Ebene (Player: einzeln eingeblendete Ebenen) –
+ * liefert einen Kontext (in Layout-Koordinaten eingerichtet) oder nichts (= auf die Folie zeichnen).
+ */
+export async function renderLayout(ctx0, layout, data, media = {}, opts = {}) {
   const overlays = (opts.overlays || []).filter(Boolean);
   await preloadSlide(layout, data, media);
   for (const ov of overlays) await preloadSlide(ov, data, media);
   const W = layout.width, H = layout.height;
-  ctx.save();
-  if (!opts.noClear) ctx.clearRect(0, 0, W, H);
+  ctx0.save();
+  if (!opts.noClear) ctx0.clearRect(0, 0, W, H);
   if (layout.purpose !== "overlay") { // overlays have no background of their own
-    ctx.fillStyle = cssColor(layout.background || "#000");
-    ctx.fillRect(0, 0, W, H);
+    ctx0.fillStyle = cssColor(layout.background || "#000");
+    ctx0.fillRect(0, 0, W, H);
     if (layout.background_media_id && media[layout.background_media_id]) {
       const bg = await loadImage(media[layout.background_media_id]);
-      drawImageFit(ctx, bg, 0, 0, W, H, "cover");
+      drawImageFit(ctx0, bg, 0, 0, W, H, "cover");
     }
   }
   const ordered = resolveEffectLayers(combinedLayers(layout, overlays)).sort((a, b) => (a.type === "effect") - (b.type === "effect"));
@@ -535,6 +539,7 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
     const end = up ? { end: l.y, box: l0.y } : { end: l.y + l.h, box: l0.y + l0.h };
     ends[l0.id] = end;
     if (!opts.showHidden && !layerVisible(l, data)) { end.end = empty(l); continue; }
+    const ctx = (opts.layerCtx && opts.layerCtx(l)) || ctx0;
     ctx.save();
     ctx.globalAlpha = l.opacity === undefined || l.opacity === null ? 1 : Number(l.opacity);
     if (l.rotation) {
@@ -644,7 +649,7 @@ export async function renderLayout(ctx, layout, data, media = {}, opts = {}) {
     }
     ctx.restore();
   }
-  ctx.restore();
+  ctx0.restore();
 }
 
 /** QR layer / element: generated code (link, text, WLAN) or an own image of a code. */

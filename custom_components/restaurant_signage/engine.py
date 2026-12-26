@@ -707,14 +707,31 @@ def _image_shape(data: dict[str, Any], item: dict[str, Any]) -> str | None:
 
 def layout_candidates(
     data: dict[str, Any], item: dict[str, Any], width: int, height: int, purpose: str = "item",
-    themes: set[str] | None = None,
+    themes: set[str] | None = None, folders: list[str] | None = None, _own: bool = False,
 ) -> list[str]:
-    """Layout ids that may be used for an item on a display of the given size."""
+    """Layout ids that may be used for an item on a display of the given size.
+
+    folders: Layout-Ordner, auf die eine Präsentation die Zufallsauswahl beschränkt (samt Unterordnern).
+    Ohne Beschränkung bleiben Layouts mit „only_chosen“ außen vor – sie gehören nur Präsentationen,
+    die ihren Ordner wählen. Liegt in den gewählten Ordnern kein passendes Layout, gilt die normale Auswahl.
+    """
     target = _aspect(width, height)
     layouts = [
         lay for lay in data.get("layouts", [])
         if lay.get("enabled", True) and lay.get("purpose", "item") == purpose
     ]
+    chosen = [f.strip("/") for f in folders or [] if f and f.strip("/")]
+    if chosen:
+        def in_folders(lay: dict[str, Any]) -> bool:
+            f = (lay.get("folder") or "").strip("/")
+            return any(f == c or f.startswith(c + "/") for c in chosen)
+        own = [lay for lay in layouts if in_folders(lay)]
+        if own:
+            found = layout_candidates({**data, "layouts": own}, item, width, height, purpose, themes, _own=True)
+            if found:
+                return found
+    if not _own:
+        layouts = [lay for lay in layouts if not lay.get("only_chosen")]
     if not item.get("image_id"):
         # no photo: only layouts that work without one (otherwise the product is skipped)
         layouts = [lay for lay in layouts if not layout_needs_photo(lay)]
@@ -929,6 +946,8 @@ def build_playlist(
 
     default_duration = pres.get("default_duration") or settings.get("default_duration", 10)
     default_transition = pres.get("default_transition") or settings.get("default_transition", "fade")
+    default_pool = pres.get("transition_pool") or settings.get("transition_pool") or []
+    lay_folders = [f for f in pres.get("layout_folders") or [] if isinstance(f, str)]
     items_by_id = {i["id"]: i for i in data.get("items", [])}
 
     highlight: dict[str, dict[str, Any]] = {}
@@ -958,10 +977,10 @@ def build_playlist(
         else:
             layouts = []
             if hl:
-                layouts = layout_candidates(data, item, width, height, "highlight", themes)
+                layouts = layout_candidates(data, item, width, height, "highlight", themes, lay_folders)
                 layout_src = "Aktions-Layouts" if layouts else ""
             if not layouts:
-                layouts = layout_candidates(data, item, width, height, "item", themes)
+                layouts = layout_candidates(data, item, width, height, "item", themes, lay_folders)
                 layout_src = "Zufällig aus den Produkt-Layouts"
         layout_tags: set[str] = set()
         for lay_id in set(layouts):
@@ -1020,7 +1039,7 @@ def build_playlist(
                 continue
             members.sort(key=lambda i: (i.get("sort", 0) or 0, i.get("name", "")))
             probe = {"category": cat.get("id"), "type": cat.get("type") or "food", "image_id": "-"}
-            layouts = [slide["layout_id"]] if slide.get("layout_id") else layout_candidates(data, probe, width, height, "list", themes)
+            layouts = [slide["layout_id"]] if slide.get("layout_id") else layout_candidates(data, probe, width, height, "list", themes, lay_folders)
             if not layouts:
                 continue  # no list layout for this display -> nothing to show
             capacity = 0
@@ -1100,6 +1119,12 @@ def build_playlist(
             why["text"] += " · Kategorie als Liste"
         for added in base_slides[count:]:
             added["why"] = why
+            # Partikeleffekt und Auswahl für „Zufällig“ je Folie der Präsentation
+            if slide.get("transition_pool"):
+                added["transition_pool"] = list(slide["transition_pool"])
+            if slide.get("particles"):
+                added["particles"] = slide["particles"]
+                added["particles_delay"] = slide.get("particles_delay")
 
     # single slides (static layouts / images) hidden by an active event, e.g. the Christmas welcome
     # replaces the normal welcome slide – wherever it appears (presentations, other events' posters)
@@ -1182,7 +1207,11 @@ def build_playlist(
             slide["data"].update(sd_fields)
             slide["data"].update(oh_fields)
         slide["duration"] = float(slide.get("duration") or default_duration)
-        slide["transition"] = slide.get("transition") or default_transition
+        if not slide.get("transition"):
+            slide["transition"] = default_transition
+            slide.setdefault("transition_pool", list(default_pool))
+        elif slide["transition"] == "random" and not slide.get("transition_pool"):
+            slide["transition_pool"] = list(default_pool)
         for lay_id in slide.get("layouts", []):
             lay = _by_id(data.get("layouts", []), lay_id)
             if lay:
