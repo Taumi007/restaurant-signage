@@ -7,6 +7,7 @@ import { qrPayload, qrSuggestions, QR_FIELDS } from "./qr.js";
 import { EFFECTS, EFFECT_DEFAULTS, EFFECT_PRESETS, EFFECT_TARGETABLE, runEffects, resolveEffectLayers } from "./effects.js";
 import { ELEMENT_ANIM_OPTIONS } from "./transitions.js";
 import { LAYER_PARTICLES } from "./particles.js";
+import { animPreview } from "./anim-preview.js";
 
 const ANIMATABLE = ["text", "image", "rect", "ellipse", "line", "tags", "qr", "list"];
 
@@ -858,6 +859,9 @@ export function layoutEditor(app, original, { onSave, onClose }) {
   function animTab(l) {
     const re = () => { onCh(); renderProps(); };
     return [
+      h("div", { class: "row", style: { gap: "6px", margin: "4px 0 8px" } },
+        btn("Element in Schleife testen", () => preview.open("element"), "small primary"),
+        btn("Ganze Folie testen", () => preview.open("slide"), "small")),
       field("Einblenden", sel(l, "anim", ELEMENT_ANIM_OPTIONS, { onChange: re })),
       l.anim ? h("div", { class: "row" },
         field("Verzögerung (s)", num(l, "anim_delay", { step: 0.1, min: 0, placeholder: "auto", width: "80px", onChange: onCh })),
@@ -1275,6 +1279,11 @@ export function layoutEditor(app, original, { onSave, onClose }) {
     baseWrap.style.display = lay.purpose === "overlay" ? "" : "none";
   }
   renderPreviewBar();
+  // Live-Vorschau der Animationen (schwebendes Fenster, auf Wunsch in Schleife mit dem aktuellen Stand)
+  const preview = animPreview({
+    host: app.root, getLayout: shown, getData: sampleData, getMedia: () => app.mediaMap(), getSelected: selected,
+    transitionMs: () => (Number(app.data.settings.transition_duration) || 1.2) * 1000,
+  });
   const previewBar = h("div", { class: "row", style: { marginBottom: "8px", gap: "8px" } },
     h("span", { class: "muted" }, "Vorschau mit:"), itemSel, baseWrap, mirrorWrap,
     check({ v: sampleHighlight }, "v", "als Aktion (−20 %)", { onChange: (v) => { sampleHighlight = v; scheduleRender(); } }),
@@ -1283,6 +1292,8 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       (lay.purpose === "print" ? [["1", "aus"], [String(mm(0.5)), "0,5 mm"], [String(mm(1)), "1 mm"], [String(mm(5)), "5 mm"]]
         : [["1", "aus"], ["10", "10 px"], ["20", "20 px"], ["40", "40 px"]]).map(([v, l], i) => h("option", { value: v, selected: i === 1 }, l))),
     h("span", { class: "grow" }),
+    lay.purpose === "print" ? null : h("button", { class: "btn small", title: "Übergang, Einblend-Animationen und Partikel wie auf den Fernsehern abspielen – auf Wunsch in Schleife",
+      style: { display: "inline-flex", alignItems: "center", gap: "4px" }, onclick: () => preview.open("slide") }, icon(I.play), "Animation abspielen"),
     exportSel);
 
   const nameInp = h("input", { value: lay.name || "", title: "Layout-Name (klicken zum Ändern)",
@@ -1293,6 +1304,7 @@ export function layoutEditor(app, original, { onSave, onClose }) {
       icon(I.cog), "Einstellungen"),
     btn("Schließen", async () => {
       if (isDirty() && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
+      preview.close();
       onClose();
     }),
     saveBtn);

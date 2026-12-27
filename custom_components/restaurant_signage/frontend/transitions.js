@@ -89,8 +89,15 @@ export const TRANSITION_CSS = `
 @property --a{syntax:'<angle>';inherits:false;initial-value:361deg}
 @property --r{syntax:'<length>';inherits:false;initial-value:60px}
 #stage{perspective:2400px;perspective-origin:50% 50%}
-#stage .sbox.in{z-index:2}#stage .sbox.out{z-index:1}
-#stage .sbox.o-flip,#stage .sbox.o-toss,#stage .sbox.o-zoomfly,#stage .sbox.o-door{z-index:3}
+.anstage{position:relative;overflow:hidden;background:#000;perspective-origin:50% 50%}
+.anstage .sbox{position:absolute;inset:0;overflow:hidden;z-index:1;will-change:opacity,transform;backface-visibility:hidden}
+.anstage .sbox>canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+.anstage .els{position:absolute;inset:0;pointer-events:none}
+.anstage .el{position:absolute;will-change:transform,opacity;backface-visibility:hidden}
+.anstage .el>canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+.anstage canvas.pfx{position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;pointer-events:none}
+#stage .sbox.in,.anstage .sbox.in{z-index:2}#stage .sbox.out,.anstage .sbox.out{z-index:1}
+#stage .sbox.o-flip,#stage .sbox.o-toss,#stage .sbox.o-zoomfly,#stage .sbox.o-door,.anstage .sbox.o-flip,.anstage .sbox.o-toss,.anstage .sbox.o-zoomfly,.anstage .sbox.o-door{z-index:3}
 .sbox.t-fade{animation:tr-fadein var(--td) ease both}
 .sbox.t-zoom{animation:tr-zoom var(--td) ease both}
 .sbox.t-slide{animation:tr-slidein var(--td) ease both}.sbox.o-slide{animation:tr-slideout var(--td) ease both}

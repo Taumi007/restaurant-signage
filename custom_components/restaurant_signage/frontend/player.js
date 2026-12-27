@@ -2,7 +2,8 @@
 import { loadFonts, renderLayout, renderMedia, preloadSlide, loadImage, layerVisible as layerShown, combinedLayers, overlaysFor, setOpening, layoutAllowedNow, mirrorLayout, randomMirror } from "./render.js";
 import { runEffects, resolveEffectLayers } from "./effects.js";
 import { createParticles } from "./particles.js";
-import { TRANSITION_CSS, RANDOM_TRANSITIONS, transitionClasses, ELEMENT_ANIMS, elementAnimDefaults } from "./transitions.js";
+import { TRANSITION_CSS } from "./transitions.js";
+import { layerBoxes, resolveTransition, runTransition } from "./slide-anim.js";
 
 const API = window.SIGNAGE_API;
 const params = new URLSearchParams(location.search);
@@ -406,12 +407,6 @@ function pickLayout(slide, forced) {
   return lay;
 }
 
-// Rahmen einer Ebene (Linien können negative Breite/Höhe haben)
-function layerRect(l) {
-  const x = Math.min(l.x, l.x + l.w), y = Math.min(l.y, l.y + l.h);
-  return { x, y, w: Math.max(1, Math.abs(l.w)), h: Math.max(1, Math.abs(l.h)) };
-}
-
 async function drawSlide(canvas, slide, forced) {
   const ctx = canvas.getContext("2d");
   const W = playlist.display.width, H = playlist.display.height;
@@ -432,50 +427,7 @@ async function drawSlide(canvas, slide, forced) {
   ctx.scale(s, s);
   const overlays = overlaysFor(layout, (playlist.overlays || []).map((id) => playlist.layouts[id]));
   // Ebenen mit Einblend-Animation: eigene Zeichenfläche im Folien-Container; Ebenen mit Partikeln: Rahmen merken
-  const els = canvas.parentNode.querySelector(".els");
-  const own = new Set((layout.layers || []).map((l) => l.id));
-  const fxs = [];
-  let order = 0, seg = null;
-  const k = renderScale * s;
-  // Ebenen über einer animierten Ebene: auf eine Zeichenfläche darüber, damit die Reihenfolge stimmt
-  const segment = () => {
-    if (seg) return seg;
-    const wrap = document.createElement("div"), c = document.createElement("canvas");
-    wrap.className = "el seg";
-    Object.assign(wrap.style, { left: ox + "px", top: oy + "px", width: layout.width * s + "px", height: layout.height * s + "px" });
-    c.width = Math.max(1, Math.round(layout.width * k)); c.height = Math.max(1, Math.round(layout.height * k));
-    wrap.appendChild(c); els.appendChild(wrap);
-    seg = c.getContext("2d");
-    seg.setTransform(k, 0, 0, k, 0, 0);
-    return seg;
-  };
-  const layerCtx = (l) => {
-    const mine = own.has(l.id) && l.type !== "effect" && l.type !== "video";
-    const r = mine ? layerRect(l) : null;
-    if (mine && l.particles) {
-      // ohne eigene Angabe: sobald das Element (zur Hälfte) eingeblendet ist
-      const a = l.anim && ELEMENT_ANIMS[l.anim] && l.anim !== "kenburns" ? elementAnimDefaults(l, order) : null;
-      const auto = a ? (a.delay + a.dur * 0.5) / 1000 : 0.6;
-      const dl = l.particles_delay === null || l.particles_delay === undefined || l.particles_delay === "" ? auto : l.particles_delay;
-      fxs.push({ kind: l.particles, delay: dl, rect: { x: ox + r.x * s, y: oy + r.y * s, w: r.w * s, h: r.h * s } });
-    }
-    if (!mine || !l.anim || !ELEMENT_ANIMS[l.anim]) return els.firstChild && l.type !== "video" ? segment() : null;
-    seg = null;
-    // Rand für Schatten und Text, der etwas über den Rahmen ragt
-    const m = l.anim === "kenburns" ? 0 : Math.max(40, Math.max(r.w, r.h) * (l.rotation ? 0.5 : 0.08));
-    const bx = r.x - m, by = r.y - m, bw = r.w + 2 * m, bh = r.h + 2 * m;
-    const wrap = document.createElement("div"), c = document.createElement("canvas");
-    wrap.className = "el";
-    Object.assign(wrap.style, { left: ox + bx * s + "px", top: oy + by * s + "px", width: bw * s + "px", height: bh * s + "px" });
-    const d = elementAnimDefaults(l, l.anim === "kenburns" ? 0 : order++);
-    wrap.dataset.anim = l.anim; wrap.dataset.delay = d.delay; wrap.dataset.dur = d.dur;
-    if (l.anim === "kenburns") { wrap.style.overflow = "hidden"; }
-    c.width = Math.max(1, Math.round(bw * k)); c.height = Math.max(1, Math.round(bh * k));
-    wrap.appendChild(c); els.appendChild(wrap);
-    const g = c.getContext("2d");
-    g.setTransform(k, 0, 0, k, -bx * k, -by * k);
-    return g;
-  };
+  const { layerCtx, fxs } = layerBoxes(canvas.parentNode.querySelector(".els"), layout, { s, ox, oy, k: renderScale * s });
   await renderLayout(ctx, layout, slide.data, playlist.media || {}, { effects: false, overlays, videoHoles: true, layerCtx });
   return { layout, overlays, s, ox, oy, fxs };
 }
@@ -519,30 +471,9 @@ function startEffects(geo, slide, ms) {
 function transitionTo(type, ms, opts = {}) {
   const prevC = front, nextC = back;
   const prev = prevC.parentNode, next = nextC.parentNode;
-  if (type === "random") {
-    const pool = (opts.pool || []).filter((t) => RANDOM_TRANSITIONS.includes(t));
-    const list = pool.length ? pool : RANDOM_TRANSITIONS;
-    type = list[Math.floor(Math.random() * list.length)];
-  }
-  const dur = type === "cut" || type === "none" ? 0 : ms;
-  const [inCls, outCls] = transitionClasses(type);
-  const half = ((playlist && playlist.display && playlist.display.width) || 1920) / 2 + "px"; // Würfel dreht um seine Mitte
-  for (const b of [prev, next]) { b.style.setProperty("--td", dur + "ms"); b.style.setProperty("--half", half); b.style.visibility = ""; }
-  next.className = "sbox";
-  prev.className = "sbox";
-  void next.offsetWidth; // Animation neu starten
-  next.className = "sbox in" + (inCls ? " " + inCls : "");
-  prev.className = "sbox out" + (outCls ? " " + outCls : "");
-  if (type === "light") { band.style.setProperty("--td", dur + "ms"); band.classList.remove("go"); void band.offsetWidth; band.classList.add("go"); }
-  // einzeln eingeblendete Ebenen der neuen Folie
-  for (const el of next.querySelectorAll(".el:not(.seg)")) {
-    el.className = "el";
-    if (opts.still) continue;
-    el.style.setProperty("--ed", el.dataset.dur + "ms");
-    el.style.setProperty("--dl", el.dataset.delay + "ms");
-    void el.offsetWidth;
-    el.className = "el run e-" + el.dataset.anim;
-  }
+  type = resolveTransition(type, opts.pool);
+  const half = ((playlist && playlist.display && playlist.display.width) || 1920) / 2; // Würfel dreht um seine Mitte
+  const dur = runTransition(prev, next, type, ms, { band, half, still: opts.still });
   front = nextC;
   back = prevC;
   clearTimeout(transitionTo.t);
