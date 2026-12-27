@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b47** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b48** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b48: Layout-Editor: Live-Vorschau der Animationen (`frontend/anim-preview.js`, schwebendes Fenster im Shadow-Root): ganze Folie oder nur gewähltes Element, in Schleife mit dem aktuellen Stand. Player und Vorschau teilen `frontend/slide-anim.js` (`layerBoxes`, `runTransition`, `playElements`).
 - b47: 3D-Übergänge mit gemeinsamem Fluchtpunkt (`perspective` auf `#stage` statt `perspective()` je Folie); Würfel dreht um seine Mitte (`transform-origin` mit `--half` = halbe Displaybreite).
 - b46: Folienübergänge neu (`frontend/transitions.js`: CSS-Animationen auf zwei Folien-Containern `.sbox`, u. a. Wisch, Lichtstreif, Kreis, Vorhang, Umblättern, Uhrzeiger, Lamellen, 3D-Würfel/-Tür/-Klappe/-Wurf/-Zoomflug, Stern, Punkte, Glitch, „Zufällig“ mit `transition_pool` je Folie bzw. Präsentation). Partikel (`frontend/particles.js`, eigene Zeichenfläche `#pfx`): je Folie `particles` + `particles_delay` (ab Beginn des Übergangs), je Ebene `particles`/`particles_delay` am Rahmen des Elements. Ebenen-Animation `anim`/`anim_delay`/`anim_duration`: `renderLayout(..., {layerCtx})` zeichnet animierte Ebenen auf eigene Zeichenflächen, Ebenen darüber auf Zwischen-Flächen (`.el.seg`), damit die Reihenfolge stimmt. Präsentation `layout_folders` (Zufallslayouts nur aus diesen Ordnern, sonst normale Auswahl), Layout `only_chosen` (nur in Präsentationen, die den Ordner wählen).
 - b45: Gäste-PDF als Text-PDF (Druckdialog „Als PDF speichern“, dann in den Veröffentlichen-Dialog ziehen; Bild-PDF bleibt als Ausweg) und ab Datum: Preisdatum in der Zukunft = Fassung gilt ab diesem Tag, `runtime.guest_pdf[lang]` ist eine Liste mit `valid_from`, Dateien `published/speisekarte-<lang>-<datum>.pdf`, überholte werden entfernt.
