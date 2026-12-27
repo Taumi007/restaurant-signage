@@ -526,7 +526,8 @@ function transitionTo(type, ms, opts = {}) {
   }
   const dur = type === "cut" || type === "none" ? 0 : ms;
   const [inCls, outCls] = transitionClasses(type);
-  for (const b of [prev, next]) { b.style.setProperty("--td", dur + "ms"); b.style.visibility = ""; }
+  const half = ((playlist && playlist.display && playlist.display.width) || 1920) / 2 + "px"; // Würfel dreht um seine Mitte
+  for (const b of [prev, next]) { b.style.setProperty("--td", dur + "ms"); b.style.setProperty("--half", half); b.style.visibility = ""; }
   next.className = "sbox";
   prev.className = "sbox";
   void next.offsetWidth; // Animation neu starten

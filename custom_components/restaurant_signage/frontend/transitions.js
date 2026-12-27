@@ -81,11 +81,14 @@ function star(R) {
   return `polygon(${pts.join(",")})`;
 }
 
-const P = "perspective(2400px)";
+// 3D-Übergänge: gemeinsamer Fluchtpunkt in der Bildmitte (perspective auf #stage), nicht je Folie –
+// sonst zieht z. B. beim Würfel die Perspektive die neue Seite über die aktuelle
+const P = "";
 export const TRANSITION_CSS = `
 @property --p{syntax:'<percentage>';inherits:false;initial-value:120%}
 @property --a{syntax:'<angle>';inherits:false;initial-value:361deg}
 @property --r{syntax:'<length>';inherits:false;initial-value:60px}
+#stage{perspective:2400px;perspective-origin:50% 50%}
 #stage .sbox.in{z-index:2}#stage .sbox.out{z-index:1}
 #stage .sbox.o-flip,#stage .sbox.o-toss,#stage .sbox.o-zoomfly,#stage .sbox.o-door{z-index:3}
 .sbox.t-fade{animation:tr-fadein var(--td) ease both}
@@ -102,7 +105,7 @@ export const TRANSITION_CSS = `
 .sbox.t-star{animation:tr-star var(--td) cubic-bezier(.7,0,.3,1) both}
 .sbox.t-blur{animation:tr-blur var(--td) ease both}
 .sbox.t-under{animation:tr-under var(--td) ease both}.sbox.o-flip{transform-origin:left center;animation:tr-flip var(--td) cubic-bezier(.5,0,.3,1) both}
-.sbox.t-cube{transform-origin:left center;animation:tr-cubein var(--td) cubic-bezier(.6,0,.3,1) both}.sbox.o-cube{transform-origin:right center;animation:tr-cubeout var(--td) cubic-bezier(.6,0,.3,1) both}
+.sbox.t-cube,.sbox.o-cube{transform-origin:50% 50% var(--half, 960px)}.sbox.t-cube{animation:tr-cubein var(--td) cubic-bezier(.6,0,.3,1) both}.sbox.o-cube{animation:tr-cubeout var(--td) cubic-bezier(.6,0,.3,1) both}
 .sbox.t-door{animation:tr-doorin var(--td) cubic-bezier(.45,0,.3,1) both}.sbox.o-door{animation:tr-doorout var(--td) cubic-bezier(.45,0,.3,1) both}
 .sbox.t-flap{transform-origin:top center;animation:tr-flap calc(var(--td) * 1.3) cubic-bezier(.25,1.45,.45,1) both}
 .sbox.t-toss{animation:tr-tossin var(--td) cubic-bezier(.2,.75,.25,1) both;animation-delay:calc(var(--td) * .12)}.sbox.o-toss{animation:tr-tossout calc(var(--td) * .9) cubic-bezier(.55,0,.75,.3) both}
@@ -122,7 +125,7 @@ export const TRANSITION_CSS = `
 @keyframes tr-blur{from{opacity:0;filter:blur(28px);transform:scale(1.06)}}
 @keyframes tr-dim{to{filter:brightness(.55);transform:scale(.97)}}
 @keyframes tr-under{from{filter:brightness(.35)}}@keyframes tr-flip{to{transform:${P} rotateY(-96deg);filter:brightness(.35)}}
-@keyframes tr-cubein{from{transform:${P} translateX(100%) rotateY(90deg);filter:brightness(.5)}}@keyframes tr-cubeout{to{transform:${P} translateX(-100%) rotateY(-90deg);filter:brightness(.5)}}
+@keyframes tr-cubein{from{transform:rotateY(-90deg);filter:brightness(.45)}}@keyframes tr-cubeout{to{transform:rotateY(90deg);filter:brightness(.45)}}
 @keyframes tr-doorin{0%,50%{transform:${P} rotateY(-90deg);filter:brightness(.4)}100%{transform:${P} rotateY(0)}}@keyframes tr-doorout{0%{transform:${P} rotateY(0)}50%,100%{transform:${P} rotateY(90deg);filter:brightness(.4)}}
 @keyframes tr-flap{from{transform:${P} rotateX(-100deg);filter:brightness(.3)}}
 @keyframes tr-tossin{from{opacity:0;transform:${P} translate3d(0,-18%,500px) rotateX(-25deg) rotateZ(4deg)}}@keyframes tr-tossout{to{opacity:0;transform:${P} translate3d(-35%,55%,-300px) rotateX(35deg) rotateZ(-22deg)}}
