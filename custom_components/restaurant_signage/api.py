@@ -683,7 +683,7 @@ PLAYER_HTML = """<!DOCTYPE html>
 <style>html,body{margin:0;padding:0;background:#000;overflow:hidden;width:100%;height:100%;cursor:none}</style>
 </head><body>
 <script>window.SIGNAGE_TOKEN=__TOKEN__;window.SIGNAGE_API=__API__;</script>
-<script type="module" src="__STATIC__/player.js?v=__VERSION__"></script>
+<script type="module" src="__STATIC__/__SCRIPT__?v=__VERSION__"></script>
 </body></html>"""
 
 
@@ -703,6 +703,8 @@ class PlayerPageView(HomeAssistantView):
             .replace("__API__", json.dumps(f"{URL_API}/play/{token}"))
             .replace("__STATIC__", live.URL_STATIC_LIVE)
             .replace("__VERSION__", (await live.async_info(request.app["hass"]))["assets"])
+            # RemoteLink, Modus "ganz umschalten": schlanke Seite nur mit Socket und PC-Bild (cast.js)
+            .replace("__SCRIPT__", "cast.js" if request.query.get("cast") == "1" else "player.js")
         )
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
 

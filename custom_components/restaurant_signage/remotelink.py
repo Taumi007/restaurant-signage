@@ -49,6 +49,7 @@ HEADER = "X-RemoteLink-Key"
 KEY_HASH = "remotelink_key_hash"
 KEY_CREATED = "remotelink_key_created"
 MAX_HOURS = "remotelink_max_hours"
+MODE = "remotelink_mode"  # switch: TV changes to the slim page ?cast=1 (frees memory) · overlay: over the signage
 DEFAULT_PORT = 5980
 _URL_RE = re.compile(r"^http://[0-9.]+(?::[0-9]{1,5})?/cast/[A-Za-z0-9_\-./?=&%+~]*$")
 _AUDIO_RE = re.compile(r"^http://([0-9.]+)(?::([0-9]{1,5}))?/audio/[A-Za-z0-9_-]{43}\.mp3$")
@@ -156,7 +157,8 @@ class RemoteLink:
             return {"t": "cast", "url": None}
         if observer:
             return {"t": "cast", "url": None, "note": cast["title"]}
-        return {"t": "cast", "cid": cast["cid"], "url": cast["url"], "title": cast["title"]}
+        mode = "overlay" if self.settings.get(MODE) == "overlay" else "switch"
+        return {"t": "cast", "cid": cast["cid"], "url": cast["url"], "title": cast["title"], "mode": mode}
 
     async def async_cast(self, display_id: str, url: str, title: str) -> bool:
         """Show the URL on the TV; False if no player is connected (then nothing is kept)."""
