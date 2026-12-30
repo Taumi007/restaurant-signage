@@ -104,6 +104,36 @@ set_power:
       required: true
       selector:
         boolean:
+cast_pc:
+  fields:
+    display:
+      required: true
+      example: "Bar TV"
+      selector:
+        text:
+    host:
+      required: true
+      example: "10.80.1.50"
+      selector:
+        text:
+    port:
+      default: 5980
+      selector:
+        number:
+          min: 1
+          max: 65535
+          mode: box
+    title:
+      example: "Büro-PC"
+      selector:
+        text:
+stop_cast:
+  fields:
+    display:
+      required: true
+      example: "Bar TV"
+      selector:
+        text:
 apply_schedule:
 import_backup:
   fields:

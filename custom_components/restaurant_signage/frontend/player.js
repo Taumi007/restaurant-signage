@@ -50,6 +50,9 @@ let observed = false;  // a preview mirrors this TV: announce slides ahead so it
 let showSeq = 0;       // newer show() calls cancel older ones still preparing
 let reloadMark = null; // reload request seen by the state poll (players without socket)
 let identBox = null;
+let cast = null;       // RemoteLink: {cid, origin, frame, timer, held} – PC screen shown over the signage
+let castNote = null;   // mirror: note that the TV shows a PC screen (the mirror never loads it)
+const castEnded = new Map(); // cid -> reason: ended here, Home Assistant not told yet (socket was down)
 const SYNC_LEAD = 1200; // ms between the leader's announcement and the common slide change
 const serverNow = () => Date.now() + clockOffset;
 const isWatched = () => watched || Date.now() < watchUntil;
@@ -84,6 +87,8 @@ const css = `
 #ident{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;flex-direction:column;gap:2vh;background:#005737ee;color:#fff;font-family:sans-serif;text-align:center}
 #ident b{font-size:12vh;line-height:1.1}
 #ident span{font-size:4vh;opacity:.85}
+#cast{position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:150;background:#000}
+#castnote{position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:150;display:none;padding:10px 18px;border-radius:10px;background:#000c;color:#fff;font:600 16px/1.3 sans-serif}
 ` + TRANSITION_CSS;
 
 function setup() {
@@ -131,7 +136,10 @@ function setup() {
   infoBox.id = "info";
   identBox = document.createElement("div");
   identBox.id = "ident";
-  document.body.append(pauseBox, infoBox, identBox);
+  castNote = document.createElement("div");
+  castNote.id = "castnote";
+  document.body.append(pauseBox, infoBox, identBox, castNote);
+  window.addEventListener("message", onCastMessage);
   window.addEventListener("resize", () => { if (playlist) fitStage(); });
   window.addEventListener("keydown", onKey);
 }
@@ -145,6 +153,8 @@ function onKey(e) {
 }
 
 function togglePause(force) {
+  // a PC screen is shown (RemoteLink): only remember what to do once it ends
+  if (cast) { cast.held = force === undefined ? !cast.held : force; return; }
   paused = force === undefined ? !paused : force;
   pauseBox.style.display = paused ? "flex" : "none";
   clearTimeout(timer);
@@ -682,7 +692,7 @@ function sendStatus() {
   sockSend({
     t: "status", screen: `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio || 1}`,
     slide: slide ? (slide.item_id || slide.kind) : "", ua: navigator.userAgent,
-    playing: !!(playlist && !playlist.blank && !playlist.camera && playlist.slides.length),
+    playing: !cast && !!(playlist && !playlist.blank && !playlist.camera && playlist.slides.length),
   });
 }
 
@@ -742,8 +752,84 @@ function onSocket(m) {
     case "sync": setRole(m.role); break;
     case "observed": observed = m.n > 0; break;
     case "show": followShow(m); break;
+    case "cast": onCast(m); break;
     default: break;
   }
+}
+
+// ---------------------------------------------------------------- RemoteLink: PC screen over the signage
+// The page comes from the PC itself (http://<PC>:<port>/cast/…) and reports over postMessage:
+// waiting (asks its user / waits for the picture), playing, ended, denied. The ticket in the URL binds to the
+// first device that opens it, so previews and mirrors never load it. The signage below is held meanwhile.
+const CAST_FIRST_MS = 20000;   // no word at all from the page
+const CAST_WAIT_MS = 60000;    // "waiting" without "playing"
+
+function onCast(m) {
+  if (MIRROR || PREVIEW) {
+    castNote.textContent = m.note ? `Am Fernseher läuft gerade: ${m.note}` : "";
+    castNote.style.display = m.note ? "block" : "none";
+    return;
+  }
+  if (!m.url) { removeCast(); return; }
+  if (castEnded.has(m.cid)) { sockSend({ t: "cast_end", cid: m.cid, reason: castEnded.get(m.cid) }); return; }
+  if (cast && cast.cid === m.cid) return; // the same cast again (hello after a reconnect)
+  let origin;
+  try { origin = new URL(m.url).origin; } catch (e) { return; }
+  removeCast();
+  const frame = document.createElement("iframe");
+  frame.id = "cast";
+  frame.allow = "autoplay; fullscreen";
+  frame.referrerPolicy = "no-referrer";
+  frame.src = m.url;
+  cast = { cid: m.cid, origin, frame, timer: null, held: paused };
+  castWatch(CAST_FIRST_MS, "timeout");
+  document.body.appendChild(frame);
+  holdSignage(true);
+}
+
+function castWatch(ms, reason) {
+  clearTimeout(cast.timer);
+  cast.timer = ms ? setTimeout(() => finishCast(reason), ms) : null;
+}
+
+function onCastMessage(e) {
+  if (!cast || e.source !== cast.frame.contentWindow || e.origin !== cast.origin) return;
+  const st = e.data && e.data.remotelink;
+  if (st === "waiting") castWatch(CAST_WAIT_MS, "timeout");
+  else if (st === "playing") castWatch(0);
+  else if (st === "ended" || st === "denied") finishCast(st);
+}
+
+function finishCast(reason) {
+  if (!cast) return;
+  const cid = cast.cid;
+  castEnded.set(cid, reason);
+  if (castEnded.size > 20) castEnded.delete(castEnded.keys().next().value);
+  removeCast();
+  sockSend({ t: "cast_end", cid, reason });
+}
+
+function removeCast() {
+  if (!cast) return;
+  clearTimeout(cast.timer);
+  cast.frame.remove();
+  const held = cast.held;
+  cast = null;
+  holdSignage(false, held);
+}
+
+function holdSignage(on, wasPaused) {
+  if (on) {
+    paused = true;
+    clearTimeout(timer);
+    if (video) video.pause();
+    for (const { v } of layerVids) v.pause();
+    stage.style.visibility = "hidden";
+  } else {
+    stage.style.visibility = "";
+    if (!wasPaused) togglePause(false);
+  }
+  sendStatus();
 }
 
 function connectSocket() {

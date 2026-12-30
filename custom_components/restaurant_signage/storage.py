@@ -56,6 +56,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "post_run_min": 30,
     "blank_when_off": True,
     "send_url_on_power_on": False,
+    "remotelink_max_hours": 4,  # RemoteLink: a PC screen on a TV ends after this many hours (0 = never)
     "cameras": [],  # [{entity_id, name}]
     "image_max_long_edge": 3840,
     "image_quality": 82,

@@ -44,6 +44,9 @@ class Signage:
 
         self.hub = PlayerHub(self)
         self.remote.on_send = self.hub.send_soon
+        from .remotelink import RemoteLink
+
+        self.remotelink = RemoteLink(self)
         self.reload_groups: dict[str, int] = {}
         self.reload_displays: dict[str, int] = {}
         # ticker messages: "*" = all TVs, otherwise per group id (a group message wins over "*")
@@ -185,6 +188,7 @@ class Signage:
         """Stop timers and persist data."""
         if self._unsub_tick:
             self._unsub_tick()
+        self.remotelink.close()
         await self.hub.async_close()
         await self.store.async_save_now()
 
@@ -660,6 +664,7 @@ class Signage:
                 "socket": self.hub.connected(display["id"]),
                 "sync_role": self.hub.role_of(display["id"]),
                 "reload_entity": self.reload_button(display),
+                "cast": self.remotelink.public(display["id"]),
             })
         groups = []
         for group in self.data["groups"]:

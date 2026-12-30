@@ -24,6 +24,7 @@ from . import media as media_util
 from . import live
 from . import printing
 from . import guest
+from . import remotelink
 from .const import COLLECTIONS, DOMAIN, QUIET_COLLECTIONS, FONT_EXT, IMAGE_EXT, URL_API, VECTOR_EXT, URL_PLAYER, VERSION, VIDEO_EXT
 from .core import Signage
 from .storage import new_id
@@ -47,7 +48,7 @@ def register_views(hass: HomeAssistant) -> None:
         DataView, CollectionView, CollectionItemView, SettingsView, UploadView, ProcessView,
         ActionView, ExportView, ImportView, StatusView,
         PlayerPageView, PlayerPlaylistView, PlayerStateView, PlayerCameraView, PlayerRemoteView, PlayerNowView,
-        PlayerSocketView, PrintView, PrintCmykView, PrintCmykChunkView, PrintProfileView, PublishView, *guest.VIEWS,
+        PlayerSocketView, PrintView, PrintCmykView, PrintCmykChunkView, PrintProfileView, PublishView, *guest.VIEWS, *remotelink.VIEWS,
     ):
         hass.http.register_view(view())
 
@@ -129,6 +130,8 @@ class SettingsView(HomeAssistantView):
         _require_admin(request)
         sig = _sig(request.app["hass"])
         body = await request.json()
+        for key in (remotelink.KEY_HASH, remotelink.KEY_CREATED):  # only via the actions below
+            body.pop(key, None)
         sig.data["settings"].update(body)
         sig.store.save()
         return self.json(sig.data["settings"])
@@ -429,6 +432,20 @@ def _reached(view, sig, n: int):
     return view.json({"ok": True, "reached": n, "status": sig.status()})
 
 
+async def _act_remotelink_key(view, sig, body: dict):
+    """New pairing key for the RemoteLink app (shown once; the old one stops working)."""
+    return view.json({"ok": True, "key": sig.remotelink.new_key(), "info": sig.remotelink.info()})
+
+
+async def _act_remotelink_off(view, sig, body: dict):
+    sig.remotelink.disable()
+    return view.json({"ok": True, "info": sig.remotelink.info()})
+
+
+async def _act_stop_cast(view, sig, body: dict):
+    sig.remotelink.stop(str(body.get("display_id") or ""))
+
+
 async def _act_remote(view, sig, body: dict):
     if body.get("cmd") not in ("next", "prev") or sig.store.get("displays", body.get("display_id")) is None:
         return view.json_message("unbekannter Fernseher oder Befehl", HTTPStatus.BAD_REQUEST)
@@ -467,6 +484,9 @@ ACTIONS = {
     "notify_test": _act_notify_test,
     "notify_services": _act_notify_services,
     "new_token": _act_new_token,
+    "remotelink_key": _act_remotelink_key,
+    "remotelink_off": _act_remotelink_off,
+    "stop_cast": _act_stop_cast,
     "remote": _act_remote,
     "remote_now": _act_remote_now,
     "printer_info": _act_printer_info,

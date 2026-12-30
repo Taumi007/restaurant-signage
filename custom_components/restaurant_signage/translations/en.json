@@ -113,6 +113,38 @@
         }
       }
     },
+    "cast_pc": {
+      "name": "Show PC screen (RemoteLink)",
+      "description": "Shows the screen of a PC running RemoteLink full screen on a TV. The PC asks its user first.",
+      "fields": {
+        "display": {
+          "name": "TV",
+          "description": "ID or name"
+        },
+        "host": {
+          "name": "PC address",
+          "description": "Private IPv4 address of the PC"
+        },
+        "port": {
+          "name": "Port",
+          "description": "RemoteLink port on the PC"
+        },
+        "title": {
+          "name": "Title",
+          "description": "Display name, e.g. Office PC"
+        }
+      }
+    },
+    "stop_cast": {
+      "name": "Stop PC screen (RemoteLink)",
+      "description": "Ends the cast, the TV shows the signage again.",
+      "fields": {
+        "display": {
+          "name": "TV",
+          "description": "ID or name"
+        }
+      }
+    },
     "apply_schedule": {
       "name": "Zeitplan anwenden",
       "description": "Setzt alle Gruppen sofort auf den Zustand laut Zeitplan."

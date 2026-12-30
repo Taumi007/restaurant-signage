@@ -187,12 +187,15 @@ export class SettingsPart {
       sec("Entitäten"),
       h("p", null, "Schalter je Gruppe (TV ein/aus), Select je Gruppe und Fernseher (Präsentation), Buttons für Schnellaktionen, Sensoren (aktuelle Präsentation, Player online, Geöffnet), eine Vorschau-Kamera und ein Kalender."),
       sec("Dienste"),
-      h("p", null, ["reload_players", "show_message", "set_item", "set_presentation", "set_power", "apply_schedule", "import_backup"].map((x) => h("span", { class: "pill mono" }, "restaurant_signage." + x))),
+      h("p", null, ["reload_players", "show_message", "set_item", "set_presentation", "set_power", "apply_schedule", "import_backup", "cast_pc", "stop_cast"].map((x) => h("span", { class: "pill mono" }, "restaurant_signage." + x))),
       h("p", { class: "muted" }, "Version " + (this.version || "")));
+
+    // ---------------------------------------------------------- RemoteLink
+    const remotelink = this.remotelinkSettings(s, sec);
 
     // ---------------------------------------------------------- tabs
     const TABS = [["general", "Allgemein", general], ["pres", "Präsentationen", pres], ["colors", "Farben", colors], ["tags", "Tags", tagsEl],
-      ["guest", "Gäste-Speisekarte", guestEl], ["cams", "Kameras", cams], ["notify", "Benachrichtigungen", notify], ["exim", "Export / Import / Sicherung", exim], ["trash", "Papierkorb", trash], ["ha", "Home Assistant", ha]];
+      ["guest", "Gäste-Speisekarte", guestEl], ["cams", "Kameras", cams], ["notify", "Benachrichtigungen", notify], ["exim", "Export / Import / Sicherung", exim], ["trash", "Papierkorb", trash], ["remotelink", "RemoteLink", remotelink], ["ha", "Home Assistant", ha]];
     if (!TABS.some(([k]) => k === this.settingsTab)) this.settingsTab = "general";
     const body = h("div");
     const tabBar = h("div", { class: "subtabs" });
@@ -208,6 +211,65 @@ export class SettingsPart {
     return h("div", { class: "card" },
       h("div", { class: "row" }, h("h2", { class: "grow", style: { margin: 0 } }, "Einstellungen"), saveBtn),
       tabBar, body);
+  }
+
+  // ================================================================== RemoteLink
+  // Die App RemoteLink zeigt den Bildschirm eines PCs auf einem Fernseher. Sie meldet sich mit einem eigenen
+  // Kopplungsschlüssel an, der nur das darf (remotelink.py). Er wird nur gehasht gespeichert und einmal angezeigt.
+  remotelinkSettings(s, sec) {
+    const box = h("div");
+    const base = (s.base_url || location.origin).replace(/\/+$/, "");
+    // Zustand des Schlüssels nicht in `s`: der wird beim Speichern gesendet (der Server ignoriert ihn dort)
+    const st = { on: !!s.remotelink_key_hash, created: s.remotelink_key_created };
+    const call = async (action) => {
+      try { return await this.api("POST", "/action", { action }); } catch (e) { this.toast(e.message, true); return null; }
+    };
+    const apply = (info) => {
+      st.on = !!info.enabled; st.created = info.created;
+      if (!st.on) { delete this.data.settings.remotelink_key_hash; delete this.data.settings.remotelink_key_created; }
+      else { this.data.settings.remotelink_key_hash = "x"; this.data.settings.remotelink_key_created = info.created; }
+      draw();
+    };
+    const draw = () => {
+      box.innerHTML = "";
+      const on = st.on;
+      const since = st.created ? new Date(st.created * 1000).toLocaleDateString("de-AT") : "";
+      const showKey = (key) => modal(this.root, "Neuer Kopplungsschlüssel", h("div", null,
+        h("p", null, "In RemoteLink unter „Fernseher“ eintragen. Der Schlüssel wird nur jetzt angezeigt; danach lässt er sich nur durch einen neuen ersetzen."),
+        h("div", { class: "row" }, h("span", { class: "pill mono", style: { userSelect: "all", wordBreak: "break-all" } }, key),
+          iconBtn(I.copy, "Kopieren", () => copyText(this.root, key))),
+        h("p", null, h("b", null, "Adresse von Home Assistant: "), h("span", { class: "mono" }, base))),
+        [["Fertig", (c) => c(), "primary"]], { sticky: true });
+      const create = async () => {
+        if (on && !(await confirmBox(this.root, "Der bisherige Schlüssel funktioniert danach nicht mehr. Neuen Schlüssel erzeugen?"))) return;
+        const res = await call("remotelink_key");
+        if (!res || !res.key) return;
+        apply(res.info);
+        showKey(res.key);
+      };
+      const off = async () => {
+        if (!(await confirmBox(this.root, "RemoteLink abschalten? Laufende Übertragungen werden beendet, die App wird abgewiesen."))) return;
+        const res = await call("remotelink_off");
+        if (res) apply(res.info);
+      };
+      box.append(
+        h("p", null, on ? `Eingeschaltet, Schlüssel erzeugt am ${since}.` : "Abgeschaltet: Es gibt keinen Kopplungsschlüssel, die App wird abgewiesen."),
+        h("div", { class: "row" },
+          btn(on ? "Neuen Schlüssel erzeugen" : "Schlüssel erzeugen und einschalten", create, on ? "" : "primary"),
+          on ? btn("Abschalten", off, "danger") : null));
+    };
+    draw();
+    return h("div", null,
+      sec("RemoteLink"),
+      h("p", { class: "muted" }, "Mit der App RemoteLink lässt sich der Bildschirm eines Windows-PCs als Vollbild auf einem Fernseher zeigen. Die Signage läuft darunter weiter und erscheint wieder, sobald die Übertragung endet. Die App braucht dafür einen eigenen Kopplungsschlüssel; er erlaubt nur, Fernseher aufzulisten und PC-Bilder zu zeigen oder zu beenden."),
+      box,
+      sec("Begrenzung"),
+      h("div", { class: "grid2" },
+        field("Übertragung endet spätestens nach (Stunden)", num(s, "remotelink_max_hours", { min: 0, step: 0.5 }), "0 = ohne Begrenzung. Gilt für neue Übertragungen.")),
+      sec("Automationen"),
+      h("p", null, h("span", { class: "pill mono" }, "restaurant_signage.cast_pc"), " zeigt einen PC (Adresse und Port) auf einem Fernseher; der PC fragt vorher nach. ",
+        h("span", { class: "pill mono" }, "restaurant_signage.stop_cast"), " beendet die Übertragung."),
+      h("p", { class: "muted" }, "Die Display Casts müssen den PC direkt erreichen (Standard-Port 5980)."));
   }
 
   // ================================================================== Gäste-Speisekarte

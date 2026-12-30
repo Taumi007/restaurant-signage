@@ -11,10 +11,13 @@ Home Assistant → player
   sync      {role, group}                            synchronised group: "leader" drives, "follower" follows
   show      {key, i, n, layout, at, signature}       (followers) show this slide at server time ``at`` (ms)
   pong      {c, s}                                   clock sync: client time sent, server time (ms)
+  cast      {cid, url, title} | {url: null}          RemoteLink: PC screen over the signage (also after hello);
+                                                     mirrors only get {url: null, note: title}
 
 player → Home Assistant
   ping      {c}                                      clock sync
   status    {screen, slide, playing, ua, version}    every slide change / every 30 s
+  cast_end  {cid, reason}                            RemoteLink: the PC screen ended / was refused / timed out
   show      {...}                                    slide announcement: leader -> followers of its group,
                                                      any announcing player -> previews mirroring it
 Mirrors (preview in the panel, ``?mirror=1``) connect with ``?observe=1``: they never count as a player, get the
@@ -133,6 +136,8 @@ class PlayerHub:
         await client.send({
             "t": "hello", "signature": client.signature, "message": client.message, "server": now_ms(),
         })
+        if display["id"] in self.sig.remotelink.casts:
+            await client.send(self.sig.remotelink.player_msg(display["id"], observer=client.observer))
         if client.observer:
             last = self.last_show.get(display["id"])
             if last:
@@ -199,6 +204,8 @@ class PlayerHub:
                     client.role = None
                     await client.send({"t": "sync", "role": None})
                 await self._send_observed(client.display_id)
+        elif kind == "cast_end":
+            self.sig.remotelink.stop(client.display_id, str(data.get("cid") or "") or None)
         elif kind == "show" and client.role != "follower":
             out = {
                 "t": "show", "key": data.get("key"), "i": data.get("i"), "n": data.get("n"),

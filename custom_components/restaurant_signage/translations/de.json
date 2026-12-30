@@ -113,6 +113,38 @@
         }
       }
     },
+    "cast_pc": {
+      "name": "PC-Bildschirm zeigen (RemoteLink)",
+      "description": "Zeigt den Bildschirm eines PCs mit RemoteLink als Vollbild auf einem Fernseher. Der PC fragt vorher nach, ob er freigeben soll.",
+      "fields": {
+        "display": {
+          "name": "Fernseher",
+          "description": "ID oder Name"
+        },
+        "host": {
+          "name": "PC-Adresse",
+          "description": "Private IPv4-Adresse des PCs"
+        },
+        "port": {
+          "name": "Port",
+          "description": "Port von RemoteLink am PC"
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Anzeigename, z. B. Büro-PC"
+        }
+      }
+    },
+    "stop_cast": {
+      "name": "PC-Bildschirm beenden (RemoteLink)",
+      "description": "Beendet die Übertragung, der Fernseher zeigt wieder die Signage.",
+      "fields": {
+        "display": {
+          "name": "Fernseher",
+          "description": "ID oder Name"
+        }
+      }
+    },
     "apply_schedule": {
       "name": "Zeitplan anwenden",
       "description": "Setzt alle Gruppen sofort auf den Zustand laut Zeitplan."

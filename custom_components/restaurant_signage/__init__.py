@@ -173,6 +173,22 @@ def _register_services(hass: HomeAssistant) -> None:
         else:
             await sig.async_set_all_power(on)
 
+    async def cast_pc(call: ServiceCall) -> None:
+        from .remotelink import ask_url, private_ipv4
+
+        sig = _sig(hass)
+        display = _find(sig, "displays", call.data["display"])
+        host = call.data["host"].strip()
+        if not private_ipv4(host):
+            raise ServiceValidationError("host muss eine private IPv4-Adresse sein (z. B. 192.168.1.20)")
+        url = ask_url(host, call.data["port"], display.get("name") or display["id"])
+        if not await sig.remotelink.async_cast(display["id"], url, call.data.get("title") or host):
+            raise ServiceValidationError(f"Fernseher „{display.get('name')}“ ist nicht verbunden")
+
+    async def stop_cast(call: ServiceCall) -> None:
+        sig = _sig(hass)
+        sig.remotelink.stop(_find(sig, "displays", call.data["display"])["id"])
+
     async def apply_schedule(call: ServiceCall) -> None:
         await _sig(hass).async_apply_schedule()
 
@@ -246,6 +262,13 @@ def _register_services(hass: HomeAssistant) -> None:
         vol.Optional("group"): cv.string,
         vol.Required("power"): cv.boolean,
     }))
+    hass.services.async_register(DOMAIN, "cast_pc", cast_pc, vol.Schema({
+        vol.Required("display"): cv.string,
+        vol.Required("host"): cv.string,
+        vol.Optional("port", default=5980): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+        vol.Optional("title"): cv.string,
+    }))
+    hass.services.async_register(DOMAIN, "stop_cast", stop_cast, vol.Schema({vol.Required("display"): cv.string}))
     hass.services.async_register(DOMAIN, "apply_schedule", apply_schedule)
     hass.services.async_register(DOMAIN, "import_backup", import_backup, vol.Schema({
         vol.Required("path"): cv.string,

@@ -178,7 +178,9 @@ export class DisplaysPart {
           const dsOf = (d) => ((this.status || {}).displays || []).find((x) => x.id === d.id) || {};
           const grp = (d) => (this.data.groups.find((g) => g.id === d.group_id) || {}).name;
           return this.smartTable("displays", [
-            { k: "online", l: "Online", hl: "", sort: (d) => (dsOf(d).online ? 0 : 1), cell: (d) => h("span", { class: "dot " + (dsOf(d).online ? "on" : "off") }) },
+            { k: "online", l: "Online", hl: "", sort: (d) => (dsOf(d).online ? 0 : 1), cell: (d) => h("span", null, h("span", { class: "dot " + (dsOf(d).online ? "on" : "off") }),
+              dsOf(d).cast ? h("span", { class: "pill", title: "RemoteLink: PC-Bildschirm wird gezeigt", style: { marginLeft: "6px" } }, "PC: " + dsOf(d).cast.title, " ",
+                h("a", { href: "#", onclick: (e) => { e.preventDefault(); e.stopPropagation(); this.action({ action: "stop_cast", display_id: d.id }); } }, "beenden")) : null) },
             { k: "name", l: "Name", fixed: true, sort: (d) => d.name || "", cell: (d) => h("b", null, d.name) },
             { k: "group", l: "Gruppe", sort: (d) => grp(d) || null, cell: (d) => grp(d) || "–" },
             { k: "format", l: "Format", sort: (d) => [d.width * d.height, d.rotation || 0], cell: (d) => [`${d.width}×${d.height}`, d.rotation ? ` ⟳${d.rotation}°` : ""] },
