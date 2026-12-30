@@ -188,7 +188,7 @@ class Signage:
         """Stop timers and persist data."""
         if self._unsub_tick:
             self._unsub_tick()
-        self.remotelink.close()
+        await self.remotelink.async_close()
         await self.hub.async_close()
         await self.store.async_save_now()
 

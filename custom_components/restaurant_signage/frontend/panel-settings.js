@@ -269,7 +269,9 @@ export class SettingsPart {
       sec("Automationen"),
       h("p", null, h("span", { class: "pill mono" }, "restaurant_signage.cast_pc"), " zeigt einen PC (Adresse und Port) auf einem Fernseher; der PC fragt vorher nach. ",
         h("span", { class: "pill mono" }, "restaurant_signage.stop_cast"), " beendet die Übertragung."),
-      h("p", { class: "muted" }, "Die Display Casts müssen den PC direkt erreichen (Standard-Port 5980)."));
+      sec("Ton auf Sonos"),
+      h("p", { class: "muted" }, "In der App lässt sich statt des Fernsehers ein Sonos-Lautsprecher als Tonziel wählen (Sonos-Integration nötig). Home Assistant merkt sich vorher, was der Lautsprecher bzw. seine Gruppe gespielt hat, und stellt das nach der Übertragung wieder her. Sonos puffert einige Sekunden – für Musik und Vorträge geeignet, für Videos nicht lippensynchron."),
+      h("p", { class: "muted" }, "Die Display Casts müssen den PC direkt erreichen (Standard-Port 5980), bei Ton auf Sonos auch der Lautsprecher."));
   }
 
   // ================================================================== Gäste-Speisekarte
