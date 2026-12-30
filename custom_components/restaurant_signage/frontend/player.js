@@ -818,16 +818,27 @@ function removeCast() {
   holdSignage(false, held);
 }
 
+// Unter dem PC-Bild rechnet die Signage nichts: Folienwechsel, Videos, Effekte, Partikel und Kamera-Streams
+// halten an (die Display Casts sind schwach). Danach geht es mit der nächsten Folie frisch weiter.
 function holdSignage(on, wasPaused) {
   if (on) {
     paused = true;
     clearTimeout(timer);
     if (video) video.pause();
     for (const { v } of layerVids) v.pause();
+    stopEffects();
+    if (particles) particles.stop();
+    for (const img of camBox.querySelectorAll("img")) { if (img.src) { img.dataset.castSrc = img.src; img.src = ""; } }
     stage.style.visibility = "hidden";
   } else {
     stage.style.visibility = "";
-    if (!wasPaused) togglePause(false);
+    for (const img of camBox.querySelectorAll("img")) { if (img.dataset.castSrc) { img.src = img.dataset.castSrc; delete img.dataset.castSrc; } }
+    paused = !!wasPaused;
+    if (!paused) {
+      pauseBox.style.display = "none";
+      if (playlist && playlist.slides.length && !playlist.blank && !playlist.camera && role !== "follower") next();
+      else togglePause(false);
+    }
   }
   sendStatus();
 }
