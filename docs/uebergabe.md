@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b50** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b51** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b51: RemoteLink-Modus `remotelink_mode` (Standard `switch`): Player wechselt bei einer Übertragung per location.replace auf `/signage/<token>?cast=1` (`frontend/cast.js`, nur Socket + iframe) und danach zurück; `overlay` wie bisher über der angehaltenen Signage. iframe-Steuerung/Watchdog gemeinsam in `frontend/cast-frame.js`; Socket-Nachricht `cast` trägt `mode`.
 - b50: RemoteLink: unter dem PC-Bild halten Effekte, Partikel und Kamera-Streams an (danach nächste Folie). Ton optional auf Sonos: GET displays liefert `speakers` (id = Entity, ip = Gruppenkoordinator), POST cast nimmt `audio` {speaker, url, format} an; `sonos.snapshot`/`restore` mit Gruppe, Stream als `x-rincon-mp3radio://`, Besitz je Gruppe (`speaker_owner`, Schlüssel = Koordinator-IP).
 - b49: RemoteLink (`remotelink.py`): PC-Bildschirm als Vollbild-iframe auf einem Fernseher. Kopplungsschlüssel (SHA-256, Header `X-RemoteLink-Key`) nur für `GET /api/restaurant_signage/remotelink/displays`, `POST …/cast`, `POST …/stop`; URL nur `http://<private IPv4>:<Port>/cast/…`, nie geloggt. Casts nur im Speicher (Socket `cast`, auch nach `hello`; Spiegel bekommen nur den Titel), Player meldet `cast_end`; Watchdog 20 s / 60 s, Höchstdauer `remotelink_max_hours`. Dienste `cast_pc`, `stop_cast`; Reiter „RemoteLink“ in den Einstellungen.
 - b48: Layout-Editor: Live-Vorschau der Animationen (`frontend/anim-preview.js`, schwebendes Fenster im Shadow-Root): ganze Folie oder nur gewähltes Element, in Schleife mit dem aktuellen Stand. Player und Vorschau teilen `frontend/slide-anim.js` (`layerBoxes`, `runTransition`, `playElements`).
