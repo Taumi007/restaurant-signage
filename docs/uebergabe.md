@@ -5,7 +5,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
 
 ## Stand
 
-- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b48** (Vorabversion).
+- Installiert auf dem Produktivsystem (Antonio HA): **1.30.0b49** (Vorabversion).
 - Arbeits-Branch: `wip/print-editor` (= Stand von `main`, alles released). Neue Arbeit dort weiterführen.
 - Push auf `main` = Release (GitHub Action baut das Release). Nur nach ausdrücklicher Freigabe.
 
@@ -100,6 +100,7 @@ Arbeitsstand für eine neue Claude-Session. Ergänzt [CLAUDE.md](../CLAUDE.md),
   zentral in `ui.js`; gespeicherter Panel-Tab stürzt bei gesperrtem localStorage nicht mehr ab.
 - b27: Aufräumen, Runde 2: `panel.js` und `print-editor.js` in Module aufgeteilt (siehe Struktur oben), toter Code
   entfernt, Adressen zentral in `urls.js`; Druckdokumente ohne Textstile stürzen nicht mehr ab.
+- b49: RemoteLink (`remotelink.py`): PC-Bildschirm als Vollbild-iframe auf einem Fernseher. Kopplungsschlüssel (SHA-256, Header `X-RemoteLink-Key`) nur für `GET /api/restaurant_signage/remotelink/displays`, `POST …/cast`, `POST …/stop`; URL nur `http://<private IPv4>:<Port>/cast/…`, nie geloggt. Casts nur im Speicher (Socket `cast`, auch nach `hello`; Spiegel bekommen nur den Titel), Player meldet `cast_end`; Watchdog 20 s / 60 s, Höchstdauer `remotelink_max_hours`. Dienste `cast_pc`, `stop_cast`; Reiter „RemoteLink“ in den Einstellungen.
 - b48: Layout-Editor: Live-Vorschau der Animationen (`frontend/anim-preview.js`, schwebendes Fenster im Shadow-Root): ganze Folie oder nur gewähltes Element, in Schleife mit dem aktuellen Stand. Player und Vorschau teilen `frontend/slide-anim.js` (`layerBoxes`, `runTransition`, `playElements`).
 - b47: 3D-Übergänge mit gemeinsamem Fluchtpunkt (`perspective` auf `#stage` statt `perspective()` je Folie); Würfel dreht um seine Mitte (`transform-origin` mit `--half` = halbe Displaybreite).
 - b46: Folienübergänge neu (`frontend/transitions.js`: CSS-Animationen auf zwei Folien-Containern `.sbox`, u. a. Wisch, Lichtstreif, Kreis, Vorhang, Umblättern, Uhrzeiger, Lamellen, 3D-Würfel/-Tür/-Klappe/-Wurf/-Zoomflug, Stern, Punkte, Glitch, „Zufällig“ mit `transition_pool` je Folie bzw. Präsentation). Partikel (`frontend/particles.js`, eigene Zeichenfläche `#pfx`): je Folie `particles` + `particles_delay` (ab Beginn des Übergangs), je Ebene `particles`/`particles_delay` am Rahmen des Elements. Ebenen-Animation `anim`/`anim_delay`/`anim_duration`: `renderLayout(..., {layerCtx})` zeichnet animierte Ebenen auf eigene Zeichenflächen, Ebenen darüber auf Zwischen-Flächen (`.el.seg`), damit die Reihenfolge stimmt. Präsentation `layout_folders` (Zufallslayouts nur aus diesen Ordnern, sonst normale Auswahl), Layout `only_chosen` (nur in Präsentationen, die den Ordner wählen).
